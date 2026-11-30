@@ -31,6 +31,7 @@ import atr.htm as htm
 import atr.models.safe as safe
 import atr.models.sql as sql
 import atr.post as post
+import atr.render as render
 import atr.shared as shared
 import atr.strings as strings
 import atr.template as template
@@ -204,6 +205,7 @@ async def view(session: web.Committer, _committees: Literal["committees"], name:
         is_standing=is_standing,
         vote_mode_error=vote_mode_error,
         vote_mode_form=vote_mode_form,
+        cap_link=render.cap_link(),
     )
 
 

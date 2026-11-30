@@ -334,6 +334,7 @@ async def projects(session: web.Committer, _projects: Literal["projects"]) -> st
     )
 
     action_forms: dict[str, htm.Element] = {}
+    shows_cap = bool(committee_approvals)
     for project in projects:
         is_dormant = project.status == sql.ProjectStatus.DORMANT
         if not (project.is_active or is_dormant):
@@ -342,7 +343,8 @@ async def projects(session: web.Committer, _projects: Literal["projects"]) -> st
             continue
         approval = approvals_by_project.get(str(project.key))
         if approval is not None:
-            action_forms[str(project.key)] = await _approval_request_element(approval)
+            action_forms[str(project.key)] = await _approval_request_element(approval, define_cap=False)
+            shows_cap = shows_cap or (approval.status == sql.ApprovalStatus.PENDING)
             continue
         if is_dormant:
             action_forms[str(project.key)] = _approval_link(project, sql.ApprovalAction.UNARCHIVE)
@@ -356,7 +358,11 @@ async def projects(session: web.Committer, _projects: Literal["projects"]) -> st
             action_forms[str(project.key)] = _approval_link(project, sql.ApprovalAction.ARCHIVE)
 
     return await template.render(
-        "projects.html", projects=projects, action_forms=action_forms, committee_approvals=committee_approvals
+        "projects.html",
+        projects=projects,
+        action_forms=action_forms,
+        committee_approvals=committee_approvals,
+        cap_link=render.cap_link() if shows_cap else None,
     )
 
 
@@ -585,8 +591,8 @@ def _approval_notice(action: sql.ApprovalAction) -> str:
         case sql.ApprovalAction.UNARCHIVE:
             effect = ", which makes the project active again. Its archived releases stay archived"
     return (
-        "This starts a binding CAP approval vote by the committee PMC. ATR will mark the project ready to"
-        f" {action.value} only if the vote passes, and you must then return to complete it{effect}."
+        f"ATR will mark the project ready to {action.value} only if the vote passes, and you must then return to"
+        f" complete it{effect}."
     )
 
 
@@ -612,7 +618,7 @@ def _approval_purpose(approval: sql.ApprovalRequest) -> str:
             return f"turn streamlined voting on for the {approval.committee_key} committee"
 
 
-async def _approval_request_element(approval: sql.ApprovalRequest) -> htm.Element:
+async def _approval_request_element(approval: sql.ApprovalRequest, *, define_cap: bool) -> htm.Element:
     verb = approval.action.value
     if approval.status == sql.ApprovalStatus.APPROVED:
         return await form.render(
@@ -628,7 +634,8 @@ async def _approval_request_element(approval: sql.ApprovalRequest) -> htm.Elemen
     closes = approval.closes_at.strftime("%Y-%m-%d %H:%M UTC")
     question_url = f"{config.get().CAP_API_BASE_URL.rstrip('/')}/#/question/{approval.cap_question_id}"
     return htm.p(".d-block.text-muted.small.mb-0")[
-        "CAP approval vote ",
+        render.cap_link() if define_cap else "CAP",
+        " approval vote ",
         htm.a(href=question_url)[f"#{approval.cap_question_id}"],
         f" to {_approval_purpose(approval)} in progress (ends {closes}).",
     ]
@@ -846,7 +853,7 @@ async def _committee_approval_elements(
     keys = [a.committee_key for a in pending]
     committees_by_key = {c.key: c for c in await data.committee().where(via(sql.Committee.key).in_(keys)).all()}
     return [
-        await _approval_request_element(approval)
+        await _approval_request_element(approval, define_cap=False)
         for approval in pending
         if session.is_admin or user.is_committee_member(committees_by_key.get(approval.committee_key), session.uid)
     ]
@@ -932,7 +939,7 @@ async def _project_approval_element(project: sql.Project) -> htm.Element | None:
             status_in=[sql.ApprovalStatus.PENDING, sql.ApprovalStatus.APPROVED],
         ).get()
     if approval is not None:
-        return await _approval_request_element(approval)
+        return await _approval_request_element(approval, define_cap=True)
     if project.status == sql.ProjectStatus.DORMANT:
         return _approval_link(project, sql.ApprovalAction.UNARCHIVE)
     releases = project.releases_including_embargoed
@@ -2266,7 +2273,11 @@ async def _request_approval_page(
     page = htm.Block()
     page.p[htm.a(".atr-back-link", href=project_path)["← Back to project"]]
     page.h1[title]
-    page.p[_approval_notice(action)]
+    page.p[
+        "This starts a binding approval vote by the committee PMC on the ",
+        render.cap_link(),
+        f". {_approval_notice(action)}",
+    ]
 
     await form.render_block(
         page,

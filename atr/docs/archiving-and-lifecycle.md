@@ -107,8 +107,8 @@ defines, so you can fix a mistake without hiding it from consumers of the feed.
 ## Archiving a project
 
 A committee can archive a project it no longer works on. Archiving a project requires ***Contingent
-Approval*** from the committee, which is a vote held through the ASF's Contingent Approval Portal
-(***CAP***), currently at [cap-test.apache.org](https://cap-test.apache.org/). Committee members
+Approval*** from the committee, which is a vote held through the
+[ASF Contingent Approval Provider (CAP)](https://cap-test.apache.org/). Committee members
 cast their votes on the portal. A member of the committee uses "Request archival" in the Actions
 card on the project page, which starts the vote. It is offered once all the project's releases have
 been archived, and only where the committee has another active project. If the vote passes, the

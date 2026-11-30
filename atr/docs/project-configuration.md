@@ -156,7 +156,7 @@ them when starting a vote.
     votes 0 or -1, the release manager resolves the vote and publishes the release by hand.
 
   A PMC member turns streamlined voting on or off from the committee page, which starts a seven day
-  approval vote by the PMC on CAP. ATR makes the change if that vote passes. The API reports
+  approval vote by the PMC on the [ASF Contingent Approval Provider (CAP)](https://cap-test.apache.org/). ATR makes the change if that vote passes. The API reports
   streamlined voting as the `trusted` vote mode. It cannot be turned on for one project, so
   `.asf.yaml` does not accept `vote_mode: trusted`. Podlings cannot use streamlined voting.
 * **Minimum voting period.** The shortest time a vote may run, between 72 and 168 hours.

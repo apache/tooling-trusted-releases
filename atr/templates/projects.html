@@ -6,8 +6,9 @@
 
 {% block content %}
   <h1>Projects</h1>
-  {% if committee_approvals %}
+  {% if cap_link %}
     <div class="mb-3">
+      <p class="d-block text-muted small mb-0">The approval votes on this page are held on the {{ cap_link }}.</p>
       {% for approval in committee_approvals %}{{ approval }}{% endfor %}
     </div>
   {% endif %}

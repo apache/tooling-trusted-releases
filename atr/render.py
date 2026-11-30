@@ -23,6 +23,7 @@ from typing import Any, Final, Literal
 
 import htpy
 
+import atr.config as config
 import atr.construct as construct
 import atr.get as get
 import atr.htm as htm
@@ -106,6 +107,12 @@ def archived_project_banner(project: sql.Project, message: str = "") -> htm.Elem
     if not project.is_archived:
         return None
     return htm.div(".alert.alert-warning.mb-4")[f"This project is archived. {message}"]
+
+
+def cap_link() -> htm.Element:
+    return htm.a(href=config.get().CAP_API_BASE_URL, target="_blank", rel="noopener")[
+        "ASF Contingent Approval Provider (CAP)"
+    ]
 
 
 def code_list(names: list[str]) -> list[htm.Element | str]:
