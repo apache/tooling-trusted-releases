@@ -27,6 +27,7 @@ import atr.log as log
 import atr.models.args as args
 import atr.models.results as results
 import atr.models.sql as sql
+import atr.storage as storage
 import atr.tasks as tasks
 import atr.tasks.checks as checks
 import atr.tasks.downloads as downloads
@@ -54,6 +55,7 @@ async def run(task_args: args.MaintenanceArgs) -> results.Results | None:
         await _expired_pats_maintenance()
         await _session_data_maintenance()
         await _storage_maintenance()
+        await _system_token_expiry_maintenance()
         await _workflow_auth_maintenance()
         await _inactivity_maintenance()
         await heatmap.sweep()
@@ -133,6 +135,18 @@ async def _session_data_maintenance() -> None:
 
 async def _storage_maintenance():
     pass
+
+
+async def _system_token_expiry_maintenance() -> None:
+    # A failed warning shouldn't stop the rest of maintenance
+    try:
+        async with storage.write_as_system(storage.WriteAsSystemTokenExpiryService) as wase:
+            queued = await wase.tokens_notify_expiring_system_tokens(datetime.datetime.now(datetime.UTC).date())
+    except Exception:
+        log.exception("System token expiry warnings failed")
+        return
+    if queued:
+        log.info(f"Queued {queued} system token expiry warnings")
 
 
 async def _workflow_auth_maintenance() -> None:

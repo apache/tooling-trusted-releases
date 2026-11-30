@@ -412,6 +412,13 @@ class WriteAsAutomatedMailService(WriteAsSystemService):
         self.mail_send = committer.mail.send
 
 
+class WriteAsSystemTokenExpiryService(WriteAsSystemService):
+    def __init__(self, write: Write, data: db.Session):
+        super().__init__(write, data)
+        admin = WriteAsFoundationAdmin(write, data)
+        self.tokens_notify_expiring_system_tokens = admin.tokens.notify_expiring_system_tokens
+
+
 class WriteAsTrustedPublisherAlertService(WriteAsSystemService):
     def __init__(self, write: Write, data: db.Session):
         super().__init__(write, data)

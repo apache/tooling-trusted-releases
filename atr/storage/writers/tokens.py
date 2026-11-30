@@ -23,6 +23,7 @@ import datetime
 import hashlib
 import time
 import uuid
+from typing import Final
 
 import sqlalchemy.exc
 import sqlmodel
@@ -40,6 +41,8 @@ import atr.models.safe as safe
 import atr.models.sql as sql
 import atr.storage as storage
 import atr.storage.datatypes as datatypes
+
+_SYSTEM_TOKEN_EXPIRY_WARNING_DAYS: Final[frozenset[int]] = frozenset({30, 7, 1})
 
 
 class GeneralPublic:
@@ -344,6 +347,28 @@ class FoundationAdmin(FoundationCommitter):
         )
         return [datatypes.PersonalAccessTokenSafe.from_sql(token) for token in tokens]
 
+    async def notify_expiring_system_tokens(self, today: datetime.date) -> int:
+        # Maintenance runs once a day, so matching the exact day count sends each
+        # warning once without having to record it
+        tokens = await self.__data.personal_access_token(is_system=True).all()
+        queued = 0
+        for pat in tokens:
+            days_left = (pat.expires.astimezone(datetime.UTC).date() - today).days
+            if days_left not in _SYSTEM_TOKEN_EXPIRY_WARNING_DAYS:
+                continue
+            notice = construct.system_token_expiry_notification(pat.label, pat.created_by, pat.expires, days_left)
+            task = sql.Task(
+                status=sql.TaskStatus.QUEUED,
+                task_type=sql.TaskType.MESSAGE_SEND,
+                task_args=notice.as_task_args(),
+                asf_uid=self.__asf_uid,
+            )
+            self.__data.add(task)
+            queued += 1
+        if queued:
+            await self.__data.commit()
+        return queued
+
     async def notify_revoked_pat_owners(self, revocation_id: str, subject: str, body: str) -> int | None:
         via = sql.validate_instrumented_attribute
         claim = (
@@ -510,6 +535,31 @@ class FoundationAdmin(FoundationCommitter):
             asf_uid=self.__asf_uid,
             action="rotate_jwt_signing_key",
         )
+
+    async def rotate_system_token(
+        self, token_id: int, token_hash: str, created: datetime.datetime, expires: datetime.datetime
+    ) -> datatypes.PersonalAccessTokenSafe | None:
+        pat = await self.__data.personal_access_token(id=token_id, is_system=True).get()
+        if pat is None:
+            return None
+        # Swapping the hash in place keeps the label and IP restrictions, and kills
+        # the old secret along with any JWTs issued from it, since those are
+        # rechecked against the PAT hash on every request
+        previous_hash = pat.token_hash
+        pat.token_hash = token_hash
+        pat.created = created
+        pat.expires = expires
+        pat.last_used = None
+        await self.__data.commit()
+        self.__write_as.append_to_audit_log(
+            asf_uid=self.__asf_uid,
+            pat_hash=token_hash,
+            previous_pat_hash=previous_hash,
+            token_id=token_id,
+            is_system=True,
+        )
+        log.auth_event("system_pat_rotate", self.__asf_uid, pat_hash=token_hash, name=pat.label)
+        return datatypes.PersonalAccessTokenSafe.from_sql(pat)
 
     async def set_system_token_allowed_ip(self, token_id: int, allowed_ip: str | None) -> bool:
         pat = await self.__data.personal_access_token(id=token_id, is_system=True).get()

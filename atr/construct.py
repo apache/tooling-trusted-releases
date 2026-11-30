@@ -789,6 +789,33 @@ def self_test_notification(failures: dict[str, str]) -> args.Send:
     )
 
 
+def system_token_expiry_notification(
+    label: str | None, created_by: str, expires: datetime.datetime, days_left: int
+) -> args.Send:
+    host = config.get().APP_HOST
+    name = label or "unlabelled"
+    noun = util.plural(days_left, "day")
+    tokens_url = util.absolute_url("/admin/users?tab=system-tokens")
+    subject = f"ATR system token {name!r} expires in {noun} on {host}"
+    body = (
+        f"The system token {name!r} on {host} expires in {noun}.\n\n"
+        f"Created by: {created_by}\n"
+        f"Expires: {util.format_datetime(expires)}\n\n"
+        "Rotating the token replaces its secret straight away, so the service using it\n"
+        "stops working until it has the new one. Rotate it from:\n\n"
+        f"  {tokens_url}\n"
+    )
+    return args.Send(
+        email_sender=mail.NOREPLY_EMAIL_ADDRESS,
+        email_to=_SECURITY_LIST_ADDRESS,
+        subject=subject,
+        body=body,
+        in_reply_to=None,
+        email_cc=[f"{created_by}@apache.org"],
+        footer_category=mail.MailFooterCategory.AUTO,
+    )
+
+
 def template_hash(template: str) -> str:
     """Compute a hash of a template for verification."""
     return hashlib.sha256(template.encode()).hexdigest()

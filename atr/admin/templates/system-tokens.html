@@ -24,6 +24,19 @@
   </div>
 {% endif %}
 
+{% if rotate_form %}
+  <div class="card mb-4">
+    <div class="card-header">
+      <h5 class="mb-0">Rotate <code>{{ rotate_token.label or rotate_token.id }}</code></h5>
+    </div>
+    <div class="card-body">
+      <p>The current secret, and any JWTs issued from it, stop working immediately. The new secret
+        keeps this token's label and IP restrictions, and is shown once.</p>
+      {{ rotate_form }}
+    </div>
+  </div>
+{% endif %}
+
 {% if revoke_form %}
   <div class="card mb-4">
     <div class="card-header">
@@ -55,7 +68,7 @@
           </tr>
         </thead>
         <tbody>
-          {% for token, edit_url, revoke_url in rows %}
+          {% for token, edit_url, revoke_url, rotate_url in rows %}
             <tr>
               <td>{{ token.label or "" }}</td>
               <td><code>{{ token.created_by }}</code></td>
@@ -74,6 +87,7 @@
               <td>
                 <div class="d-flex gap-2 align-items-center">
                   <a class="btn btn-sm btn-outline-secondary" href="{{ edit_url }}">Edit IPs</a>
+                  <a class="btn btn-sm btn-outline-danger" href="{{ rotate_url }}">Rotate</a>
                   <a class="btn btn-sm btn-danger" href="{{ revoke_url }}">Revoke</a>
                 </div>
               </td>

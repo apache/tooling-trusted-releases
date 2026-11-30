@@ -204,3 +204,78 @@ async def test_revoke_all_user_tokens_revokes_project_jwts(sqlite_sessionmaker) 
             target_asf_uid="alice", tokens_revoked=0, project_jwts_revoked=1
         )
         assert await writer.revoke_all_user_tokens("alice") == 0
+
+
+async def test_notify_expiring_system_tokens_warns_on_the_warning_days_only(sqlite_sessionmaker) -> None:
+    today = datetime.date(2026, 11, 30)
+    noon = datetime.datetime(2026, 11, 30, 12, tzinfo=datetime.UTC)
+    async with sqlite_sessionmaker() as data:
+        for days, label in [(30, "thirty"), (29, "twenty-nine"), (7, "seven"), (1, "one"), (0, "today")]:
+            expires = noon + datetime.timedelta(days=days)
+            data.add(
+                sql.PersonalAccessToken(
+                    created_by="admin", token_hash=label, expires=expires, label=label, is_system=True
+                )
+            )
+        # A user PAT on a warning day is not a system token, so is left alone
+        data.add(
+            sql.PersonalAccessToken(
+                asfuid="alice", created_by="alice", token_hash="user", expires=noon + datetime.timedelta(days=7)
+            )
+        )
+        await data.commit()
+        writer = _system_admin_writer(data)
+
+        assert await writer.notify_expiring_system_tokens(today) == 3
+
+        tasks = await data.task(task_type=sql.TaskType.MESSAGE_SEND).all()
+        subjects = sorted(task.task_args["subject"] for task in tasks)
+        assert [subject.split("'")[1] for subject in subjects] == ["one", "seven", "thirty"]
+        assert all(task.task_args["email_to"] == "private@tooling.apache.org" for task in tasks)
+        assert all(task.task_args["email_cc"] == ["admin@apache.org"] for task in tasks)
+        assert await writer.notify_expiring_system_tokens(today + datetime.timedelta(days=2)) == 0
+
+
+async def test_rotate_system_token_swaps_the_secret_and_keeps_the_restrictions(sqlite_sessionmaker) -> None:
+    old_expires = datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=3)
+    async with sqlite_sessionmaker() as data:
+        pat = sql.PersonalAccessToken(
+            created_by="admin",
+            token_hash="old",
+            expires=old_expires,
+            last_used=datetime.datetime.now(datetime.UTC),
+            label="asfyaml",
+            is_system=True,
+            allowed_ip="192.0.2.1",
+        )
+        data.add(pat)
+        data.add(sql.PersonalAccessToken(asfuid="alice", created_by="alice", token_hash="user", expires=old_expires))
+        await data.commit()
+        writer = _system_admin_writer(data)
+        created = datetime.datetime.now(datetime.UTC)
+        expires = created + datetime.timedelta(days=180)
+
+        rotated = await writer.rotate_system_token(pat.id, "new", created, expires)
+
+        assert rotated is not None
+        assert (rotated.label, rotated.allowed_ip, rotated.last_used) == ("asfyaml", "192.0.2.1", None)
+        assert await data.personal_access_token("old").get() is None
+        row = await data.personal_access_token("new", is_system=True).get()
+        assert row is not None
+        assert row.expires == expires
+        writer._FoundationAdmin__write_as.append_to_audit_log.assert_called_once_with(
+            asf_uid="admin", pat_hash="new", previous_pat_hash="old", token_id=pat.id, is_system=True
+        )
+
+        user = await data.personal_access_token("user").get()
+        assert user is not None
+        assert await writer.rotate_system_token(user.id, "other", created, expires) is None
+        assert await writer.rotate_system_token(9999, "other", created, expires) is None
+
+
+def _system_admin_writer(data: db.Session) -> tokens.FoundationAdmin:
+    writer = object.__new__(tokens.FoundationAdmin)
+    writer._FoundationAdmin__write_as = mock.MagicMock()
+    writer._FoundationAdmin__data = data
+    writer._FoundationAdmin__asf_uid = "admin"
+    return writer

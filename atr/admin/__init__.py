@@ -29,7 +29,7 @@ import sys
 import time
 import urllib.parse
 from collections.abc import Iterable, Iterator, Sequence
-from typing import Annotated, Any, Final, Literal, NamedTuple
+from typing import Annotated, Any, Final, Literal, NamedTuple, Self
 
 import aiofiles.os
 import aiohttp
@@ -177,6 +177,7 @@ type ROTATE_JWT = Literal["ROTATE_JWT"]
 type SYSTEM_TOKEN_CREATE = Literal["SYSTEM_TOKEN_CREATE"]
 type SYSTEM_TOKEN_EDIT = Literal["SYSTEM_TOKEN_EDIT"]
 type SYSTEM_TOKEN_REVOKE = Literal["SYSTEM_TOKEN_REVOKE"]
+type SYSTEM_TOKEN_ROTATE = Literal["SYSTEM_TOKEN_ROTATE"]
 type TEST_MESSAGE = Literal["TEST_MESSAGE"]
 
 
@@ -342,6 +343,7 @@ class SessionsQuery(web.PageQuery):
     # tokens tab compares this against str(token.id)
     edit: str | None = None
     revoke: str | None = None
+    rotate: str | None = None
 
 
 class RestoreBannerForm(form.Form):
@@ -444,6 +446,43 @@ class RevokeSystemTokenForm(form.Form):
     confirm_revoke: Literal["REVOKE SYSTEM TOKEN"] = form.label("Confirmation", "Type REVOKE SYSTEM TOKEN to confirm.")
 
 
+class RotateSystemTokenForm(form.Form):
+    variant: SYSTEM_TOKEN_ROTATE = form.value(SYSTEM_TOKEN_ROTATE)
+    token_id: form.Int = form.label("Token ID", widget=form.Widget.HIDDEN)
+    confirm_rotate: Literal["ROTATE SYSTEM TOKEN"] = form.label("Confirmation", "Type ROTATE SYSTEM TOKEN to confirm.")
+
+
+@dataclasses.dataclass(frozen=True)
+class _SystemTokenSecret:
+    plaintext: str
+    token_hash: str
+    created: datetime.datetime
+    expires: datetime.datetime
+
+    @classmethod
+    def create(cls) -> Self:
+        plaintext = noisysecrets.create(shared.tokens.PAT_NOISY_SECRET_DOMAIN).decode("ascii")
+        created = datetime.datetime.now(datetime.UTC)
+        return cls(
+            plaintext=plaintext,
+            token_hash=hashlib.sha3_256(plaintext.encode()).hexdigest(),
+            created=created,
+            expires=created + datetime.timedelta(days=shared.tokens.PAT_EXPIRY_DAYS),
+        )
+
+    async def flash(self, heading: str, label: str) -> None:
+        await web.flash_success(
+            htm.p[
+                htm.strong[heading],
+                " (",
+                htm.code[label],
+                "): ",
+                htm.code(".bg-light.border.rounded.px-1.text-break")[self.plaintext],
+            ],
+            htm.p(".mb-0")["Copy it now - it will not be shown again."],
+        )
+
+
 @dataclasses.dataclass
 class SystemQuery:
     tab: str = "banner"
@@ -495,7 +534,8 @@ type UsersForm = Annotated[
     | RotateJwtKeyForm
     | CreateSystemTokenForm
     | EditSystemTokenForm
-    | RevokeSystemTokenForm,
+    | RevokeSystemTokenForm
+    | RotateSystemTokenForm,
     form.DISCRIMINATOR,
 ]
 
@@ -2840,7 +2880,7 @@ async def users_post(
             return await _users_revoke_ssh_keys(session, users_form)
         case RotateJwtKeyForm():
             return await _users_rotate_jwt(session)
-        case CreateSystemTokenForm() | EditSystemTokenForm() | RevokeSystemTokenForm():
+        case CreateSystemTokenForm() | EditSystemTokenForm() | RevokeSystemTokenForm() | RotateSystemTokenForm():
             return await _users_system_token(session, users_form)
 
 
@@ -4559,7 +4599,7 @@ async def _users_page(
         htm.Tab(
             "system-tokens",
             "System tokens",
-            lambda: _users_system_tokens_tab(session, query_args.edit, query_args.revoke),
+            lambda: _users_system_tokens_tab(session, query_args.edit, query_args.revoke, query_args.rotate),
         ),
         htm.Tab("rotate-jwt", "Rotate JWT key", _users_rotate_jwt_tab),
         htm.Tab("embargo-denials", "Embargo denials", _users_embargo_denials_tab),
@@ -4836,7 +4876,8 @@ async def _users_sessions_tab(query_args: SessionsQuery) -> htm.Element:
 
 
 async def _users_system_token(
-    session: web.Committer, token_form: CreateSystemTokenForm | EditSystemTokenForm | RevokeSystemTokenForm
+    session: web.Committer,
+    token_form: CreateSystemTokenForm | EditSystemTokenForm | RevokeSystemTokenForm | RotateSystemTokenForm,
 ) -> web.WerkzeugResponse:
     match token_form:
         case CreateSystemTokenForm():
@@ -4845,31 +4886,23 @@ async def _users_system_token(
             return await _users_system_token_edit(session, token_form)
         case RevokeSystemTokenForm():
             return await _users_system_token_revoke(session, token_form)
+        case RotateSystemTokenForm():
+            return await _users_system_token_rotate(session, token_form)
 
 
 async def _users_system_token_create(
     session: web.Committer, create_form: CreateSystemTokenForm
 ) -> web.WerkzeugResponse:
-    plaintext = noisysecrets.create(shared.tokens.PAT_NOISY_SECRET_DOMAIN).decode("ascii")
-    token_hash = hashlib.sha3_256(plaintext.encode()).hexdigest()
-    created = datetime.datetime.now(datetime.UTC)
-    expires = created + datetime.timedelta(days=shared.tokens.PAT_EXPIRY_DAYS)
+    secret = _SystemTokenSecret.create()
     allowed_ip = create_form.allowed_ip.strip() or None
 
     async with storage.write(session) as write:
         wafa = write.as_foundation_admin()
-        await wafa.tokens.add_system_token(token_hash, created, expires, create_form.label, allowed_ip)
+        await wafa.tokens.add_system_token(
+            secret.token_hash, secret.created, secret.expires, create_form.label, allowed_ip
+        )
 
-    await web.flash_success(
-        htm.p[
-            htm.strong["New system token"],
-            " (",
-            htm.code[create_form.label],
-            "): ",
-            htm.code(".bg-light.border.rounded.px-1.text-break")[plaintext],
-        ],
-        htm.p(".mb-0")["Copy it now - it will not be shown again."],
-    )
+    await secret.flash("New system token", create_form.label)
     return await session.redirect(users_get, tab="system-tokens")
 
 
@@ -4900,7 +4933,26 @@ async def _users_system_token_revoke(
     return await session.redirect(users_get, tab="system-tokens")
 
 
-async def _users_system_tokens_tab(session: web.Committer, edit: str | None, revoke: str | None) -> htm.Element:
+async def _users_system_token_rotate(
+    session: web.Committer, rotate_form: RotateSystemTokenForm
+) -> web.WerkzeugResponse:
+    secret = _SystemTokenSecret.create()
+    async with storage.write(session) as write:
+        wafa = write.as_foundation_admin()
+        rotated = await wafa.tokens.rotate_system_token(
+            rotate_form.token_id, secret.token_hash, secret.created, secret.expires
+        )
+
+    if rotated is None:
+        await quart.flash("System token not found.", "info")
+    else:
+        await secret.flash("Rotated system token", rotated.label or str(rotated.id))
+    return await session.redirect(users_get, tab="system-tokens")
+
+
+async def _users_system_tokens_tab(
+    session: web.Committer, edit: str | None, revoke: str | None, rotate: str | None
+) -> htm.Element:
     async with storage.write(session) as write:
         wafa = write.as_foundation_admin()
         tokens = await wafa.tokens.list_system_tokens()
@@ -4909,6 +4961,8 @@ async def _users_system_tokens_tab(session: web.Committer, edit: str | None, rev
     edit_token = None
     revoke_form = None
     revoke_token = None
+    rotate_form = None
+    rotate_token = None
     rows = []
     for token in tokens:
         if str(token.id) == edit:
@@ -4931,9 +4985,20 @@ async def _users_system_tokens_tab(session: web.Committer, edit: str | None, rev
                 cancel_url=util.as_url(users_get, tab="system-tokens"),
                 defaults={"token_id": token.id},
             )
+        if str(token.id) == rotate:
+            rotate_token = token
+            rotate_form = await form.render(
+                model_cls=RotateSystemTokenForm,
+                action=util.as_url(users_post, tab="system-tokens", rotate=token.id),
+                submit_label="Rotate system token",
+                submit_classes="btn-danger",
+                cancel_url=util.as_url(users_get, tab="system-tokens"),
+                defaults={"token_id": token.id},
+            )
         edit_url = util.as_url(users_get, tab="system-tokens", edit=token.id)
         revoke_url = util.as_url(users_get, tab="system-tokens", revoke=token.id)
-        rows.append((token, edit_url, revoke_url))
+        rotate_url = util.as_url(users_get, tab="system-tokens", rotate=token.id)
+        rows.append((token, edit_url, revoke_url, rotate_url))
     action = util.as_url(users_post, tab="system-tokens")
     create_form = await form.render(model_cls=CreateSystemTokenForm, action=action, submit_label="Create system token")
     content = await template.render(
@@ -4943,6 +5008,8 @@ async def _users_system_tokens_tab(session: web.Committer, edit: str | None, rev
         edit_token=edit_token,
         revoke_form=revoke_form,
         revoke_token=revoke_token,
+        rotate_form=rotate_form,
+        rotate_token=rotate_token,
         rows=rows,
         format_datetime=util.format_datetime,
     )
