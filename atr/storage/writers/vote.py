@@ -1638,7 +1638,7 @@ def format_vote_email_body(
     elif is_binding:
         body = [f"{vote} (binding) ({asf_uid}) {fullname}"]
     else:
-        body = [f"{vote} ({asf_uid}) {fullname}"]
+        body = [f"{vote} (non-binding) ({asf_uid}) {fullname}"]
     if comment:
         body.append(f"{comment}")
         # Only include the signature if there is a comment

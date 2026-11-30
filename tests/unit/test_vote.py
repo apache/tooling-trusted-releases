@@ -187,7 +187,7 @@ def test_non_binding_vote_body_format() -> None:
         fullname="A Contributor",
         is_binding=False,
     )
-    assert body == "+1 (contributor) A Contributor"
+    assert body == "+1 (non-binding) (contributor) A Contributor"
 
 
 def test_non_binding_vote_with_comment() -> None:
@@ -199,7 +199,7 @@ def test_non_binding_vote_with_comment() -> None:
         is_binding=False,
         comment="Looks good to me!",
     )
-    expected = "+1 (contributor) A Contributor\n\nLooks good to me!\n\n-- \nA Contributor (contributor)"
+    expected = "+1 (non-binding) (contributor) A Contributor\n\nLooks good to me!\n\n-- \nA Contributor (contributor)"
     assert body == expected
 
 
@@ -248,4 +248,4 @@ def test_zero_non_binding_vote_body_format() -> None:
         fullname="Abstaining Voter",
         is_binding=False,
     )
-    assert body == "0 (voter) Abstaining Voter"
+    assert body == "0 (non-binding) (voter) Abstaining Voter"

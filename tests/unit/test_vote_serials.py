@@ -989,9 +989,9 @@ async def test_send_user_vote_replies_to_an_early_second_round(sqlite_sessionmak
         (1, True, False, "+1 (PPMC-binding) (chair) Voter"),
         (1, False, False, "+1 (non-binding) (chair) Voter"),
         (2, False, True, "+1 (binding) (chair) Voter"),
-        (2, True, False, "+1 (chair) Voter"),
+        (2, True, False, "+1 (non-binding) (chair) Voter"),
         (None, True, True, "+1 (binding) (chair) Voter"),
-        (None, False, True, "+1 (chair) Voter"),
+        (None, False, True, "+1 (non-binding) (chair) Voter"),
     ],
 )
 async def test_vote_email_labels_reflect_membership(
