@@ -67,7 +67,7 @@ page that covers it in full.
   going to a vote.
 * **SBOM** - software bill of materials, a list of the components in an artifact. See
   [SBOM workflows](sbom-workflows).
-* **Contingent Approval** - a vote held through the [ASF Contingent Approval Provider (CAP)](https://cap-test.apache.org/), used to
+* **Contingent Approval** - a vote held through the [ASF Contingent Approval Platform (CAP)](https://cap-test.apache.org/), used to
   approve archiving, unarchiving or deleting a project. See
   [Archiving a project](archiving-and-lifecycle#archiving-a-project).
 
