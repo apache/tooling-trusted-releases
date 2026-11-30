@@ -26,7 +26,7 @@
       {% for committee in committees %}
         {% set summary = summaries.get(committee.key) %}
         <div class="col">
-          <div class="card h-100 shadow-sm page-committee-card">
+          <div class="card h-100 shadow-sm page-committee-card atr-card-link">
             <div class="card-body">
               {# A committee with a single project has nothing to choose from, so the card opens
                  the project itself - but the Incubator and Attic index the rest of the catalogue,

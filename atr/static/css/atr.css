@@ -1361,3 +1361,30 @@ table.atr-sbom-table td {
     width: 100%;
     height: auto;
 }
+
+/* A card whose stretched link makes the whole of it clickable, so it lights up like a
+   list-group-item-action */
+.atr-card-link:hover,
+.atr-card-link:focus-within {
+    border-color: gray;
+    background-color: var(--bs-tertiary-bg);
+}
+
+/* A badge that's a link. The bg- and text- utilities are all !important, so the pill
+   carries its own colours to leave room for a hover. Its text colour has to outrank both
+   .badge and the a:not(.btn):link rule in bootstrap.custom.css, hence the !important */
+a.atr-pill-link,
+a.atr-pill-link:link,
+a.atr-pill-link:visited {
+    background-color: var(--bs-secondary-bg-subtle);
+    border: var(--bs-border-width) solid var(--bs-secondary-border-subtle);
+    color: var(--bs-secondary-text-emphasis) !important;
+    text-decoration: none;
+}
+
+a.atr-pill-link:hover,
+a.atr-pill-link:focus-visible {
+    background-color: var(--bs-secondary-border-subtle);
+    border-color: gray;
+    color: var(--bs-emphasis-color) !important;
+}

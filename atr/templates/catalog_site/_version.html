@@ -1,5 +1,5 @@
 {% set status_classes = {"released": "text-bg-success", "archived": "text-bg-secondary"} %}
-<div class="card mb-2 shadow-sm">
+<div class="card mb-2 shadow-sm atr-card-link">
   <div class="d-flex">
     <div class="atr-certified-panel d-flex align-items-center justify-content-center border-end">
       {% if version.managed %}
@@ -7,11 +7,12 @@
       {% endif %}
     </div>
     <div class="card-body d-flex align-items-center flex-wrap gap-2">
-      <a href="{{ version.version }}/index.html" class="stretched-link fs-5 fw-bold">{{ version.version }}</a>
+      <a href="{{ version.version }}/index.html" class="stretched-link text-body text-decoration-none fs-5 fw-bold">{{ version.version }}</a>
       <span class="badge {{ status_classes[version.status] }}">{{ version.status | capitalize }}</span>
       <span class="text-muted small">
         {% if version.released %}{{ version.released.strftime("%d %b %Y") }}{% elif version.svn_revision %}svn r{{ version.svn_revision }}{% endif %}
       </span>
+      <span class="ms-auto fs-5 text-secondary" aria-hidden="true">&rarr;</span>
     </div>
   </div>
 </div>
