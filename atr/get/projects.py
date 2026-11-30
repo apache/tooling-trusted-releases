@@ -325,6 +325,7 @@ async def projects(session: web.Committer, _projects: Literal["projects"]) -> st
             status_in=[sql.ApprovalStatus.PENDING, sql.ApprovalStatus.APPROVED]
         ).all()
         release_counts = await interaction.project_release_counts(data)
+        committee_approvals = await _committee_approval_elements(data, approvals, session)
 
     approvals_by_project = {a.project_key: a for a in approvals}
 
@@ -354,7 +355,9 @@ async def projects(session: web.Committer, _projects: Literal["projects"]) -> st
         elif active_releases == 0:
             action_forms[str(project.key)] = _approval_link(project, sql.ApprovalAction.ARCHIVE)
 
-    return await template.render("projects.html", projects=projects, action_forms=action_forms)
+    return await template.render(
+        "projects.html", projects=projects, action_forms=action_forms, committee_approvals=committee_approvals
+    )
 
 
 @get.typed
@@ -599,6 +602,16 @@ def _approval_noun(action: sql.ApprovalAction) -> str:
             return "unarchival"
 
 
+def _approval_purpose(approval: sql.ApprovalRequest) -> str:
+    match approval.action:
+        case sql.ApprovalAction.ARCHIVE | sql.ApprovalAction.DELETE | sql.ApprovalAction.UNARCHIVE:
+            return approval.action.value
+        case sql.ApprovalAction.EMAIL_VOTING:
+            return f"turn streamlined voting off for the {approval.committee_key} committee"
+        case sql.ApprovalAction.TRUSTED_VOTING:
+            return f"turn streamlined voting on for the {approval.committee_key} committee"
+
+
 async def _approval_request_element(approval: sql.ApprovalRequest) -> htm.Element:
     verb = approval.action.value
     if approval.status == sql.ApprovalStatus.APPROVED:
@@ -614,10 +627,10 @@ async def _approval_request_element(approval: sql.ApprovalRequest) -> htm.Elemen
         )
     closes = approval.closes_at.strftime("%Y-%m-%d %H:%M UTC")
     question_url = f"{config.get().CAP_API_BASE_URL.rstrip('/')}/#/question/{approval.cap_question_id}"
-    return htm.p(".text-muted.small.mb-0")[
+    return htm.p(".d-block.text-muted.small.mb-0")[
         "CAP approval vote ",
         htm.a(href=question_url)[f"#{approval.cap_question_id}"],
-        f" to {verb} in progress (ends {closes}).",
+        f" to {_approval_purpose(approval)} in progress (ends {closes}).",
     ]
 
 
@@ -823,6 +836,20 @@ def _asf_yaml_version_scheme(project: sql.Project) -> dict[str, object]:
     if project.branch_template:
         scheme["branch_template"] = project.branch_template
     return scheme
+
+
+async def _committee_approval_elements(
+    data: db.Session, approvals: Sequence[sql.ApprovalRequest], session: web.Committer
+) -> list[htm.Element]:
+    pending = [a for a in approvals if (a.project_key is None) and (a.cap_question_id is not None)]
+    via = sql.validate_instrumented_attribute
+    keys = [a.committee_key for a in pending]
+    committees_by_key = {c.key: c for c in await data.committee().where(via(sql.Committee.key).in_(keys)).all()}
+    return [
+        await _approval_request_element(approval)
+        for approval in pending
+        if session.is_admin or user.is_committee_member(committees_by_key.get(approval.committee_key), session.uid)
+    ]
 
 
 def _cycle_has_dates(cycle: sql.ProjectCycle) -> bool:

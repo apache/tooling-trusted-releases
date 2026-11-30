@@ -6,6 +6,11 @@
 
 {% block content %}
   <h1>Projects</h1>
+  {% if committee_approvals %}
+    <div class="mb-3">
+      {% for approval in committee_approvals %}{{ approval }}{% endfor %}
+    </div>
+  {% endif %}
   <p>Directory of current ASF projects and their releases:</p>
 
   <div class="mb-3">

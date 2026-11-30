@@ -40,6 +40,7 @@ class MockApp:
 class MockConfig:
     ADMIN_ONLY = False
     ADMIN_USERS_ADDITIONAL = ""
+    CAP_API_BASE_URL = "https://cap.example"
 
 
 @pytest.fixture
@@ -106,6 +107,18 @@ async def test_projects_directory_action_forms(
                 created=datetime.datetime(2025, 12, 1, tzinfo=datetime.UTC),
             )
         )
+        data.add(sql.Committee(key="new", name="New", committee_members=["alice"]))
+        data.add(sql.Committee(key="other", name="Other"))
+        for committee_key, cap_question_id in (("new", 12), ("other", 14)):
+            data.add(
+                sql.ApprovalRequest(
+                    committee_key=committee_key,
+                    action=sql.ApprovalAction.TRUSTED_VOTING,
+                    cap_question_id=cap_question_id,
+                    requested_by="alice",
+                    closes_at=datetime.datetime(2026, 12, 4, tzinfo=datetime.UTC),
+                )
+            )
         await data.commit()
 
     render = mock.AsyncMock(return_value="")
@@ -127,3 +140,7 @@ async def test_projects_directory_action_forms(
     assert set(action_forms) == {"example-none", "example-drafts"}
     assert "Request deletion" in str(action_forms["example-none"])
     assert "Request archival" in str(action_forms["example-drafts"])
+    committee_approvals = render.await_args.kwargs["committee_approvals"]
+    assert len(committee_approvals) == 1
+    assert "#12" in str(committee_approvals[0])
+    assert "turn streamlined voting on for the new committee" in str(committee_approvals[0])
