@@ -26,6 +26,7 @@ import sqlalchemy.ext.asyncio
 import sqlmodel
 
 import atr.db as db
+import atr.mail as mail
 import atr.models.github as github
 import atr.models.sql as sql
 import atr.storage as storage
@@ -231,7 +232,7 @@ async def test_notify_expiring_system_tokens_warns_on_the_warning_days_only(sqli
         tasks = await data.task(task_type=sql.TaskType.MESSAGE_SEND).all()
         subjects = sorted(task.task_args["subject"] for task in tasks)
         assert [subject.split("'")[1] for subject in subjects] == ["one", "seven", "thirty"]
-        assert all(task.task_args["email_to"] == "private@tooling.apache.org" for task in tasks)
+        assert all(task.task_args["email_to"] == mail.INFRASTRUCTURE_ALERT_ADDRESS for task in tasks)
         assert all(task.task_args["email_cc"] == ["admin@apache.org"] for task in tasks)
         assert await writer.notify_expiring_system_tokens(today + datetime.timedelta(days=2)) == 0
 

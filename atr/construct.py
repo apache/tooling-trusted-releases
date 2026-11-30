@@ -783,7 +783,7 @@ def self_test_notification(failures: dict[str, str]) -> args.Send:
         body = f"The ATR self-test is failing on {host}.\n\nFailed:\n{failed}\n{system_url}\n"
     return args.Send(
         email_sender=mail.NOREPLY_EMAIL_ADDRESS,
-        email_to=_SECURITY_LIST_ADDRESS,
+        email_to=mail.INFRASTRUCTURE_ALERT_ADDRESS,
         subject=subject,
         body=body,
         in_reply_to=None,
@@ -809,7 +809,7 @@ def system_token_expiry_notification(
     )
     return args.Send(
         email_sender=mail.NOREPLY_EMAIL_ADDRESS,
-        email_to=_SECURITY_LIST_ADDRESS,
+        email_to=mail.INFRASTRUCTURE_ALERT_ADDRESS,
         subject=subject,
         body=body,
         in_reply_to=None,

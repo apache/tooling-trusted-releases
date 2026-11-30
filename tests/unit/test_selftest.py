@@ -24,8 +24,8 @@ import sqlalchemy
 import sqlalchemy.ext.asyncio
 import sqlmodel
 
-import atr.construct as construct
 import atr.db as db
+import atr.mail as mail
 import atr.models.sql as sql
 import atr.selftest as selftest
 
@@ -56,7 +56,7 @@ async def test_report_emails_when_the_failures_change_and_when_they_clear(sqlite
 
     async with sqlite_sessionmaker() as data:
         emails = (await data.execute(sqlmodel.select(sql.Task).order_by(sql.Task.id))).scalars().all()
-        assert [email.task_args["email_to"] for email in emails] == [construct._SECURITY_LIST_ADDRESS] * 2
+        assert [email.task_args["email_to"] for email in emails] == [mail.INFRASTRUCTURE_ALERT_ADDRESS] * 2
         assert "failed" in emails[0].task_args["subject"]
         assert "passing again" in emails[1].task_args["subject"]
         assert (await data.ns_text_get(selftest._NAMESPACE, selftest._KEY)) is None
