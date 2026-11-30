@@ -96,7 +96,7 @@ editorconfig==0.17.1
     #   jsbeautifier
 email-validator==2.4.0
     # via tooling-trusted-releases
-exarch==0.11.0
+exarch==0.12.0
     # via tooling-trusted-releases
 ezt==1.1
     # via

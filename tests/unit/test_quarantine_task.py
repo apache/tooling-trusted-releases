@@ -17,6 +17,7 @@
 
 import errno
 import io
+import os
 import pathlib
 import stat
 import tarfile
@@ -126,6 +127,23 @@ def test_extract_archive_to_dir_accepts_highly_compressible_zip_member(tmp_path:
     assert (tmp_path / "out" / "dist" / "longtext.html").read_bytes() == data
 
 
+def test_extract_archive_to_dir_accepts_pax_value_with_newline(tmp_path: pathlib.Path) -> None:
+    archive_path = tmp_path / "macos.tar.gz"
+    with tarfile.open(archive_path, "w:gz", format=tarfile.PAX_FORMAT) as archive:
+        info = tarfile.TarInfo("dist/file.txt")
+        info.size = 5
+        info.pax_headers = {"SCHILY.xattr.com.example.test": "a\nb"}
+        archive.addfile(info, io.BytesIO(b"hello"))
+    quarantine._extract_archive_to_dir(
+        safe.StatePath(archive_path, tmp_path),
+        safe.StatePath(tmp_path / "out", tmp_path),
+        safe.StatePath(tmp_path, tmp_path),
+        archives.extraction_config(),
+    )
+
+    assert (tmp_path / "out" / "dist" / "file.txt").read_bytes() == b"hello"
+
+
 def test_extract_archive_to_dir_accepts_safe_archive(tmp_path: pathlib.Path) -> None:
     archive_path = tmp_path / "safe.tar.gz"
     _write_tar_gz(archive_path, [_tar_regular_file("dist/file.txt", b"hello")])
@@ -213,6 +231,32 @@ def test_extract_archive_to_dir_rejects_symlink_escaping_root(tmp_path: pathlib.
             safe.StatePath(tmp_path, tmp_path),
             archives.extraction_config(),
         )
+
+
+def test_extract_archive_to_dir_swhid_ignores_umask(tmp_path: pathlib.Path) -> None:
+    archive_path = tmp_path / "modes.tar.gz"
+    with tarfile.open(archive_path, "w:gz") as archive:
+        info = tarfile.TarInfo("dist/run.sh")
+        info.size = 5
+        info.mode = 0o655
+        archive.addfile(info, io.BytesIO(b"hello"))
+    swhids: list[str | None] = []
+    for mask in (0o022, 0o077):
+        previous = os.umask(mask)
+        try:
+            _, swhid_dir_inner = quarantine._extract_archive_to_dir(
+                safe.StatePath(archive_path, tmp_path),
+                safe.StatePath(tmp_path / f"out-{mask:o}", tmp_path),
+                safe.StatePath(tmp_path, tmp_path),
+                archives.extraction_config(),
+                compute_swhid=True,
+            )
+        finally:
+            os.umask(previous)
+        swhids.append(swhid_dir_inner)
+
+    assert swhids[0] is not None
+    assert swhids[0] == swhids[1]
 
 
 def test_extract_archive_to_dir_treats_swhid_failure_as_metadata_warning(

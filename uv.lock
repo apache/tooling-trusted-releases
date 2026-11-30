@@ -707,16 +707,16 @@ wheels = [
 
 [[package]]
 name = "exarch"
-version = "0.11.0"
+version = "0.12.0"
 source = { registry = "https://pypi.org/simple" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/79/9e/f2197f21ffc916bcb3d9c7a434bf849561772b34bd035a597121fdf6c86c/exarch-0.11.0-cp311-abi3-macosx_10_12_x86_64.whl", hash = "sha256:addc70b3fdaa7890bab7815495e1ec3335d6bf0b30bfc1482573b21089185418", size = 3250128, upload-time = "2026-11-16T13:12:35.535Z" },
-    { url = "https://files.pythonhosted.org/packages/71/64/f14806b4fb6c3c0e585e181bef211a2c9114265fce8d3abeeade7ec5da06/exarch-0.11.0-cp311-abi3-macosx_11_0_arm64.whl", hash = "sha256:6812d9ec2eb5d5daed1962f0edd02b5d7912629e3a534d9d14e4e6316a551fdc", size = 3019059, upload-time = "2026-11-16T13:12:37.409Z" },
-    { url = "https://files.pythonhosted.org/packages/cd/83/4443f156444edb51bc8c6caac2c9899e9a2dd7269e2afd05959b658ab183/exarch-0.11.0-cp311-abi3-manylinux_2_34_aarch64.whl", hash = "sha256:7bcede2fef3b8e20a717817cb1ab390ea7fd4080822f94c66ef6db3bd6d36fb7", size = 3281450, upload-time = "2026-11-16T13:12:40.202Z" },
-    { url = "https://files.pythonhosted.org/packages/81/39/a3fa178b694b7df669371acb1ae89dc1e18a49d00dad855afebb03552433/exarch-0.11.0-cp311-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:38895a059b2432c581d3927c27b37148cc8cd6e4f2994fb8fdb8a05b3f65deb8", size = 3439473, upload-time = "2026-11-16T13:12:42.163Z" },
-    { url = "https://files.pythonhosted.org/packages/8e/d4/0f7715bfc77067de9eb25f4e55bcadd5ec0bb4c9f47cf139858371e995d6/exarch-0.11.0-cp311-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:890a3c1209c3ca6485f67d34273cd938dfd8198744a87e987a8d55133aa02d4d", size = 3388743, upload-time = "2026-11-16T13:12:43.937Z" },
-    { url = "https://files.pythonhosted.org/packages/f9/6e/50c4210270749891b8165315ca8f592f8657659457597ef1d1be92a1cbf7/exarch-0.11.0-cp311-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:22c2b13567bdf6240156bedb663dd43f60bb0dac1fc3a2f0aac14f25f43d4f0c", size = 3663657, upload-time = "2026-11-16T13:12:45.603Z" },
-    { url = "https://files.pythonhosted.org/packages/24/93/849b7bb1f64bc895920b06609a3b09d6ce1ea767f84fdd7b93b349477d07/exarch-0.11.0-cp311-abi3-win_amd64.whl", hash = "sha256:79fcb5c17806d4625cb22daaffa52326ee84ca9722e23631f212af5f50a00efd", size = 3316746, upload-time = "2026-11-16T13:12:47.705Z" },
+    { url = "https://files.pythonhosted.org/packages/dd/83/d55b20b5f9bb43351bf45fa4f484881dcb131eb4084e1a687e3f3cb9e156/exarch-0.12.0-cp311-abi3-macosx_10_12_x86_64.whl", hash = "sha256:96812b9cc58082305979b1a79d1e9dbd272a6fe0c0ff0e405b85627ffd2277ad", size = 3325920, upload-time = "2026-11-25T00:45:11.852Z" },
+    { url = "https://files.pythonhosted.org/packages/72/e0/c423f7582772e184c0775b9a7b8ca5995c0fdcfa4d2bbb676e296bacafa7/exarch-0.12.0-cp311-abi3-macosx_11_0_arm64.whl", hash = "sha256:52c49222470cb049c1d2f2da9a002f6c2a4b61b8c1379345f62998bf17c84a02", size = 3099148, upload-time = "2026-11-25T00:45:13.478Z" },
+    { url = "https://files.pythonhosted.org/packages/5d/cf/c9773d12424a8ba8ef0885f32cdd888e0e020c9046a3d5284175fef04a93/exarch-0.12.0-cp311-abi3-manylinux_2_34_aarch64.whl", hash = "sha256:1089578350c163f470945c05115c04166c54471767a7530399d4e5118e756bd9", size = 3363239, upload-time = "2026-11-25T00:45:15.577Z" },
+    { url = "https://files.pythonhosted.org/packages/b5/ce/0141401ef9d113cf0f1cb280a7c64632935b145342cd6aced6bbfde6d7d9/exarch-0.12.0-cp311-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:47fc8cbcb2eb3f8577f56b867d6b0e606f09e0bca18b14df19820e2eb55f5475", size = 3529015, upload-time = "2026-11-25T00:45:17.65Z" },
+    { url = "https://files.pythonhosted.org/packages/98/73/3ce8002323d6c5b34a376e5fe21a247e5e1cc38dc4388e7cb49c228f94ef/exarch-0.12.0-cp311-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:87d3e5e65e29c96332975ad6cf9b32a20ff938ef3829b20899ba2b7597af336f", size = 3468660, upload-time = "2026-11-25T00:45:19.302Z" },
+    { url = "https://files.pythonhosted.org/packages/9f/64/3cf45783ad9bff4b620786c38a6f3386b8eb279dbf064d631d2d89508695/exarch-0.12.0-cp311-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:d929ed16af3beafc5244e4d32bbf72f0418435a93401106f1d6a111e1c199cd4", size = 3753165, upload-time = "2026-11-25T00:45:21.151Z" },
+    { url = "https://files.pythonhosted.org/packages/d7/5e/68dd8c419c2f3697a8ce92d65c615b3620f9dfa829a2b33e8c103b4ae7da/exarch-0.12.0-cp311-abi3-win_amd64.whl", hash = "sha256:cb3e38184dd339317ff65d3528db39bcacbfd5fa2a59e42c47e4ce7dff2e0281", size = 3423713, upload-time = "2026-11-25T00:45:22.77Z" },
 ]
 
 [[package]]
@@ -2232,7 +2232,7 @@ requires-dist = [
     { name = "dulwich", specifier = ">=1.0.0" },
     { name = "dunamai", specifier = ">=1.23.0" },
     { name = "email-validator", specifier = ">=2.2.0,<3.0.0" },
-    { name = "exarch", specifier = ">=0.10.0,<0.12" },
+    { name = "exarch", specifier = ">=0.12.0,<0.13" },
     { name = "gitignore-parser", specifier = ">=0.1.12,<0.2.0" },
     { name = "google-re2", specifier = ">=1.1.20251105" },
     { name = "greenlet", specifier = ">=3.1.1,<4.0.0" },

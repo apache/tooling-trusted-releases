@@ -159,6 +159,7 @@ def _build_extraction_config(max_extract_size: int) -> exarch.SecurityConfig:
         .with_allow_symlinks(True)
         .with_allow_hardlinks(False)
         .with_allow_absolute_paths(False)
+        .with_preserve_permissions(True)
         # Too many Apache archives ship world-writable files for us to reject them;
         # we chmod after extraction anyway via util.chmod_files.
         .with_allow_world_writable(True)
