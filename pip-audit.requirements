@@ -56,7 +56,7 @@ cffi==2.1.1
     #   asfpy
     #   cmarkgfm
     #   cryptography
-charset-normalizer==3.5.2
+charset-normalizer==3.5.3
     # via requests
 click==8.5.1
     # via
@@ -84,7 +84,7 @@ dnspython==2.9.2
     # via
     #   email-validator
     #   tooling-trusted-releases
-dulwich==1.2.21
+dulwich==1.2.22
     # via tooling-trusted-releases
 dunamai==1.26.5
     # via tooling-trusted-releases
@@ -202,7 +202,7 @@ orjson==3.13.0
     # via tooling-trusted-releases
 packageurl-python==0.17.6
     # via cyclonedx-python-lib
-packaging==26.3
+packaging==26.4
     # via
     #   dunamai
     #   tooling-trusted-releases
@@ -276,7 +276,7 @@ referencing==0.37.0
     #   cyclonedx-python-lib
     #   jsonschema
     #   jsonschema-specifications
-regex==2026.11.19
+regex==2026.11.24
     # via djlint
 requests==2.34.2
     # via
