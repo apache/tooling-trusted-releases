@@ -16,7 +16,7 @@ dependencies = [
   "aiosqlite>=0.21.0,<0.23.0",
   "aiozipstream (>=0.4,<0.5)",
   "alembic>=1.14,<2.0.0",
-  "asfquart @ git+https://github.com/apache/infrastructure-asfquart.git@db3df663adc8673cc563018169acaa267050075f",
+  "asfquart>=0.2.0,<0.3.0",
   "asyncssh>=2.20.0,<3.0.0",
   "blake3>=1.0.8",
   "blockbuster>=1.5.23,<2.0.0",
@@ -188,7 +188,7 @@ strict-checking = true
 [tool.uv]
 # Dependency cooldown, requires uv 0.9.17+
 exclude-newer = "5 days"
-exclude-newer-package = { noisysecrets = "2026-11-18" }
+exclude-newer-package = { asfpy = "2026-11-27", asfquart = "2026-11-27", noisysecrets = "2026-11-18" }
 override-dependencies = ["cryptography>=50.0,<51.0.0","h2>=4.4.1,<4.4.2","pyasn1>=0.6.5,<0.6.6"]
 required-version = ">=0.9.17"
 

@@ -7,7 +7,9 @@ exclude-newer = "0001-01-01T00:00:00Z" # This has no effect and is included for 
 exclude-newer-span = "P5D"
 
 [options.exclude-newer-package]
-noisysecrets = "2026-11-18T22:00:00Z"
+asfpy = "2026-11-28T00:00:00Z"
+asfquart = "2026-11-28T00:00:00Z"
+noisysecrets = "2026-11-19T00:00:00Z"
 
 [manifest]
 overrides = [
@@ -192,27 +194,27 @@ wheels = [
 
 [[package]]
 name = "asfpy"
-version = "0.60"
+version = "0.61"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
     { name = "cffi" },
     { name = "cryptography" },
-    { name = "easydict" },
     { name = "ezt" },
+    { name = "python-box" },
     { name = "pyyaml" },
     { name = "requests" },
     { name = "watchfiles" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f5/c2/9433a2dc462bbef8f1660a02dfdef0e574410622a59bfe32ca913dc69ed2/asfpy-0.60.tar.gz", hash = "sha256:95bdeb4bcb89078e6a51aef45f3b560c0912a93ecc0ba2610de41694b63c00ad", size = 161056, upload-time = "2026-09-19T10:44:28.587Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/54/85/3c12948c543caea3b20e07111d06652e36f0aef9005dff8e1796a40ede98/asfpy-0.61.tar.gz", hash = "sha256:9dcd08dbaba0fcadc73a3024153e80acdd66fbb5db8ce0854a8a727a95169f59", size = 180094, upload-time = "2026-11-25T15:39:27.845Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/81/21/225e1971d481226ee37fb9732078b2a5571133eb03d4193e9b13f3820bdf/asfpy-0.60-py3-none-any.whl", hash = "sha256:120164ddb98dcb12d44dc4383226e5892f3beccce017861468c4da5d8213bba4", size = 39762, upload-time = "2026-09-19T10:44:27.438Z" },
+    { url = "https://files.pythonhosted.org/packages/a5/b1/fc90e63492447165eb45174bba590a54681a86541eb6ab1a47311138d76a/asfpy-0.61-py3-none-any.whl", hash = "sha256:59a45df780ac7fb4159b7ec4f53772fffbf2031dad3361767a6701a82e14e165", size = 42048, upload-time = "2026-11-25T15:39:26.723Z" },
 ]
 
 [[package]]
 name = "asfquart"
-version = "0.2.0.dev0+dev"
-source = { git = "https://github.com/apache/infrastructure-asfquart.git?rev=db3df663adc8673cc563018169acaa267050075f#db3df663adc8673cc563018169acaa267050075f" }
+version = "0.2.0"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
     { name = "asfpy" },
@@ -221,6 +223,10 @@ dependencies = [
     { name = "pyyaml" },
     { name = "quart" },
     { name = "watchfiles" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/1a/16/6ecc9af2d4d5dfb46f81feb7185ac5fd911a0b381c533bf17764db34162f/asfquart-0.2.0.tar.gz", hash = "sha256:4184ae74f0a18f87f0c83e179f2a21b7f5c50c1e36ce513fe11cbbbfcd7066ac", size = 45329, upload-time = "2026-11-26T12:39:22.083Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/42/a2/99b99bf01739e5793246ecfff9a6959f86d19ed7bd26b9fcec3bfeda22a3/asfquart-0.2.0-py3-none-any.whl", hash = "sha256:4bfd91e64ac937accbb24221a4598ee5282825c76d51e8ce386a94d17aa6677b", size = 49120, upload-time = "2026-11-26T12:39:20.751Z" },
 ]
 
 [[package]]
@@ -675,15 +681,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/18/82/51a4e2ed9a7fef19888e5e0ba9a493c8f1878ab89b10b05cc9564b4f5df8/dunamai-1.26.5.tar.gz", hash = "sha256:b1435d8d2b0aceef240cde8e8f6ba910e85b1aa0e22fa9e21454d2d22fb0a89c", size = 47730, upload-time = "2026-11-09T00:29:38.803Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/ab/77/d38fa217006289616e0487977a1f72ef88373f05ee01541caa6beb0ad825/dunamai-1.26.5-py3-none-any.whl", hash = "sha256:91099127a6a16dbcb08c941d5a07879d8b24eb2096368dc37750e681573eedc4", size = 27793, upload-time = "2026-11-09T00:29:37.681Z" },
-]
-
-[[package]]
-name = "easydict"
-version = "1.14"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/2c/42/063664ad886d36717983bf5750c4e59b0ac633f32e5833d8bccf70334e43/easydict-1.14.tar.gz", hash = "sha256:0624565381af060cd878fffda4c42164f5de723797f1e998a0a866277abadcb6", size = 7837, upload-time = "2026-11-09T12:45:06.935Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/42/ed/53e3d72924f49159deed93cba6be12ee94d4ddddc03f7c7118783a4e1409/easydict-1.14-py3-none-any.whl", hash = "sha256:5c39cce9403961b4d281767cbc7f048271d4ee7a703b40505e728807f9264082", size = 6863, upload-time = "2026-11-09T12:45:05.776Z" },
 ]
 
 [[package]]
@@ -2223,7 +2220,7 @@ requires-dist = [
     { name = "aiosqlite", specifier = ">=0.21.0,<0.23.0" },
     { name = "aiozipstream", specifier = ">=0.4,<0.5" },
     { name = "alembic", specifier = ">=1.14,<2.0.0" },
-    { name = "asfquart", git = "https://github.com/apache/infrastructure-asfquart.git?rev=db3df663adc8673cc563018169acaa267050075f" },
+    { name = "asfquart", specifier = ">=0.2.0,<0.3.0" },
     { name = "asyncssh", specifier = ">=2.20.0,<3.0.0" },
     { name = "blake3", specifier = ">=1.0.8" },
     { name = "blockbuster", specifier = ">=1.5.23,<2.0.0" },
