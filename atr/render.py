@@ -111,7 +111,7 @@ def archived_project_banner(project: sql.Project, message: str = "") -> htm.Elem
 
 def cap_link() -> htm.Element:
     return htm.a(href=config.get().CAP_API_BASE_URL, target="_blank", rel="noopener")[
-        "ASF Contingent Approval Platform (CAP)"
+        "ASF Contingent Approval Provider (CAP)"
     ]
 
 

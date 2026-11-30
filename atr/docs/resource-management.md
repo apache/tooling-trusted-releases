@@ -104,7 +104,7 @@ Signature and hash checks read whole artifacts; KEYS import parses keys, consult
 via SVN, and builds a revision; and metadata refresh scans every account and project. Other tasks
 with caps include mail (a 30s SMTP client timeout, not a task-level bound), distribution status (up
 to 60 per run and 90s, every two minutes, with each distribution backing off to hourly), and the
-poller for the [ASF Contingent Approval Platform (CAP)](https://cap-test.apache.org/) (1m to 6h backoff).
+poller for the [ASF Contingent Approval Provider (CAP)](https://cap-test.apache.org/) (1m to 6h backoff).
 
 ## Requests and responses
 
