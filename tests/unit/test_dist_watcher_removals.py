@@ -237,6 +237,7 @@ def _data_for_release(project: object, existing: object) -> mock.MagicMock:
     data = mock.MagicMock()
     data.project = mock.MagicMock(return_value=_Query(project))
     data.release = mock.MagicMock(return_value=_Query(existing))
+    data.artifact = mock.MagicMock(return_value=_Query(None))
     return data
 
 
@@ -256,7 +257,7 @@ def _source_bundle() -> catalog._ReleaseFiles:
 async def test_republishing_an_archived_release_resolves_to_a_restore() -> None:
     # An archived version seen back in dist has to reach catalogue_release, which restores it;
     # resolution must not skip it the way it skips a version that is still current
-    project = SimpleNamespace(key="skywalking-banyandb")
+    project = SimpleNamespace(key="skywalking-banyandb", committee_key="skywalking")
     archived = _existing(catalog.sql.ReleasePhase.RELEASE, is_archived=True)
     data = _data_for_release(project, archived)
     resolution = await catalog._resolve_release(dist_rules.empty(), data, _source_bundle())
@@ -270,7 +271,7 @@ async def test_republishing_an_archived_release_resolves_to_a_restore() -> None:
 async def test_a_published_release_awaiting_announcement_is_left_alone() -> None:
     # A preview has passed its vote and expects its files on dist, so seeing them there is neither
     # a new release to catalogue nor a reason to supersede it
-    project = SimpleNamespace(key="skywalking-banyandb")
+    project = SimpleNamespace(key="skywalking-banyandb", committee_key="skywalking")
     preview = _existing(catalog.sql.ReleasePhase.RELEASE_PREVIEW, is_archived=False)
     data = _data_for_release(project, preview)
     resolution = await catalog._resolve_release(dist_rules.empty(), data, _source_bundle())
@@ -279,7 +280,7 @@ async def test_a_published_release_awaiting_announcement_is_left_alone() -> None
 
 @pytest.mark.asyncio
 async def test_republishing_a_current_release_stays_a_no_op() -> None:
-    project = SimpleNamespace(key="skywalking-banyandb")
+    project = SimpleNamespace(key="skywalking-banyandb", committee_key="skywalking")
     current = _existing(catalog.sql.ReleasePhase.RELEASE, is_archived=False)
     data = _data_for_release(project, current)
     resolution = await catalog._resolve_release(dist_rules.empty(), data, _source_bundle())
@@ -339,6 +340,7 @@ class _ProjectQuery:
 def _data_with_projects(by_key: dict[str, object], committee_projects: list[object]) -> mock.MagicMock:
     data = mock.MagicMock()
     data.project = _ProjectQuery(by_key, committee_projects)
+    data.release = mock.MagicMock(return_value=_Query(None))
     return data
 
 
@@ -346,23 +348,23 @@ def _data_with_projects(by_key: dict[str, object], committee_projects: list[obje
 async def test_a_top_level_release_falls_back_to_the_committees_only_project() -> None:
     project = SimpleNamespace(key="trafficserver-traffic-server")
     data = _data_with_projects({}, [project])
-    assert await catalog._resolve_project(dist_rules.empty(), data, "trafficserver", None) is project
+    assert await catalog._resolve_project(dist_rules.empty(), data, "trafficserver", None, "9.2.0") is project
 
 
 @pytest.mark.asyncio
 async def test_a_top_level_release_under_a_committee_with_several_projects_stays_unresolved() -> None:
     data = _data_with_projects({}, [SimpleNamespace(key="streams-examples"), SimpleNamespace(key="streams-master")])
-    assert await catalog._resolve_project(dist_rules.empty(), data, "streams", None) is None
+    assert await catalog._resolve_project(dist_rules.empty(), data, "streams", None, "0.1.0") is None
 
 
 @pytest.mark.asyncio
 async def test_the_incubator_top_level_never_falls_back_to_a_project() -> None:
     data = _data_with_projects({}, [SimpleNamespace(key="incubator-pouchdb")])
-    assert await catalog._resolve_project(dist_rules.empty(), data, "incubator", None) is None
+    assert await catalog._resolve_project(dist_rules.empty(), data, "incubator", None, "1.0.0") is None
 
 
 @pytest.mark.asyncio
 async def test_an_exact_key_match_wins_over_the_fallback() -> None:
-    exact = SimpleNamespace(key="tomcat")
+    exact = SimpleNamespace(key="tomcat", committee_key="tomcat")
     data = _data_with_projects({"tomcat": exact}, [SimpleNamespace(key="tomcat-taglibs")])
-    assert await catalog._resolve_project(dist_rules.empty(), data, "tomcat", None) is exact
+    assert await catalog._resolve_project(dist_rules.empty(), data, "tomcat", None, "1.4.3") is exact

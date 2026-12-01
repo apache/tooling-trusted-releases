@@ -105,7 +105,7 @@ async def test_dist_paths_resolve_to_repaired_project(
     assert change is not None
     dist_committee, decomposed, _is_dir, _filename = change
     subproject = dist.module_component(dist_committee, decomposed.subproject) or decomposed.subproject
-    assert await catalog._resolve_project(_RULES, data, dist_committee, subproject) is project
+    assert await catalog._resolve_project(_RULES, data, dist_committee, subproject, decomposed.version or "") is project
 
 
 async def test_dist_remaps_do_not_fold_unrelated_committees(data: db.Session) -> None:
@@ -113,5 +113,5 @@ async def test_dist_remaps_do_not_fold_unrelated_committees(data: db.Session) ->
     data.add(project)
     await data.commit()
     changes = catalog._structural_changes(_RULES, {"release/camel/Karaf-1.2.3-source.tar.gz": {"flags": "A "}})
-    ((committee, subproject, _version),) = changes.added
-    assert await catalog._resolve_project(_RULES, data, committee, subproject) is None
+    ((committee, subproject, version),) = changes.added
+    assert await catalog._resolve_project(_RULES, data, committee, subproject, version) is None

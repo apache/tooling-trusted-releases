@@ -234,6 +234,18 @@ def _awaiting_announce(release_record: sql.Release, removed: str) -> bool:
     return True
 
 
+async def _best_candidate(data: db.Session, projects: list[sql.Project], committee: str, version: str) -> sql.Project:
+    # Several candidates can exist at once, e.g. once a subproject graduates under its bare name
+    # (opendal/reqsign against the reqsign TLP). One holding this version with its files in this
+    # committee's dist area owns them - holding the version alone isn't enough, as unrelated
+    # projects reuse version numbers. Failing that, one from this committee, and only then key order
+    ranked: list[tuple[tuple[bool, bool, int], sql.Project]] = []
+    for index, project in enumerate(projects):
+        holds = await _holds_in_area(data, project.key, version, committee)
+        ranked.append(((not holds, project.committee_key != committee, index), project))
+    return min(ranked, key=lambda entry: entry[0])[1]
+
+
 async def _catalogued_release(data: db.Session, project_key: str, version: str) -> sql.Release | None:
     # The release under any spelling of the version, since a commit may write it differently from
     # the catalogue (3.0.0-M3 against an older 3.0.0-m3). Where a case split left both spellings
@@ -343,6 +355,20 @@ def _decompose_change(rules: dist.DistRules, path: str) -> tuple[str, dist.Decom
     return committee, decomposed, is_dir, filename
 
 
+async def _holds_in_area(data: db.Session, project_key: str, version: str, committee: str) -> bool:
+    # Whether the project has this version catalogued with files under committee/ in dist, the way
+    # lucene/solr/8.11.4 belongs to solr although Solr's own area is solr/
+    release_record = await _catalogued_release(data, project_key, version)
+    if release_record is None:
+        return False
+    artifacts = await data.artifact(release_key=release_record.key, _unannounced=True).all()
+    return any(
+        (artifact.download_path_suffix == committee)
+        or (artifact.download_path_suffix or "").startswith(f"{committee}/")
+        for artifact in artifacts
+    )
+
+
 async def _notify(
     wadcs: storage.WriteAsDistCatalogService,
     releases: list[_ResolvedRelease],
@@ -391,7 +417,7 @@ def _report(
 async def _resolve_archive(
     rules: dist.DistRules, data: db.Session, committee: str, subproject: str | None, version: str
 ) -> _ResolvedArchive | None:
-    project = await _resolve_project(rules, data, committee, subproject)
+    project = await _resolve_project(rules, data, committee, subproject, version)
     if project is None:
         return None
     release_record = await _catalogued_release(data, project.key, version)
@@ -442,16 +468,19 @@ async def _resolve_changes(
 
 
 async def _resolve_project(
-    rules: dist.DistRules, data: db.Session, committee: str, subproject: str | None
+    rules: dist.DistRules, data: db.Session, committee: str, subproject: str | None, version: str
 ) -> sql.Project | None:
     # Resolve against what ATR already has, via the same remaps and candidate keys
     # as the backfill. The watcher never invents projects; unknowns are logged
     remapped = rules.project_remap(committee, subproject)
     candidates = [remapped] if remapped is not None else dist.candidate_keys(committee, subproject)
+    existing: list[sql.Project] = []
     for candidate in candidates:
         project = await data.project(key=candidate).get()
         if project is not None:
-            return project
+            existing.append(project)
+    if existing:
+        return await _best_candidate(data, existing, committee, version)
     # A top-level release under a committee with only one project can only be that project's
     # (trafficserver/ -> trafficserver-traffic-server), as in the backfill. Not the Incubator though,
     # as its top level is a shared area rather than a product's
@@ -497,7 +526,7 @@ async def _published_release_keys(
     # Lowercased, since the catalogue may spell the version differently from this commit
     keys: set[str] = set()
     for rel_files in added.values():
-        project = await _resolve_project(rules, data, rel_files.committee, rel_files.subproject)
+        project = await _resolve_project(rules, data, rel_files.committee, rel_files.subproject, rel_files.version)
         if project is not None:
             keys.add(f"{project.key}-{rel_files.version}".lower())
     return keys
@@ -514,7 +543,7 @@ async def _draft_author(data: db.Session, release_record: sql.Release) -> str | 
 
 
 async def _resolve_release(rules: dist.DistRules, data: db.Session, rel_files: _ReleaseFiles) -> _ReleaseResolution:
-    project = await _resolve_project(rules, data, rel_files.committee, rel_files.subproject)
+    project = await _resolve_project(rules, data, rel_files.committee, rel_files.subproject, rel_files.version)
     if project is None:
         log.info(
             f"dist commit for unknown project: {rel_files.committee}/{rel_files.subproject or ''} {rel_files.version}"
