@@ -6,8 +6,6 @@ This document describes the governance model for Apache Trusted Releases (ATR).
 
 ATR is developed by **ASF Tooling**, an initiative of the Apache Software Foundation rather than a top-level project (TLP). This means ATR follows the development processes and governance structure of Tooling.
 
-> **Note:** As of January 2026, this code is available for internal ASF feedback only. The project is in alpha development and subject to significant changes.
-
 ## ASF Tooling
 
 ASF Tooling is an ASF initiative launched in 2025, responsible for:

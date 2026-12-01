@@ -192,9 +192,8 @@ TEMPLATE_DESCRIPTIONS: Final[dict[str, str]] = {
 START_VOTE_EXPEDITED_DEFAULT: Final[str] = """Hello {{COMMITTEE}},
 
 I'd like to call an expedited vote on releasing the following artifacts as
-Apache {{PROJECT_NAME}} {{VERSION}}. This vote is being conducted using a
-Beta version of the Apache Trusted Releases (ATR) platform.
-Please report any bugs or issues to the ASF Tooling team.
+Apache {{PROJECT_NAME}} {{VERSION}}. This vote is being conducted using
+the Apache Trusted Releases (ATR) platform.
 
 The release candidate page, including downloads, can be found at:
 

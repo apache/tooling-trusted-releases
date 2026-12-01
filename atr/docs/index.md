@@ -2,8 +2,6 @@
 
 Welcome to the documentation for the **ATR** platform.
 
-NOTE: This documentation is a work in progress.
-
 ## Table of contents
 
 * `1.` [Scope](scope)

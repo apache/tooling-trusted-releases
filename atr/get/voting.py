@@ -242,7 +242,7 @@ async def _render_page(  # noqa: C901
     page.div(".px-3.py-4.mb-4.bg-light.border.rounded")[
         htm.p(".mb-0")[
             "Starting a vote for this draft release will cause an email to be sent to the appropriate mailing list, "
-            "and advance the draft to the VOTE phase. Please note that this feature is currently in development."
+            "and advance the draft to the VOTE phase."
         ]
     ]
 
