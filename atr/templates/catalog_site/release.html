@@ -4,6 +4,8 @@
 
 {%- block description -%}{{ project.display_name }} {{ release_version.version }} artifacts and downloads.{%- endblock description -%}
 
+{% from "macros/check_counts.html" import check_counts %}
+
 {% block content %}
   <p class="mb-1"><a href="../index.html" class="atr-back-link">&larr; {{ project.display_name }}</a></p>
   <h1 class="mb-3">{{ project.display_name }} {{ release_version.version }}</h1>
@@ -40,6 +42,12 @@
         {% if release_version.released %}{{ release_version.released.strftime("%d %b %Y") }}{% endif %}
         {% if release_version.svn_revision %}svn r{{ release_version.svn_revision }}{% endif %}
       </p>
+      {% if release_version.checks %}
+        <p class="d-flex flex-wrap align-items-center gap-3 small mb-2">
+          {{ check_counts(release_version.checks) }}
+          <a href="{{ atr_url() }}checks/{{ project.key }}/{{ release_version.version }}" target="_blank" rel="nofollow noopener">Check results</a>
+        </p>
+      {% endif %}
       {% if release_version.artifacts %}
         {% for artifact in release_version.artifacts %}
           <div class="d-flex flex-wrap justify-content-between gap-2 py-1 atr-catalog-artifact">
