@@ -24,6 +24,7 @@ import atr.blueprints.get as get
 import atr.cycles as cycles
 import atr.db as db
 import atr.form as form
+import atr.get.catalog as catalog
 import atr.get.compose as compose
 import atr.get.finish as finish
 import atr.get.vote as vote
@@ -70,11 +71,8 @@ async def selected(
         back_url, back_label, phase_label = nav_info
         render.html_nav(block, back_url, back_label, phase_label)
     elif release.phase == sql.ReleasePhase.RELEASE:
-        # Lazy import - projects imports this module, so a top level import would cycle
-        import atr.get.projects as projects
-
-        back_url = util.as_url(projects.view, project_key=release.project.key)
-        block.a(".atr-back-link", href=back_url)[f"← Back to {release.project.short_display_name}"]
+        back_url = util.as_url(catalog.project, project_key=release.project.key)
+        block.a(".atr-back-link", href=back_url)[f"← Back to {release.project.display_name} Release Catalog"]
 
     block.h1["Files in ", htm.strong[release.project.short_display_name], " ", htm.em[release.version]]
 

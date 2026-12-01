@@ -1,0 +1,21 @@
+{# A release's check results by status, in the colours the vote page gives them. Notes,
+   suggestions and concerns are always stated; blockers and exceptions only when there are
+   any. The compact form is the icon and the number alone, for a row in a list #}
+{% macro check_counts(checks, compact=False) -%}
+  {%- if not compact %}<span class="text-muted">Checks:</span>{% endif %}
+  {%- for count, noun, colour, icon, always in [
+  (checks.notes, "note", "text-success", "bi-check-circle-fill", true),
+  (checks.suggestions, "suggestion", "text-warning", "bi-exclamation-triangle-fill", true),
+  (checks.concerns, "concern", "text-danger", "bi-x-circle-fill", true),
+  (checks.blockers, "blocker", "atr-text-blocker", "bi-x-octagon-fill", false),
+  (checks.exceptions, "exception", "atr-text-exception", "bi-cone-striped", false),
+  ] %}
+  {%- if count or always %}
+    {%- set nouns = noun ~ ("" if count == 1 else "s") %}
+    <span class="{{ colour if count else 'text-muted' }}"{% if compact %} title="{{ count }} {{ nouns }}"{% endif %}>
+      <i class="bi {{ icon }} me-1" aria-hidden="true"></i>
+      {%- if compact %}{{ count }}<span class="visually-hidden"> {{ nouns }}</span>{% else %}{{ count }} {{ nouns }}{% endif %}
+    </span>
+  {%- endif %}
+{%- endfor %}
+{%- endmacro %}
