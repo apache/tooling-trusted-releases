@@ -18,7 +18,7 @@
 
 ## Overview
 
-ATR is the Apache Software Foundation’s service for verifying and distributing releases. Its HTTP API is used by the `atr` command line client, ASF GitHub Actions and other release tooling. The project is in beta development and says it plans to avoid significant changes, but it gives no guarantees about stability or backward compatibility.
+ATR is the Apache Software Foundation’s service for verifying and distributing releases. Its HTTP API is used by the `atr` command line client, ASF GitHub Actions and other release tooling.
 
 Base URL: `https://releases.apache.org`. All API calls require HTTPS (TLS 1.2+). Plain HTTP to the API is rejected with `421`. Every API path starts with `/api`.
 

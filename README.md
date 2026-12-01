@@ -1,6 +1,6 @@
 # Apache Trusted Releases (ATR)
 
-*A prototype service for verifying and distributing Apache releases securely.*
+*A service for verifying and distributing Apache releases securely.*
 
 <a href="https://github.com/apache/tooling-trusted-releases/actions/workflows/build.yml?query=branch%3Amain">
   <img alt="Build & Tests" src="https://github.com/apache/tooling-trusted-releases/actions/workflows/build.yml/badge.svg?branch=main" /></a>
@@ -13,19 +13,14 @@
 
 ## Status
 
-This repository contains code developed by the **Apache Software Foundation (ASF) Tooling team**.
+This repository contains code developed by the **Apache Software Foundation (ASF) Tooling team**, and is an officially maintained ASF project.
 
-As of **September 2026**, this code is available for **ASF feedback**.
-The project is in **beta development** and we plan to avoid significant changes.
+ATR is stable.
 
-We welcome feedback and discussion, but note that many known issues and design refinements are already scheduled for future iterations.
-Please review our [issue tracker](https://github.com/apache/tooling-trusted-releases/issues) and inline comments before filing new issues.
+We welcome feedback and discussion.
+Please review our [issue tracker](https://github.com/apache/tooling-trusted-releases/issues) before filing new issues.
 
-**Beta deployment:** https://releases.apache.org/
-
-> **Note:** This repository is now an officially maintained ASF project.
-> It does not represent final technical or policy decisions for future ASF Tooling products.
-> The code is provided without guarantees regarding stability, security, or backward compatibility.
+**Production deployment:** https://releases.apache.org/
 
 ## Quick start
 
@@ -58,7 +53,7 @@ See [DEVELOPMENT.md](DEVELOPMENT.md) for additional options including running wi
 
 Community feedback is encouraged! If you are an ASF committer or contributor interested in Trusted Releases:
 
-1. **Try it out** – The [beta test production server](https://releases.apache.org/) allows you to perform the release process.
+1. **Use it** – The [production server](https://releases.apache.org/) allows you to perform the release process.
 
 2. **Introduce yourself** on the development mailing list:
    [dev@tooling.apache.org](mailto:dev@tooling.apache.org)

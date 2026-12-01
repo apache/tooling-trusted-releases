@@ -1,8 +1,8 @@
 # Alpha test PMCs
 
-Please try the ATR at https://release-test.apache.org/. This is a playground to make sure
-that we are properly considering every project's release policies and workflows while we
-continue development.
+The ATR alpha test ended on 27 August 2026. If you followed a link here to take part, please use the production ATR at https://releases.apache.org/ instead. The alpha server at https://release-test.apache.org/ now redirects there.
+
+ATR went into beta on the production server when the alpha ended, and has since left beta. Releases that you make with it are real ASF releases, published to `dist/release`.
 
 You can provide feedback via
 

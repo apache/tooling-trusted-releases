@@ -23,8 +23,8 @@ modifies files in a release candidate draft. The outputs of the checks alert the
 potential issues.
 
 There are several checks for correctness that are already built out, and this how-to provides
-pointers for developers wishing to add new checks for relevant pieces of a release. Currently as of
-`alpha-2` ATR has checks for the following:
+pointers for developers wishing to add new checks for relevant pieces of a release. ATR has checks
+for the following:
 
 1. Correct hashing (`sql.TaskType.HASHING_CHECK`, `hashing.check`)
 1. Compliant license (`sql.TaskType.LICENSE_FILES`, `license.files`)

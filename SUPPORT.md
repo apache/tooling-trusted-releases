@@ -48,7 +48,7 @@ Follow the [ASF security reporting process](https://www.apache.org/security/) to
 
 ## Status
 
-The production deployment (currently in beta) is available at: **https://releases.apache.org/**
+The production deployment is available at: **https://releases.apache.org/**
 
 ---
 

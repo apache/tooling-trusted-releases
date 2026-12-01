@@ -158,4 +158,4 @@ ATR fills the body from your project's announcement template unless you add `--b
 
 The website and client work on the same releases, so you can switch between them whenever it helps. For example, the website offers an email preview and publication progress, while the client makes repeated uploads quick.
 
-Use `atr --help` to explore, or add `--help` to a command such as `atr vote start`. `atr docs` prints the full command reference. The [client repository](https://github.com/apache/tooling-releases-client) has more examples. The client and API are still changing, so check commands before relying on them in unattended scripts.
+Use `atr --help` to explore, or add `--help` to a command such as `atr vote start`. `atr docs` prints the full command reference. The [client repository](https://github.com/apache/tooling-releases-client) has more examples.

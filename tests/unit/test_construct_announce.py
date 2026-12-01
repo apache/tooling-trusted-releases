@@ -233,7 +233,7 @@ async def test_start_vote_subject_and_body_renders_defaults(
     assert expected_url in body
     assert "https://atr.example.invalid/example/1" in body
     assert "ATR revision 1" in body
-    assert "Beta version" in body
+    assert "conducted using\nthe Apache Trusted Releases (ATR) platform." in body
     if commit_hash:
         assert f"{expected_url}\n\nThe recorded source commit is:\n\n  {commit_hash}\n\nPlease review" in body
     else:

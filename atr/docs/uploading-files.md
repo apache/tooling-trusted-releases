@@ -123,7 +123,7 @@ from start to announcement, including starting the release and uploading files t
 authenticates with a [personal access token](release-manager-setup#personal-access-tokens), and it
 can also drive rsync for you once you have registered an [SSH key](release-manager-setup#ssh-keys).
 
-Our [client guide](client-guide) covers installation and follows a release from start to announcement. The client's [command reference](https://github.com/apache/tooling-releases-client/blob/main/COMMANDS.md) lists every command. The client and the API that it uses are not yet stable, so take care when relying on either in unattended scripts.
+Our [client guide](client-guide) covers installation and follows a release from start to announcement. The client's [command reference](https://github.com/apache/tooling-releases-client/blob/main/COMMANDS.md) lists every command.
 
 ## Maven plugin
 

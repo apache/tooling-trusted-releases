@@ -56,7 +56,7 @@ def test_announce_recipients_keep_fixed_and_project_choices(monkeypatch):
     project = sql.Project(key="maven", committee=committee)
     to, cc, bcc = [f"{name}-users@maven.apache.org" for name in ["doxia", "scm", "wagon"]]
     project.release_policy = sql.ReleasePolicy(recipient_defaults={"announce": {"to": to, "cc": [cc], "bcc": [bcc]}})
-    monkeypatch.setattr(util.config, "get", lambda: types.SimpleNamespace(ATR_STATUS="BETA"))
+    monkeypatch.setattr(util.config, "get", lambda: types.SimpleNamespace(ATR_STATUS="PRODUCTION"))
     expected = ["announce@apache.org", "users@maven.apache.org", "private@maven.apache.org", to, cc, bcc]
     assert util.permitted_announce_recipients("alice", committee, settings=project) == expected
     html = str(projects._recipient_grid_widget(project, project, sql.RecipientAction.ANNOUNCE, readonly=False))
@@ -95,7 +95,7 @@ async def test_fetch_filters_names_including_zero_activity(monkeypatch, key, dom
     recipients = util.configurable_recipients(
         sql.RecipientAction.ANNOUNCE, domain, is_podling=False, mail_addresses=committee.mail_addresses
     )
-    monkeypatch.setattr(util.config, "get", lambda: types.SimpleNamespace(ATR_STATUS="BETA"))
+    monkeypatch.setattr(util.config, "get", lambda: types.SimpleNamespace(ATR_STATUS="PRODUCTION"))
     assert util.permitted_announce_recipients("alice", committee) == recipients
     assert recipients == ["announce@apache.org", *addresses, f"private@{domain}"]
 
@@ -248,7 +248,7 @@ async def test_vote_settings_offer_the_dev_lists_a_committee_has(data):
 
 
 def test_votes_can_go_to_any_of_the_dev_lists_a_committee_has(monkeypatch):
-    monkeypatch.setattr(util.config, "get", lambda: types.SimpleNamespace(ATR_STATUS="BETA"))
+    monkeypatch.setattr(util.config, "get", lambda: types.SimpleNamespace(ATR_STATUS="PRODUCTION"))
     lists = ["derby-dev@db.apache.org", "jdo-dev@db.apache.org"]
 
     permitted = util.permitted_voting_recipients("alice", "db.apache.org", dev_lists=lists)
