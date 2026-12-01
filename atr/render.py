@@ -428,7 +428,7 @@ def publish_location_note(
             ],
         ],
         htm.div(f"#publish-location-unknown.small.text-muted{unknown_classes}")[
-            "Enter a valid version and publish location to see where the files will be published."
+            "Enter a version to see where its files will be published."
         ],
         *_publish_location_alerts(directory, error, repeat, mismatch, at_policy=at_policy),
     ]

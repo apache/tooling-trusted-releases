@@ -55,9 +55,9 @@ class StartReleaseForm(form.Form):
     )
     download_path_suffix: str = form.label(
         "Publish location",
-        "Where this release's files are published, beneath your committee's directory. Starts as"
-        " the project's default; edit it to publish this release somewhere else. May use"
-        " {{MAJOR_VERSION}}, {{PROJECT_KEY}}, and {{VERSION}}. Files cannot be moved once published.",
+        "Where this release's files are published, beneath your committee's directory. Defaults"
+        " to the project's setting. May use {{MAJOR_VERSION}}, {{PROJECT_KEY}}, and {{VERSION}}."
+        " Files cannot be moved once published.",
         default="",
     )
     auto_archive_prior: form.Bool = form.label(

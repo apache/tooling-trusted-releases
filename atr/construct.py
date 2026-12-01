@@ -731,8 +731,11 @@ def publish_location_shown(
 ) -> bool:
     if error or repeat or mismatch:
         return True
+    # An empty field stands for a default that the field itself doesn't spell out
+    if not entered.strip():
+        return True
     if location is None:
-        return ("{{" in entered) or (not entered.strip())
+        return "{{" in entered
     return location.rstrip("/") != f"{directory}{entered.strip()}".rstrip("/")
 
 

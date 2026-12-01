@@ -289,7 +289,7 @@ async def test_route_unauthorized(preview) -> None:
         ("maven-3/{{VERSION}}", "dist/release/maven/maven-3/3.9.10/", False, True),
         ("maven-3/3.9.10", "dist/release/maven/maven-3/3.9.10/", False, False),
         (" maven-3/3.9.10/", "dist/release/maven/maven-3/3.9.10/", False, False),
-        ("", "dist/release/maven/", False, False),
+        ("", "dist/release/maven/", False, True),
         ("", "dist/release/maven/maven-surefire-3.9.10/", False, True),
         ("maven-3/3.9.10", "dist/release/maven/maven-3/3.9.10/", True, True),
         ("maven-3/3.9.10", None, False, False),
