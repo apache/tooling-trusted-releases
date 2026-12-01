@@ -27,12 +27,13 @@ import atr.analysis as analysis
 import atr.attestable as attestable
 import atr.blueprints.get as get
 import atr.classify as classify
+import atr.config as config
 import atr.db as db
 import atr.db.interaction as interaction
 import atr.errors as errors
 import atr.form as form
+import atr.get.catalog
 import atr.get.download as download
-import atr.get.release
 import atr.get.report as report
 import atr.get.sbom as sbom
 import atr.get.vote as vote
@@ -132,7 +133,7 @@ async def selected(
     paged = (pagination.previous_offset is not None) or (pagination.next_offset is not None)
 
     page = htm.Block()
-    _render_header(page, release)
+    _render_header(page, release, session)
     _render_summary(page, totals, all_paths, per_file_stats)
     if summary_card := render.render_checks_summary(info, project_key, version_key):
         page.append(summary_card)
@@ -470,10 +471,15 @@ def _render_file_row(
     ]
 
 
-def _render_header(page: htm.Block, release: sql.Release) -> None:
-    if release.phase == sql.ReleasePhase.RELEASE:
-        back_url = util.as_url(atr.get.release.finished, project_key=release.project.key)
-        page.a(".atr-back-link", href=back_url)[f"← Back to Releases of {release.project.display_name}"]
+def _render_header(page: htm.Block, release: sql.Release, session: web.Public) -> None:
+    if (release.phase == sql.ReleasePhase.RELEASE) and (session is None):
+        # Nothing in ATR links here for a visitor who isn't signed in, so they came from the
+        # release's page on the catalogue site
+        back_url = f"{config.get().RELEASE_CATALOG_URL}{release.project.key}/{release.version}/"
+        page.a(".atr-back-link", href=back_url)[f"← Back to {release.project.display_name} {release.version}"]
+    elif release.phase == sql.ReleasePhase.RELEASE:
+        back_url = util.as_url(atr.get.catalog.project, project_key=release.project.key)
+        page.a(".atr-back-link", href=back_url)[f"← Back to {release.project.display_name} Release Catalog"]
     else:
         render.html_nav(
             page,

@@ -35,6 +35,7 @@ import atr.blueprints.common as common
 import atr.db as db
 import atr.errors as errors
 import atr.get.catalog as catalog
+import atr.get.file as file
 import atr.get.release as release
 import atr.models.sql as sql
 import atr.template as template
@@ -103,11 +104,12 @@ async def app(monkeypatch):
     )
     app.jinja_env.globals.update(
         as_url=util.as_url,
-        get=types.SimpleNamespace(catalog=catalog, release=release),
+        get=types.SimpleNamespace(catalog=catalog, file=file, release=release),
         static_url=lambda path: f"/static/{path}",
     )
     app.add_url_rule("/catalog/<project_key>", endpoint=catalog.project.endpoint, view_func=catalog.project)
     app.add_url_rule("/releases", endpoint=release.releases.endpoint)
+    app.add_url_rule("/file/<project_key>/<version_key>", endpoint=file.selected.endpoint)
     app.add_url_rule("/api/cle/project/<project_key>", endpoint=api.cle_project.endpoint)
     app.add_url_rule("/api/cle/release/<project_key>/<version_key>", endpoint=api.cle_release.endpoint)
     yield app

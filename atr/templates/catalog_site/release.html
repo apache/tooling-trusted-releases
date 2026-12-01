@@ -7,7 +7,12 @@
 {% from "macros/check_counts.html" import check_counts %}
 
 {% block content %}
-  <p class="mb-1"><a href="../index.html" class="atr-back-link">&larr; {{ project.display_name }}</a></p>
+  {# An archived release is listed on the archive page, so that's the way back #}
+  {% if release_version.status == "archived" %}
+    <p class="mb-1"><a href="../archive.html" class="atr-back-link">&larr; {{ project.display_name }} archived releases</a></p>
+  {% else %}
+    <p class="mb-1"><a href="../index.html" class="atr-back-link">&larr; {{ project.display_name }}</a></p>
+  {% endif %}
   <h1 class="mb-3">{{ project.display_name }} {{ release_version.version }}</h1>
 
   {% include "_unreviewed.html" %}
