@@ -31,8 +31,8 @@ your own build.
 While a release is being prepared, its checks list each file with its results. Any file that is a
 CycloneDX JSON SBOM carries a **View SBOM** button that opens its SBOM report. The report has two
 halves: what the SBOM says about the release (Content), and how well-formed the SBOM itself is
-(Quality). Some of it, the Licenses and Vulnerabilities below and the whole Quality section, appears
-only once ATR's SBOM checks have run for the file, so parts may be blank on a first look.
+(Quality). Some of it, the Licenses below and the whole Quality section, appears only once ATR's
+SBOM checks have run for the file, so parts may be blank on a first look.
 
 ### Content
 
@@ -57,9 +57,6 @@ and a correctly spelled license that ATR fails to place, or places wrongly, to
 Where a component offers a choice of licenses (an `OR` expression), ATR picks the friendliest
 category and shows the half it chose in colour, with the alternatives it set aside greyed out, so
 you can see what was on offer without the alternatives reading as a problem.
-
-**Vulnerabilities** shows the known vulnerabilities recorded in the SBOM. An SBOM does not carry
-these unless whatever produced it added them, so this section is empty when the SBOM records none.
 
 ### Quality
 

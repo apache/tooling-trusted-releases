@@ -144,8 +144,8 @@ check row (see `atr/get/checks.py` and `check-selected-path-table.html`).
 The page reads the most recent `SBOM_TOOL_SCORE` task for the file at the release's latest revision,
 and reads the component breakdown straight from the SBOM through `atr/sbom/components.py`. It
 deliberately does not render a single headline score: it surfaces the component list, license
-categories, declared vulnerabilities, and the conformance, outdated-tool, and CycloneDX CLI
-findings, so a reader sees the underlying issues rather than a number.
+categories, and the conformance, outdated-tool, and CycloneDX CLI findings, so a reader sees the
+underlying issues rather than a number.
 
 ## Related documentation
 

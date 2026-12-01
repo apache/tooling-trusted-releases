@@ -19,11 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
-from typing import Any, Final, Literal
-
-import cmarkgfm
-import markupsafe
+from typing import Any, Literal
 
 import atr.blueprints.get as get
 import atr.db as db
@@ -79,7 +75,6 @@ async def quality(
         _components_section(block, breakdown)
     _license_section(block, task, findings.get("licenses"))
     _maintenance_section(block, findings.get("risk"), review_task, release.is_embargoed)
-    _vulnerability_section(block, task, task_result)
 
     block.h2["Quality"]
     if structure := findings.get("structure"):
@@ -115,26 +110,6 @@ async def _score_task(
         return tasks[0] if (len(tasks) > 0) else None
 
 
-def _vulnerability_section(block: htm.Block, task: sql.Task | None, task_result: results.SBOMToolScore | None) -> None:
-    block.h3["Vulnerabilities"]
-    # These are the vulnerabilities the SBOM itself declares, which the score task reads out of the document
-    if task_result is None:
-        block.p[_score_unavailable(task)]
-        return
-    if task_result.vulnerabilities is not None:
-        vulnerabilities = [results.CdxVulnAdapter.validate_python(json.loads(e)) for e in task_result.vulnerabilities]
-    else:
-        vulnerabilities = []
-    previous_vulns = None
-    if task_result.prev_vulnerabilities is not None:
-        prev = [results.CdxVulnAdapter.validate_python(json.loads(e)) for e in task_result.prev_vulnerabilities]
-        previous_osv = [
-            (_cdx_to_osv(v), [a.get("ref", "") for a in v.affects] if (v.affects is not None) else []) for v in prev
-        ]
-        previous_vulns = {v.id: (_extract_vulnerability_severity(v), a) for v, a in previous_osv}
-    _vulnerability_results_from_bom(vulnerabilities, block, [], previous_vulns)
-
-
 async def _breakdown(base_path: safe.StatePath, sbom_rel_path: safe.RelPath) -> sbom.models.components.Breakdown | None:
     abs_path = (base_path / sbom_rel_path).path
     try:
@@ -145,25 +120,6 @@ async def _breakdown(base_path: safe.StatePath, sbom_rel_path: safe.RelPath) -> 
         log.exception(f"Could not read SBOM at {sbom_rel_path}")
         return None
     return sbom.components.breakdown(bundle.bom)
-
-
-def _cdx_to_osv(cdx: results.CdxVulnerabilityDetail) -> results.VulnerabilityDetails:
-    score = []
-    severity = ""
-    if cdx.ratings is not None:
-        severity, score = sbom.utilities.cdx_severity_to_osv(cdx.ratings)
-    return results.VulnerabilityDetails(
-        id=cdx.id,
-        summary=cdx.description,
-        details=cdx.detail,
-        modified=cdx.updated or "",
-        published=cdx.published,
-        severity=score,
-        database_specific={"severity": severity},
-        references=[{"type": "WEB", "url": a.get("url", "")} for a in cdx.advisories]
-        if (cdx.advisories is not None)
-        else [],
-    )
 
 
 def _component_label(item: sbom.models.components.Item) -> str:
@@ -231,20 +187,6 @@ def _conformance_section(block: htm.Block, task_result: results.SBOMToolScore) -
         block.p["No NTIA 2021 minimum data field conformance warnings or errors found."]
 
 
-_CVE_ID: Final = re.compile(r"CVE-\d{4}-\d+")
-
-
-def _cve_reference(references: list[dict[str, Any]]) -> tuple[str, str] | None:
-    # OSV keys a vulnerability by its own id, often a GHSA, but records the CVE alias among the
-    # references. Where a CVE is present it is the name people search for, so we label and link with it
-    for reference in references:
-        url = reference.get("url", "")
-        match = _CVE_ID.search(url)
-        if match is not None:
-            return match.group(), url
-    return None
-
-
 def _cyclonedx_cli_errors(block: htm.Block, task_result: results.SBOMToolScore):
     block.h3["CycloneDX CLI validation errors"]
     if task_result.cli_errors:
@@ -257,21 +199,6 @@ def _detail_table(components: list[str | None]):
     return htm.table(".table.table-sm.table-bordered.table-striped")[
         htm.tbody[[htm.tr[htm.td[comp]] for comp in components if comp is not None]],
     ]
-
-
-def _extract_vulnerability_severity(vuln: results.VulnerabilityDetails) -> str:
-    """Extract severity information from vulnerability data."""
-    data = vuln.database_specific or {}
-    if "severity" in data:
-        return data["severity"]
-
-    severity_data = vuln.severity
-    if severity_data and isinstance(severity_data, list):
-        first_severity = severity_data[0]
-        if isinstance(first_severity, dict) and ("type" in first_severity):
-            return first_severity["type"]
-
-    return "Unknown"
 
 
 def _choice_badges(choice: sbom.models.licenses.Choice) -> list[htm.Element]:
@@ -723,165 +650,3 @@ def _score_unavailable(task: sql.Task | None) -> str:
     if task.status == sql.TaskStatus.FAILED:
         return f"SBOM score task failed: {task.error}"
     return "No SBOM score found."
-
-
-def _severity_to_style(severity: str) -> str:
-    match severity.lower():
-        case "critical":
-            return ".bg-danger.text-light"
-        case "high":
-            return ".bg-danger.text-light"
-        case "medium":
-            return ".bg-warning.text-dark"
-        case "moderate":
-            return ".bg-warning.text-dark"
-        case "low":
-            return ".bg-warning.text-dark"
-        case "info":
-            return ".bg-info.text-light"
-    return ".bg-info.text-light"
-
-
-def _update_worst_severity(severities: list[str], vuln_severity: str, worst: int) -> int:
-    try:
-        sev_index = severities.index(vuln_severity)
-    except ValueError:
-        sev_index = 99
-    worst = min(worst, sev_index)
-    return worst
-
-
-def _vulnerability_component_details_osv(
-    block: htm.Block,
-    component: results.OSVComponent,
-    previous_vulns: dict[str, tuple[str, list[str]]] | None,  # id: severity
-) -> int:
-    severities = ["critical", "high", "medium", "moderate", "low", "info", "none", "unknown"]
-    new = 0
-    worst = 99
-
-    vuln_details = []
-    for vuln in component.vulnerabilities:
-        vuln_id = vuln.id or "Unknown"
-        vuln_summary = vuln.summary
-        vuln_refs = []
-        if vuln.references is not None:
-            vuln_refs = [r for r in vuln.references if r.get("type", "") == "WEB"]
-        vuln_primary_ref = vuln_refs[0] if (len(vuln_refs) > 0) else {}
-        vuln_modified = vuln.modified or "Unknown"
-
-        vuln_severity = _extract_vulnerability_severity(vuln)
-        worst = _update_worst_severity(severities, vuln_severity, worst)
-
-        is_new = _vulnerability_is_new(vuln_id, vuln_severity, component.purl, previous_vulns)
-        if is_new:
-            new = new + 1
-        display_id, vulnerability_url = _vulnerability_display(vuln_id, vuln_primary_ref, vuln.references)
-        # We only show the link if it's a valid web link
-        if vulnerability_url.startswith("http"):
-            vuln_header = [htm.a(href=vulnerability_url, target="_blank")[htm.strong(".me-2")[display_id]]]
-        else:
-            vuln_header = [htm.strong(".me-2")[display_id]]
-        style = f".badge.me-2{_severity_to_style(vuln_severity)}"
-        vuln_header.append(htm.span(style)[vuln_severity])
-
-        if (previous_vulns is not None) and is_new:
-            if (vuln_id in previous_vulns) and (component.purl in previous_vulns[vuln_id][1]):
-                # If it's there, the sev must have changed
-                vuln_header.append(htm.icon("arrow-left", ".me-2"))
-                vuln_header.append(
-                    htm.span(f".badge{_severity_to_style(previous_vulns[vuln_id][0])}.atr-text-strike")[
-                        previous_vulns[vuln_id][0]
-                    ]
-                )
-            else:
-                vuln_header.append(htm.span(".badge.bg-info.text-light")["new"])
-
-        # cmarkgfm will refuse to write unsafe strings into the html
-        # audit_guidance CMARK_OPT_SAFE is the default option in cmarkgfm and it can't be set
-        # CycloneDX makes detail optional, so a vulnerability may have none to convert
-        details = None
-        if vuln.details:
-            details = markupsafe.Markup(cmarkgfm.github_flavored_markdown_to_html(vuln.details))
-        vuln_div = htm.div(".ms-3.mb-3.border-start.border-warning.border-3.ps-3")[
-            htm.div(".d-flex.align-items-center.mb-2")[*vuln_header],
-            htm.p(".mb-1")[vuln_summary],
-            htm.div(".text-muted.small")[
-                "Last modified: ",
-                vuln_modified,
-            ],
-            htm.div(".mt-2.text-muted")[details or "No additional details available."],
-        ]
-        vuln_details.append(vuln_div)
-
-    badge_style = ""
-    if worst < len(severities):
-        badge_style = _severity_to_style(severities[worst])
-    summary_elements = [htm.span(f".badge{badge_style}.me-2.font-monospace")[str(len(component.vulnerabilities))]]
-    if new > 0:
-        summary_elements.append(htm.span(".badge.me-2.bg-info")[f"{new!s} new"])
-    summary_elements.append(htm.strong[component.purl])
-    details_content = [htm.summary[*summary_elements], *vuln_details]
-    block.append(htm.details(".mb-3.rounded")[*details_content])
-    return new
-
-
-def _vulnerability_display(
-    vuln_id: str, vuln_primary_ref: dict[str, Any], references: list[dict[str, Any]] | None
-) -> tuple[str, str]:
-    # A CVE alias, where present, is both the friendlier label and a link that matches it
-    cve = _cve_reference(references or [])
-    if cve is not None:
-        return cve
-    return vuln_id, vuln_primary_ref.get("url", "")
-
-
-def _vulnerability_is_new(
-    vuln_id: str,
-    vuln_severity: str,
-    purl: str,
-    previous_vulns: dict[str, tuple[str, list[str]]] | None,
-) -> bool:
-    if previous_vulns is None:
-        return False
-    return (
-        (vuln_id not in previous_vulns)
-        or (previous_vulns[vuln_id][0] != vuln_severity)
-        or (purl not in previous_vulns[vuln_id][1])
-    )
-
-
-def _vulnerability_results_from_bom(
-    vulns: list[results.CdxVulnerabilityDetail],
-    block: htm.Block,
-    scans: list[str],
-    previous_vulns: dict[str, tuple[str, list[str]]] | None,
-) -> None:
-    total_new = 0
-    new_block = htm.Block()
-    if len(vulns) == 0:
-        block.p["No vulnerabilities listed in this SBOM."]
-        return
-    components = {a.get("ref", "") for v in vulns if v.affects is not None for a in v.affects}
-
-    if len(scans) > 0:
-        block.p["This SBOM was scanned for vulnerabilities at revision ", htm.code[scans[-1]], "."]
-
-    for component in components:
-        new = _vulnerability_component_details_osv(
-            new_block,
-            results.OSVComponent(
-                purl=component,
-                vulnerabilities=[
-                    _cdx_to_osv(v)
-                    for v in vulns
-                    if (v.affects is not None) and (component in [a.get("ref") for a in v.affects])
-                ],
-            ),
-            previous_vulns,
-        )
-        total_new = total_new + new
-
-    new_str = f" ({total_new!s} new since last release)" if (total_new > 0) else ""
-    block.p[f"Vulnerabilities{new_str} found in {len(components)} components:"]
-    block.append(new_block)

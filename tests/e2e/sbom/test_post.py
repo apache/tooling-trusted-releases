@@ -37,7 +37,7 @@ def test_sbom_report(page_release_with_file: Page) -> None:
     expect(page_release_with_file.get_by_role("heading", name="Content", exact=True)).to_be_visible()
     expect(page_release_with_file.get_by_role("heading", name="Components", exact=True)).to_be_visible()
     expect(page_release_with_file.get_by_role("heading", name="Licenses")).to_be_visible()
-    expect(page_release_with_file.get_by_role("heading", name="Vulnerabilities")).to_be_visible()
+    expect(page_release_with_file.get_by_role("heading", name="Vulnerabilities")).to_have_count(0)
     expect(page_release_with_file.get_by_role("heading", name="Quality", exact=True)).to_be_visible()
     expect(page_release_with_file.get_by_role("heading", name="Conformance report")).to_be_visible()
 
