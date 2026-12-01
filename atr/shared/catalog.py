@@ -18,7 +18,7 @@
 import collections
 import dataclasses
 import datetime
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Final, Literal
 
 import packaging.version as version
@@ -31,6 +31,9 @@ import atr.purl as purl
 import atr.util as util
 
 _GROUPED_METHODS: Final[frozenset[sql.VersionMethod]] = frozenset({sql.VersionMethod.SEMVER, sql.VersionMethod.CALVER})
+
+# A release's check results, counted by status
+type CheckTotals = Mapping[sql.CheckResultStatus, int]
 
 
 @dataclasses.dataclass
@@ -90,12 +93,14 @@ def assemble(
     now: datetime.datetime,
     atr_host: str | None = None,
     distributions: Sequence[sql.Distribution] = (),
+    check_totals: Mapping[str, CheckTotals] | None = None,
 ) -> CatalogProject:
     # `atr_host` is only supplied by the API, which needs absolute CLE links. The
     # page leaves it None and renders its own relative links via as_url instead.
     # `distributions` is only supplied by the site and the API, which list them.
+    # `check_totals` is by release key, for the releases `checked_releases` picks out.
     cycles_by_key = {cycle.cycle_key: cycle for cycle in project_cycles}
-    versions = _versions(artifacts, cycles_by_key, version_method, atr_host, distributions)
+    versions = _versions(artifacts, cycles_by_key, version_method, atr_host, distributions, check_totals)
     grouped = _grouped_layout(version_method)
     if grouped:
         # Cycle labels are unique within a project, so they group and look up safely.
@@ -104,6 +109,16 @@ def assemble(
     else:
         catalog_cycles = []
     return CatalogProject(versions=versions, cycles=catalog_cycles, grouped=grouped)
+
+
+def checked_releases(artifacts: Sequence[sql.Artifact]) -> list[sql.Release]:
+    """The published releases with files that came through ATR, which are the ones ATR checked."""
+    releases: dict[str, sql.Release] = {}
+    for artifact in artifacts:
+        release = artifact.release
+        if artifact.managed and (release is not None) and (release.phase == sql.ReleasePhase.RELEASE):
+            releases[release.key] = release
+    return list(releases.values())
 
 
 def cle_project_url(atr_host: str, project_key: str) -> str:
@@ -221,6 +236,18 @@ def _artifact(row: sql.Artifact, downloadable: bool, archived: bool) -> models.a
     )
 
 
+def _checks(totals: CheckTotals | None) -> models.api.CatalogChecks | None:
+    if totals is None:
+        return None
+    return models.api.CatalogChecks(
+        notes=totals.get(sql.CheckResultStatus.NOTE, 0),
+        suggestions=totals.get(sql.CheckResultStatus.SUGGESTION, 0),
+        concerns=totals.get(sql.CheckResultStatus.CONCERN, 0),
+        blockers=totals.get(sql.CheckResultStatus.BLOCKER, 0),
+        exceptions=totals.get(sql.CheckResultStatus.EXCEPTION, 0),
+    )
+
+
 def _cycles(
     versions: Sequence[models.api.CatalogVersion],
     cycles_by_label: dict[str, sql.ProjectCycle],
@@ -322,11 +349,13 @@ def _versions(
     version_method: sql.VersionMethod,
     atr_host: str | None = None,
     distributions: Sequence[sql.Distribution] = (),
+    check_totals: Mapping[str, CheckTotals] | None = None,
 ) -> list[models.api.CatalogVersion]:
     by_version: dict[safe.VersionKey, list[sql.Artifact]] = collections.defaultdict(list)
     for artifact in artifacts:
         by_version[artifact.safe_version_key].append(artifact)
     distributions_by_release = _published_distributions(distributions)
+    totals_by_release = check_totals or {}
 
     versions: list[models.api.CatalogVersion] = []
     for version_key, rows in by_version.items():
@@ -353,6 +382,7 @@ def _versions(
                 if (atr_host is not None) and cle_eligible and (release is not None)
                 else None,
                 vote_thread_url=release.vote_thread_url if (release is not None) else None,
+                checks=_checks(totals_by_release.get(release.key)) if (release is not None) else None,
                 distributions=distributions_by_release.get(release.key, []) if (release is not None) else [],
                 artifacts=[_artifact(row, downloadable, status == "archived") for row in rows],
             )

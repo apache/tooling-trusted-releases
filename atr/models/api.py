@@ -74,6 +74,15 @@ class CatalogArtifact(schema.Strict):
         return datetime.datetime.fromisoformat(v) if isinstance(v, str) else v
 
 
+class CatalogChecks(schema.Strict):
+    # Check results for the release's files, counted by status after the project's ignores
+    notes: int
+    suggestions: int
+    concerns: int
+    blockers: int
+    exceptions: int
+
+
 class CatalogDistribution(schema.Strict):
     # The platform's display name, such as "Maven Central"
     platform: str
@@ -96,6 +105,8 @@ class CatalogVersion(schema.Strict):
     cle_url: str | None = None
     # The lists.apache.org vote thread, present only for releases voted through ATR.
     vote_thread_url: str | None = None
+    # ATR's check results, present only for releases whose files came through ATR.
+    checks: CatalogChecks | None = None
     # The packages the release was published as elsewhere, as declared to ATR
     distributions: Sequence[CatalogDistribution] = ()
     artifacts: Sequence[CatalogArtifact]

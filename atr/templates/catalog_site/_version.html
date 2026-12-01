@@ -1,3 +1,4 @@
+{% from "macros/check_counts.html" import check_counts %}
 {% set status_classes = {"released": "text-bg-success", "archived": "text-bg-secondary"} %}
 <div class="card mb-2 shadow-sm atr-card-link">
   <div class="d-flex">
@@ -6,12 +7,20 @@
         <img src="{{ root }}assets/svg/atr_certified_badge.svg" class="atr-certified-badge" alt="ATR certified">
       {% endif %}
     </div>
-    <div class="card-body d-flex align-items-center flex-wrap gap-2">
-      <a href="{{ version.version }}/index.html" class="stretched-link text-body text-decoration-none fs-5 fw-bold">{{ version.version }}</a>
-      <span class="badge {{ status_classes[version.status] }}">{{ version.status | capitalize }}</span>
-      <span class="text-muted small">
-        {% if version.released %}{{ version.released.strftime("%d %b %Y") }}{% elif version.svn_revision %}svn r{{ version.svn_revision }}{% endif %}
-      </span>
+    <div class="card-body d-flex align-items-center gap-2">
+      <div class="flex-grow-1">
+        <div class="d-flex align-items-center flex-wrap gap-2">
+          <a href="{{ version.version }}/index.html" class="stretched-link text-body text-decoration-none fs-5 fw-bold">{{ version.version }}</a>
+          <span class="badge {{ status_classes[version.status] }}">{{ version.status | capitalize }}</span>
+          <span class="text-muted small">
+            {% if version.released %}{{ version.released.strftime("%d %b %Y") }}{% elif version.svn_revision %}svn r{{ version.svn_revision }}{% endif %}
+          </span>
+        </div>
+        {# The whole row opens the release, which is where the results are spelled out and linked #}
+        {% if version.checks %}
+          <div class="d-flex flex-wrap gap-3 small mt-1">{{ check_counts(version.checks, compact=True) }}</div>
+        {% endif %}
+      </div>
       <span class="ms-auto fs-5 text-secondary" aria-hidden="true">&rarr;</span>
     </div>
   </div>

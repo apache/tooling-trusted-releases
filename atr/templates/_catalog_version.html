@@ -1,3 +1,4 @@
+{% from "macros/check_counts.html" import check_counts %}
 {% set status_classes = {"released": "text-bg-success", "archived": "text-bg-secondary"} %}
 <div class="card mb-3 shadow-sm atr-catalog-version" data-status="{{ version.status }}">
   <div class="d-flex">
@@ -27,6 +28,12 @@
       <p class="text-muted small mb-2">
         {% if version.released %}{{ format_datetime(version.released) }}{% elif version.svn_revision %}svn r{{ version.svn_revision }}{% endif %}
       </p>
+      {% if version.checks %}
+        <p class="d-flex flex-wrap align-items-center gap-3 small mb-2">
+          {{ check_counts(version.checks) }}
+          <a href="{{ as_url(get.checks.selected, project_key=project.key, version_key=version.version) }}">Check results</a>
+        </p>
+      {% endif %}
       {% if version.artifacts %}
         {% for artifact in version.artifacts %}
           <div class="d-flex flex-wrap justify-content-between gap-2 py-1 atr-catalog-artifact">

@@ -29,6 +29,7 @@ import atr.models.safe as safe
 import atr.models.sql as sql
 import atr.models.validation as validation
 import atr.shared.catalog as catalog
+import atr.storage as storage
 import atr.template as template
 import atr.util as util
 import atr.web as web
@@ -42,7 +43,7 @@ class CatalogQuery(web.PageQuery):
 
 @get.typed
 async def project(
-    _session: web.Public, _catalog: Literal["catalog"], project_key: safe.ProjectKey, query_args: CatalogQuery
+    session: web.Public, _catalog: Literal["catalog"], project_key: safe.ProjectKey, query_args: CatalogQuery
 ) -> str:
     """
     URL: /catalog/<project_key>
@@ -63,9 +64,11 @@ async def project(
         rows = await interaction.catalog_version_rows(data, project_obj.key, is_archived=is_archived)
         window = catalog.artifact_window(project_obj.version_method, rows, query_args.offset, query_args.limit)
         artifacts = await _page_artifacts(data, project_obj.key, window)
+    async with storage.read_as_general_public(session) as ragp:
+        check_totals = await ragp.checks.published_totals(catalog.checked_releases(artifacts))
 
     now = datetime.datetime.now(datetime.UTC)
-    assembled = catalog.assemble(project_obj.version_method, artifacts, project_cycles, now)
+    assembled = catalog.assemble(project_obj.version_method, artifacts, project_cycles, now, check_totals=check_totals)
     versions = catalog.clip_versions(assembled.versions, window, query_args.limit)
     shown = sum(len(entry.artifacts) for entry in versions)
     page = web.page_nav(query_args.offset, query_args.limit, window.count, shown)

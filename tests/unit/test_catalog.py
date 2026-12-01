@@ -76,6 +76,44 @@ def test_artifact_window_splits_a_dense_version_with_a_skip() -> None:
     assert window == catalog.ArtifactWindow(versions=["2.0", "1.0"], skip=4, count=7)
 
 
+def test_checked_releases_are_the_published_ones_with_managed_artifacts() -> None:
+    project = _project()
+    managed = _release(project, "3.0.0", cycle_key="cassandra-default", released=_NOW)
+    seeded = _release(project, "2.0.0", cycle_key="cassandra-default", released=_NOW)
+    candidate = _release(project, "4.0.0", cycle_key="cassandra-default")
+    candidate.phase = sql.ReleasePhase.RELEASE_CANDIDATE
+    artifacts = [
+        _artifact(project, "3.0.0", "a-3.0.0.tar.gz", release=managed, managed=True),
+        _artifact(project, "3.0.0", "a-3.0.0.jar", release=managed, managed=True),
+        _artifact(project, "2.0.0", "a-2.0.0.tar.gz", release=seeded, managed=False),
+        _artifact(project, "4.0.0", "a-4.0.0.tar.gz", release=candidate, managed=True),
+        _artifact(project, "1.0.0", "a-1.0.0.tar.gz", managed=True),
+    ]
+
+    assert catalog.checked_releases(artifacts) == [managed]
+
+
+def test_checks_are_carried_only_by_versions_with_totals() -> None:
+    project = _project()
+    checked = _release(project, "2.0.0", cycle_key="cassandra-default", released=_NOW)
+    unchecked = _release(project, "1.0.0", cycle_key="cassandra-default", released=_NOW)
+    checked.key, unchecked.key = "cassandra-2.0.0", "cassandra-1.0.0"
+    artifacts = [
+        _artifact(project, "2.0.0", "a-2.0.0.tar.gz", release=checked, managed=True),
+        _artifact(project, "1.0.0", "a-1.0.0.tar.gz", release=unchecked, managed=True),
+    ]
+    totals = {checked.key: {sql.CheckResultStatus.NOTE: 12, sql.CheckResultStatus.SUGGESTION: 3}}
+
+    assembled = catalog.assemble(sql.VersionMethod.SIMPLE, artifacts, [], _NOW, check_totals=totals)
+    versions = {str(v.version): v for v in assembled.versions}
+
+    checks = versions["2.0.0"].checks
+    assert checks is not None
+    assert (checks.notes, checks.suggestions, checks.concerns) == (12, 3, 0)
+    assert (checks.blockers, checks.exceptions) == (0, 0)
+    assert versions["1.0.0"].checks is None
+
+
 def test_cle_url_is_omitted_for_versions_without_a_backing_release() -> None:
     project = _project()
     artifacts = [_artifact(project, "3.0.0", "a-3.0.0.tar.gz", svn_revision=100)]

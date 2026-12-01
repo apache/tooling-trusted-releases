@@ -21,6 +21,7 @@ from __future__ import annotations
 import collections
 from typing import TYPE_CHECKING, Final
 
+import atr.attestable as attestable
 import atr.db as db
 import atr.db.interaction as interaction
 import atr.models.safe as safe
@@ -31,7 +32,7 @@ import atr.util as util
 
 if TYPE_CHECKING:
     import pathlib
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
 MEMBER_STATUSES: Final[tuple[sql.CheckResultStatus, ...]] = (
     sql.CheckResultStatus.BLOCKER,
@@ -133,6 +134,31 @@ class GeneralPublic:
 
         return match
 
+    async def published_totals(
+        self, releases: Sequence[sql.Release]
+    ) -> dict[str, collections.Counter[sql.CheckResultStatus]]:
+        """Count each release's check results by status, keyed by release key.
+
+        Covers the files of the last checked revision, after the project's ignores. A release
+        with no checked revision is left out.
+        """
+        totals: dict[str, collections.Counter[sql.CheckResultStatus]] = {}
+        matchers: dict[str, Callable[[sql.CheckResult], bool]] = {}
+        for release in releases:
+            project_key = release.safe_project_key
+            revision = await attestable.latest_checked_revision_number(project_key, release.safe_version_key)
+            if revision is None:
+                continue
+            attested = await attestable.load(project_key, release.safe_version_key, revision)
+            if attested is None:
+                continue
+            if str(project_key) not in matchers:
+                matchers[str(project_key)] = await self.ignores_matcher(project_key)
+            totals[release.key] = await self.__published_total(
+                release, revision, set(attestable.path_hashes(attested)), matchers[str(project_key)]
+            )
+        return totals
+
     def __check_ignore_match(self, cr: sql.CheckResult, cri: sql.CheckResultIgnore) -> bool:
         # Does not check that the project name matches
         if cr.status == sql.CheckResultStatus.NOTE:
@@ -169,3 +195,24 @@ class GeneralPublic:
 
     def __check_ignore_match_pattern(self, pattern: str | None, value: str | None) -> bool:
         return util.match_ignore_pattern(pattern, value)
+
+    async def __published_total(
+        self,
+        release: sql.Release,
+        revision: safe.RevisionNumber,
+        paths: set[str],
+        match_ignore: Callable[[sql.CheckResult], bool],
+    ) -> collections.Counter[sql.CheckResultStatus]:
+        tally = await interaction.checks_tally_for(
+            release, revision, statuses=sql.CHECK_RESULT_IGNORABLE_STATUSES, caller_data=self.__data
+        )
+        total: collections.Counter[sql.CheckResultStatus] = collections.Counter()
+        # Notes and blockers can't be ignored, so their grouped counts stand as they are
+        for count in tally.counts:
+            if (count.primary_rel_path in paths) and (count.status not in sql.CHECK_RESULT_IGNORABLE_STATUSES):
+                total[count.status] += count.total
+        # Anything else has to be put to the ignores one result at a time
+        for result in tally.results:
+            if (result.primary_rel_path in paths) and (not match_ignore(result)):
+                total[result.status] += 1
+        return total

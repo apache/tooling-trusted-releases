@@ -236,6 +236,9 @@ async def catalog_project(
         project_cycles = await data.project_cycle(project_key=project.key).all()
         distributions = await data.distribution(project_key=project.key).all()
 
+    async with storage.read_as_general_public(None) as ragp:
+        check_totals = await ragp.checks.published_totals(catalog.checked_releases(artifacts))
+
     atr_host = config.get().APP_HOST
     assembled = catalog.assemble(
         project.version_method,
@@ -244,6 +247,7 @@ async def catalog_project(
         datetime.datetime.now(datetime.UTC),
         atr_host=atr_host,
         distributions=distributions,
+        check_totals=check_totals,
     )
     return models.api.CatalogProjectResults(
         endpoint="/catalog/project",

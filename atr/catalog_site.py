@@ -61,6 +61,7 @@ import atr.models.validation as validation
 import atr.paths as paths
 import atr.sbom.heatmap as heatmap
 import atr.shared.catalog as catalog
+import atr.storage as storage
 import atr.util as util
 
 _TEMPLATES_DIR: Final = pathlib.Path(__file__).parent / "templates" / "catalog_site"
@@ -97,6 +98,8 @@ _ASSETS: Final[tuple[str, ...]] = (
     "webfonts/inter-v.woff2",
     "webfonts/inter-vi.woff2",
     "webfonts/jost-v.woff2",
+    "webfonts/bootstrap-icons.woff",
+    "webfonts/bootstrap-icons.woff2",
     "svg/atr_certified_badge.svg",
     "svg/atr_logo.svg",
     "svg/apache_incubator.svg",
@@ -116,6 +119,12 @@ _ASSETS: Final[tuple[str, ...]] = (
     # Bootstrap drives the navbar's collapse and the ASF dropdown, same as the app
     "js/min/bootstrap.bundle.min.js",
 )
+
+# The icon stylesheet names its fonts by the app's /static path, so the site's copy is
+# written with them pointed at the fonts beside it.
+_ICON_STYLESHEET: Final = "css/bootstrap-icons.min.css"
+_ICON_FONTS_IN_APP: Final = "/static/webfonts/"
+_ICON_FONTS_IN_SITE: Final = "../webfonts/"
 
 _LIVE_PROJECT_STATUSES: Final[frozenset[sql.ProjectStatus]] = frozenset(
     {sql.ProjectStatus.ACTIVE, sql.ProjectStatus.STANDING}
@@ -1042,6 +1051,9 @@ async def _write_assets(site_dir: safe.StatePath) -> None:
             await aiofiles.os.replace(temporary, destination)
         finally:
             await asyncio.to_thread(temporary.unlink, missing_ok=True)
+    async with aiofiles.open(_STATIC_DIR / _ICON_STYLESHEET, encoding="utf-8") as f:
+        icons = await f.read()
+    await _write(site_dir / "assets" / _ICON_STYLESHEET, icons.replace(_ICON_FONTS_IN_APP, _ICON_FONTS_IN_SITE))
 
 
 async def _write_attic_index(
@@ -1253,7 +1265,12 @@ async def _write_project(
     artifacts = await data.artifact(project_key=project.key, _release=True).all()
     project_cycles = await data.project_cycle(project_key=project.key).all()
     distributions = await data.distribution(project_key=project.key).all()
-    assembled = catalog.assemble(project.version_method, artifacts, project_cycles, now, distributions=distributions)
+    # Counted as the page is built, so a change to the project's ignores shows at the next rebuild
+    async with storage.read_as_general_public(None) as ragp:
+        check_totals = await ragp.checks.published_totals(catalog.checked_releases(artifacts))
+    assembled = catalog.assemble(
+        project.version_method, artifacts, project_cycles, now, distributions=distributions, check_totals=check_totals
+    )
     current = [v for v in assembled.versions if v.status == "released"]
     archived = [v for v in assembled.versions if v.status == "archived"]
     current_groups = catalog.cycle_groups(current, project_cycles, now) if assembled.grouped else []
