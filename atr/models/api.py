@@ -327,6 +327,17 @@ class DistributionStageArgs(schema.Strict):
         return v.name if isinstance(v, sql.DistributionPlatform) else v
 
 
+class DistributionStageRepositoryArgs(schema.Strict):
+    project: safe.ProjectKey = schema.example("example")
+    version: safe.VersionKey = schema.example("0.0.1")
+    repositories: list[str] = schema.example(["https://repository.apache.org/content/repositories/maven-1234"])
+
+
+class DistributionStageRepositoryResults(schema.Strict):
+    endpoint: Literal["/distribution/stage/repository"] = schema.alias("endpoint")
+    packages: int = schema.example(12)
+
+
 class DistributionStageResults(schema.Strict):
     endpoint: Literal["/distribution/stage"] = schema.alias("endpoint")
     success: Literal[True] = schema.example(True)

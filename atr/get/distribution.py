@@ -25,6 +25,7 @@ import atr.db.interaction as interaction
 import atr.errors as errors
 import atr.form as form
 import atr.htm as htm
+import atr.models.distribution as distribution
 import atr.models.safe as safe
 import atr.models.sql as sql
 import atr.post as post
@@ -166,6 +167,65 @@ async def stage_record(
     """
     await session.prevent_confusing_ui_display(project_key)
     return await _record_form_page(project_key, version_key, staging=True)
+
+
+@get.typed
+async def stage_repository(
+    session: web.Committer,
+    _distribution: Literal["distribution/stage/repository"],
+    project_key: safe.ProjectKey,
+    version_key: safe.VersionKey,
+) -> str:
+    """
+    URL: /distribution/stage/repository/<project_key>/<version_key>
+    """
+    await session.prevent_confusing_ui_display(project_key)
+    return await stage_repository_page(project_key, version_key)
+
+
+async def stage_repository_page(
+    project_key: safe.ProjectKey,
+    version_key: safe.VersionKey,
+    found: Sequence[distribution.StagedRepository] | None = None,
+) -> str:
+    """The page for recording a staging repository, with what was found in it once it has been read."""
+    release = await shared.distribution.release_validated(project_key, version_key, staging=True)
+    title = "Record from a staging repository"
+    if await interaction.release_distribution_checks_held(release):
+        return await _held_page(project_key, version_key, [title], staging=True)
+
+    block = htm.Block()
+    render.html_nav_phase(block, str(project_key), str(version_key), staging=True)
+    block.h1[title]
+    block.p[
+        "ATR reads what a closed staging repository holds, and records each package as a staged distribution of ",
+        htm.strong[f"{project_key}-{version_key}"],
+        ". After the vote, ATR looks for those packages on Maven Central before the release can be announced.",
+    ]
+    async with db.session() as data:
+        rows = await data.distribution(release_key=release.key).all()
+    recorded = sorted({row.staging_repository for row in rows if row.staging_repository})
+    if recorded:
+        block.div(".alert.alert-info")[
+            htm.p(".mb-1")["Already recorded from:"],
+            htm.ul(".mb-1")[*[htm.li[htm.a(href=url)[url]] for url in recorded]],
+            htm.p(".mb-0")["Recording again replaces the packages recorded from these."],
+        ]
+    if found is not None:
+        _stage_repository_found(block, found)
+    route = (
+        post.distribution.stage_repository_selected if (found is None) else post.distribution.stage_repository_record
+    )
+    block.append(
+        await form.render(
+            model_cls=shared.distribution.StagingRepositoryForm,
+            action=util.as_url(route, project_key=str(project_key), version_key=str(version_key)),
+            submit_label="Find packages" if (found is None) else "Record these packages",
+            cancel_url=util.as_url(stage_list, project_key=str(project_key), version_key=str(version_key)),
+            defaults={"repositories": "\n".join(repository.url for repository in found)} if found else None,
+        )
+    )
+    return await template.blank(title, content=block.collect())
 
 
 async def _automate_form_page(project: safe.ProjectKey, version: safe.VersionKey, staging: bool) -> str:
@@ -421,7 +481,13 @@ def _list_not_found(
             ],
         ]
         package: list[htm.Element | str] = [*_list_package(dist)]
-        if dist.is_staged and dist.upload_date:
+        if dist.staging_repository:
+            package.append(
+                htm.div(".small.text-muted")[
+                    "Staged in ", htm.a(href=dist.staging_repository)[dist.staging_repository.rpartition("/")[2]]
+                ]
+            )
+        elif dist.is_staged and dist.upload_date:
             package.append(htm.div(".small.text-muted")[f"Staged {util.format_datetime(dist.upload_date)}"])
         table_rows.append(
             htm.tr[
@@ -533,14 +599,23 @@ async def _stage_list_page(project_key: safe.ProjectKey, version_key: safe.Versi
     staging = release.phase == sql.ReleasePhase.RELEASE_CANDIDATE_DRAFT
     render.html_nav_phase(block, str(project_key), str(version_key), staging)
 
-    record_a_distribution = htm.a(
-        ".btn.btn-primary",
-        href=util.as_url(
-            stage_record if staging else record,
-            project_key=str(project_key),
-            version_key=str(version_key),
-        ),
-    )[strings.VERIFY_DISTRIBUTION_BUTTON]
+    record_a_distribution: list[htm.Element] = [
+        htm.a(
+            ".btn.btn-primary.me-2",
+            href=util.as_url(
+                stage_record if staging else record,
+                project_key=str(project_key),
+                version_key=str(version_key),
+            ),
+        )[strings.VERIFY_DISTRIBUTION_BUTTON]
+    ]
+    if staging:
+        record_a_distribution.append(
+            htm.a(
+                ".btn.btn-outline-primary",
+                href=util.as_url(stage_repository, project_key=str(project_key), version_key=str(version_key)),
+            )["Record from a staging repository"]
+        )
 
     # Distribution list for project-version
     block.h1["Third-party distribution list for ", htm.em[f"{project_key!s}-{version_key!s}"]]
@@ -561,6 +636,11 @@ async def _stage_list_page(project_key: safe.ProjectKey, version_key: safe.Versi
         )
     block.p["Here are all of the third-party distributions recorded for this release."]
     block.p[record_a_distribution]
+    # A staging repository can hold hundreds of packages, so those are listed in a table of their own
+    _stage_list_repositories(block, [dist for dist in distributions if dist.staging_repository])
+    distributions = [dist for dist in distributions if not dist.staging_repository]
+    if not distributions:
+        return await template.blank("Distribution list", content=block.collect())
     # Table of contents
     block.append(htm.ul_links(*[(f"#distribution-{dist.identifier}", dist.title) for dist in distributions]))
 
@@ -612,3 +692,50 @@ async def _stage_list_page(project_key: safe.ProjectKey, version_key: safe.Versi
 
     title = f"Distribution list for {project_key!s} {version_key!s}"
     return await template.blank(title, content=block.collect())
+
+
+def _stage_list_repositories(block: htm.Block, distributions: Sequence[sql.Distribution]) -> None:
+    repositories: dict[str, list[sql.Distribution]] = {}
+    for dist in distributions:
+        repositories.setdefault(dist.staging_repository or "", []).append(dist)
+    for url, rows in sorted(repositories.items()):
+        block.h2["Recorded from ", htm.a(href=url)[url.rpartition("/")[2]]]
+        block.p[f"{util.plural(len(rows), 'package', include_count=True)}."]
+        block.table(".table.table-sm.table-striped.table-bordered")[
+            htm.thead[htm.tr[htm.th["Owner or namespace"], htm.th["Package"], htm.th["Version"]]],
+            htm.tbody[
+                *[
+                    htm.tr[
+                        htm.td[dist.owner_namespace],
+                        htm.td[htm.a(href=dist.web_url)[dist.package] if dist.web_url else dist.package],
+                        htm.td[dist.version],
+                    ]
+                    for dist in sorted(rows, key=lambda dist: (dist.owner_namespace, dist.package, dist.version))
+                ]
+            ],
+        ]
+
+
+def _stage_repository_found(block: htm.Block, found: Sequence[distribution.StagedRepository]) -> None:
+    for repository in found:
+        block.h2[repository.url.rpartition("/")[2]]
+        block.p[
+            f"{util.plural(len(repository.packages), 'package', include_count=True)} in ",
+            htm.a(href=repository.url)[repository.url],
+            ".",
+        ]
+        groups: dict[str, list[distribution.StagedPackage]] = {}
+        for package in repository.packages:
+            groups.setdefault(str(package.owner_namespace), []).append(package)
+        for namespace, packages in sorted(groups.items()):
+            block.details(".mb-2", open=len(repository.packages) <= 50)[
+                htm.summary[htm.code[namespace], f" ({len(packages)})"],
+                htm.ul[*[htm.li[htm.code[f"{package.package} {package.version}"]] for package in packages]],
+            ]
+        if repository.unrecordable:
+            block.div(".alert.alert-warning")[
+                htm.p(".mb-1")[
+                    "These are left out, as their names contain characters that ATR does not accept in a package name:"
+                ],
+                htm.ul(".mb-0")[*[htm.li[htm.code[item]] for item in repository.unrecordable]],
+            ]

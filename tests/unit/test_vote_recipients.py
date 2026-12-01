@@ -167,7 +167,11 @@ async def test_start_email_vote_sets_vote_seq_on_task() -> None:
             return_value=(release, 7, sql.VoteMode.EMAIL, safe.RevisionNumber("00001"))
         ),
     )
-    write_as = SimpleNamespace(release=release_writer, append_to_audit_log=mock.MagicMock())
+    write_as = SimpleNamespace(
+        release=release_writer,
+        append_to_audit_log=mock.MagicMock(),
+        distributions=SimpleNamespace(staging_repositories_ensure_unchanged=mock.AsyncMock()),
+    )
     writer = _release_manager_writer_with_mocks(data, write_as)
 
     task = await writer.start(

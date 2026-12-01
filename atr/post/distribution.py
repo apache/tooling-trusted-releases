@@ -34,6 +34,7 @@ import atr.sessions as sessions
 import atr.shared as shared
 import atr.storage as storage
 import atr.tasks as tasks
+import atr.util as util
 import atr.web as web
 
 _AUTOMATED_PLATFORMS: Final[tuple[shared.distribution.DistributionPlatform, ...]] = (
@@ -346,6 +347,66 @@ async def stage_record_selected(
 
 
 @post.typed
+async def stage_repository_record(
+    session: web.Committer,
+    _distribution_stage_repository_record: Literal["distribution/stage/repository/record"],
+    project_key: safe.ProjectKey,
+    version_key: safe.VersionKey,
+    repository_form: shared.distribution.StagingRepositoryForm,
+) -> web.WerkzeugResponse:
+    """
+    URL: /distribution/stage/repository/record/<project_key>/<version_key>
+
+    Record what the staging repositories hold as the release's staged distributions.
+    """
+    release_key = await _release_key(project_key, version_key)
+    try:
+        async with storage.write_as_project_release_manager(project_key, session) as warm:
+            count = await warm.distributions.stage_from_repositories(release_key, repository_form.urls)
+    except storage.AccessError as e:
+        return await _stage_repository_error(session, project_key, version_key, str(e))
+    return await session.redirect(
+        get.distribution.stage_list,
+        project_key=str(project_key),
+        version_key=str(version_key),
+        success=f"{util.plural(count, 'package', include_count=True)} recorded.",
+    )
+
+
+@post.typed
+async def stage_repository_selected(
+    session: web.Committer,
+    _distribution_stage_repository: Literal["distribution/stage/repository"],
+    project_key: safe.ProjectKey,
+    version_key: safe.VersionKey,
+    repository_form: shared.distribution.StagingRepositoryForm,
+) -> web.WerkzeugResponse | str:
+    """
+    URL: /distribution/stage/repository/<project_key>/<version_key>
+
+    Show what the staging repositories hold, to be confirmed before it is recorded.
+    """
+    await session.prevent_confusing_ui_display(project_key)
+    # Only someone who can work on the release may have ATR read a repository for it
+    await session.release(project_key, version_key, phase=sql.ReleasePhase.RELEASE_CANDIDATE_DRAFT)
+    found: list[distribution.StagedRepository] = []
+    for url in dict.fromkeys(repository_form.urls):
+        try:
+            repository = await shared.distribution.staged_repository(url)
+        except shared.distribution.DistributionError as e:
+            return await _stage_repository_error(session, project_key, version_key, str(e))
+        if not repository.final:
+            return await _stage_repository_error(
+                session,
+                project_key,
+                version_key,
+                shared.distribution.STAGING_REPOSITORY_OPEN.format(url=repository.url),
+            )
+        found.append(repository)
+    return await get.distribution.stage_repository_page(project_key, version_key, found)
+
+
+@post.typed
 async def unignore(
     session: web.Committer,
     _distribution_unignore: Literal["distribution/unignore"],
@@ -406,3 +467,15 @@ def _sql_platform(platform: object) -> sql.DistributionPlatform:
     if not isinstance(platform, shared.distribution.DistributionPlatform):
         raise ValueError("Unknown distribution platform")
     return platform.to_sql()
+
+
+async def _stage_repository_error(
+    session: web.Committer, project_key: safe.ProjectKey, version_key: safe.VersionKey, error: str
+) -> web.WerkzeugResponse:
+    await _keep_submitted_values(session, shared.distribution.StagingRepositoryForm)
+    return await session.redirect(
+        get.distribution.stage_repository,
+        project_key=str(project_key),
+        version_key=str(version_key),
+        error=error,
+    )

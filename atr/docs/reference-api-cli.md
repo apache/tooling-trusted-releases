@@ -191,6 +191,7 @@ The 63 endpoints, grouped by area. Each endpoint links to its entry in the [Swag
 | `GET` | [`/api/distribution/list/{project_key}/{version_key}`](/api/docs#/default/get_distribution_list) | Public | List recorded distributions for a release. | [`atr distribution list`](#cli-voting-announcing-and-distribution) |
 | `POST` | [`/api/distribution/record`](/api/docs#/default/post_distribution_record) | Bearer JWT | Record a manual distribution. | [`atr distribution record`](#cli-voting-announcing-and-distribution) |
 | `POST` | [`/api/distribution/stage`](/api/docs#/default/post_distribution_stage) | Bearer JWT or project JWT | Record a staging distribution for a draft release. | |
+| `POST` | [`/api/distribution/stage/repository`](/api/docs#/default/post_distribution_stage_repository) | Bearer JWT or project JWT | Record what staging repositories hold as the staged distributions of a draft release. | |
 
 ### API: Keys
 

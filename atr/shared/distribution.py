@@ -20,6 +20,7 @@ from __future__ import annotations
 import datetime
 import enum
 import json
+import re
 import urllib.parse
 from typing import TYPE_CHECKING, Final
 
@@ -73,7 +74,15 @@ import atr.util as util
 #         return outcome.Error(e)
 
 
-_REPOSITORY_SEARCH_URL: Final = "https://repository.apache.org/service/local/lucene/search"
+_NEXUS_HOST: Final = "repository.apache.org"
+_NEXUS_SERVICE_URL: Final = f"https://{_NEXUS_HOST}/service/local"
+# Repositories every project shares, which are not one release's staging
+_NEXUS_SHARED_REPOSITORIES: Final = frozenset({"attic", "public", "releases", "snapshots", "staging"})
+_NEXUS_STAGING_PATH: Final = re.compile(r"^/content/repositories/([A-Za-z0-9][A-Za-z0-9._-]*)(?:/.*)?$")
+# The search returns this many files a page, and a release as large as Camel's has about 2,000
+_NEXUS_SEARCH_PAGE: Final = 200
+_NEXUS_SEARCH_PAGES: Final = 100
+_REPOSITORY_SEARCH_URL: Final = f"{_NEXUS_SERVICE_URL}/lucene/search"
 _SAFE_URL_SCHEMES: Final = frozenset({"http", "https"})
 _TIMEOUT: Final = aiohttp.ClientTimeout(total=60, connect=10)
 CHECKS_HELD_MESSAGE: Final = (
@@ -81,6 +90,7 @@ CHECKS_HELD_MESSAGE: Final = (
     " third-party distributions until the release is published to SVN dist, as looking them up would"
     " reveal the version to those platforms."
 )
+STAGING_REPOSITORY_OPEN: Final = "The staging repository {url} is still open. Close it before recording it."
 OWNER_NAMESPACE_HELP: Final = (
     "For Maven Central, the groupId, such as org.apache.maven, which you can check on search.maven.org. "
     "For other platforms, the npm scope, Docker Hub namespace or Artifact Hub repository."
@@ -225,6 +235,21 @@ class IgnoreForm(form.Form):
     package: str = form.label("Package", widget=form.Widget.HIDDEN)
     version: str = form.label("Version", widget=form.Widget.HIDDEN)
     reason: str = form.label("Reason", required=True)
+
+
+class StagingRepositoryForm(form.Form):
+    repositories: str = form.label(
+        "Staging repository",
+        "The address of a closed staging repository on repository.apache.org, such as"
+        " https://repository.apache.org/content/repositories/maven-1234. If the release is staged in"
+        " more than one, put each on its own line.",
+        widget=form.Widget.TEXTAREA,
+        required=True,
+    )
+
+    @property
+    def urls(self) -> list[str]:
+        return [line.strip() for line in self.repositories.splitlines() if line.strip()]
 
 
 class UnignoreForm(form.Form):
@@ -632,6 +657,14 @@ def render_task(task: sql.Task) -> htm.Element:
         ]
 
 
+async def staged_repository(url: str) -> distribution.StagedRepository:
+    """What a staging repository holds, and whether that can still change."""
+    parsed = urllib.parse.urlsplit(url.strip())
+    if (parsed.scheme == "https") and (parsed.hostname == _NEXUS_HOST):
+        return await _nexus_staged_repository(parsed.path)
+    raise DistributionError(f"ATR can only read staging repositories on {_NEXUS_HOST}.")
+
+
 def summary(distributions: Sequence[sql.Distribution]) -> str:
     rows = release_rows(distributions)
     if not rows:
@@ -645,6 +678,93 @@ def summary(distributions: Sequence[sql.Distribution]) -> str:
     if ignored := sum(1 for row in rows if row.status == sql.DistributionStatus.IGNORED):
         parts.append(f"{ignored} ignored")
     return ", ".join(parts) + "."
+
+
+async def _nexus_json(path: str, params: dict[str, str] | None = None) -> basic.JSON | None:
+    # None if Nexus has nothing at the path
+    query = f"?{urllib.parse.urlencode(params)}" if params else ""
+    try:
+        async with util.create_secure_session(timeout=_TIMEOUT) as session:
+            async with session.get(
+                f"{_NEXUS_SERVICE_URL}{path}{query}", headers={"Accept": "application/json"}
+            ) as response:
+                if response.status == 404:
+                    return None
+                response.raise_for_status()
+                return await response.json()
+    except (aiohttp.ClientError, TimeoutError) as e:
+        raise DistributionError(f"Could not read {_NEXUS_HOST}: {e}") from e
+    except ValueError as e:
+        raise DistributionError(f"{_NEXUS_HOST} did not return JSON: {e}") from e
+
+
+async def _nexus_staged_artifacts(repository_id: str) -> set[tuple[str, str, str]]:
+    root = await _nexus_json(f"/repositories/{repository_id}/index_content/")
+    try:
+        index = distribution.RepositoryIndexResponse.model_validate(root)
+    except pydantic.ValidationError as e:
+        raise DistributionError(f"Unexpected response from {_NEXUS_HOST}: {e}") from e
+    artifacts: set[tuple[str, str, str]] = set()
+    # The search needs a groupId to look for, so each top level name is searched for with and without subgroups
+    for node in index.data.children or []:
+        for group_id in (node.node_name, f"{node.node_name}.*"):
+            artifacts |= await _nexus_staged_artifacts_in_group(repository_id, group_id)
+    return artifacts
+
+
+async def _nexus_staged_artifacts_in_group(repository_id: str, group_id: str) -> set[tuple[str, str, str]]:
+    artifacts: set[tuple[str, str, str]] = set()
+    for page in range(_NEXUS_SEARCH_PAGES):
+        params = {
+            "repositoryId": repository_id,
+            "g": group_id,
+            "from": str(page * _NEXUS_SEARCH_PAGE),
+            "count": str(_NEXUS_SEARCH_PAGE),
+        }
+        try:
+            found = distribution.RepositorySearchResponse.model_validate(await _nexus_json("/lucene/search", params))
+        except pydantic.ValidationError as e:
+            raise DistributionError(f"Unexpected response from {_NEXUS_HOST}: {e}") from e
+        if not found.data:
+            return artifacts
+        artifacts |= {(artifact.group_id, artifact.artifact_id, artifact.version) for artifact in found.data}
+    raise DistributionError("This staging repository holds more files than ATR can list.")
+
+
+async def _nexus_staged_repository(path: str) -> distribution.StagedRepository:
+    match = _NEXUS_STAGING_PATH.match(path)
+    if (match is None) or (match.group(1) in _NEXUS_SHARED_REPOSITORIES):
+        raise DistributionError(
+            f"This is not the address of a staging repository. It should look like"
+            f" https://{_NEXUS_HOST}/content/repositories/maven-1234"
+        )
+    repository_id = match.group(1)
+    url = f"https://{_NEXUS_HOST}/content/repositories/{repository_id}"
+    body = await _nexus_json(f"/repositories/{repository_id}")
+    if body is None:
+        raise DistributionError(f"The staging repository {repository_id} was not found. It may have been released.")
+    try:
+        record = distribution.RepositoryRecordResponse.model_validate(body)
+    except pydantic.ValidationError as e:
+        raise DistributionError(f"Unexpected response from {_NEXUS_HOST}: {e}") from e
+    # Closing a staging repository is what makes it read only
+    if record.data.write_policy != "READ_ONLY":
+        return distribution.StagedRepository(url=url, final=False, packages=[], unrecordable=[])
+    packages: list[distribution.StagedPackage] = []
+    unrecordable: list[str] = []
+    for group_id, artifact_id, version in sorted(await _nexus_staged_artifacts(repository_id)):
+        try:
+            packages.append(
+                distribution.StagedPackage(
+                    platform=sql.DistributionPlatform.MAVEN,
+                    owner_namespace=safe.OwnerNamespace(group_id),
+                    package=safe.PackageName(artifact_id),
+                    version=safe.VersionKey(version),
+                )
+            )
+        except ValueError:
+            unrecordable.append(f"{group_id}:{artifact_id}:{version}")
+    return distribution.StagedRepository(url=url, final=True, packages=packages, unrecordable=unrecordable)
 
 
 def _template_url(

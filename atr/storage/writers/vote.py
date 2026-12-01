@@ -448,6 +448,8 @@ class ReleaseManager(CommitteeParticipant):
         if release.expedited and (release.committee is not None) and release.committee.is_podling:
             raise storage.AccessError("Expedited releases are not available for podling projects", status=400)
         if promote:
+            # Read before the write lock is taken, as it asks the staging repository what it holds
+            await self.__write_as.distributions.staging_repositories_ensure_unchanged(safe.ReleaseKey(release.key))
             await self.__data.begin_immediate()
         try:
             release_key = safe.ReleaseKey(release.key)

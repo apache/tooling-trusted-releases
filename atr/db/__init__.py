@@ -539,6 +539,8 @@ class Session(sqlalchemy.ext.asyncio.AsyncSession):
         package: Opt[str] = NOT_SET,
         version: Opt[str] = NOT_SET,
         status: Opt[sql.DistributionStatus] = NOT_SET,
+        staging: Opt[bool] = NOT_SET,
+        staging_repository: Opt[str | None] = NOT_SET,
         project_key: Opt[str] = NOT_SET,
         _with_release: bool = False,
         _with_release_project: bool = False,
@@ -561,6 +563,10 @@ class Session(sqlalchemy.ext.asyncio.AsyncSession):
             query = query.where(sql.Distribution.version == version)
         if is_defined(status):
             query = query.where(sql.Distribution.status == status)
+        if is_defined(staging):
+            query = query.where(sql.Distribution.staging == staging)
+        if is_defined(staging_repository):
+            query = query.where(sql.Distribution.staging_repository == staging_repository)
         if _with_release_project:
             query = query.options(joined_load_nested(sql.Distribution.release, sql.Release.project))
         elif _with_release:

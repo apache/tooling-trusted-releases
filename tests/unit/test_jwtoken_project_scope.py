@@ -121,6 +121,7 @@ def test_only_draft_routes_take_a_project_token() -> None:
     schemes = api_blueprint.route_auth_schemes()
     assert {name for name, scheme in schemes.items() if scheme == "bearer_project"} == {
         "distribution_stage",
+        "distribution_stage_repository",
         "release_create",
         "release_store",
     }

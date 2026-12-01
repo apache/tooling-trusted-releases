@@ -113,6 +113,60 @@ async def test_maven_packages_from_repository_reports_a_failed_search(
         await distribution.maven_packages_from_repository("org.apache.example", "1.0.0")
 
 
+@pytest.mark.asyncio
+async def test_staged_repository_lists_a_closed_repository(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked = _nexus(
+        monkeypatch,
+        {
+            "/repositories/maven-1234": {"data": {"writePolicy": "READ_ONLY"}},
+            "/repositories/maven-1234/index_content/": {"data": {"children": [{"nodeName": "org"}]}},
+        },
+        {
+            ("org.*", "0"): [("org.apache.example", "example-core", "1.0.0"), ("org.apache.example", "bad name", "1")],
+            ("org.*", "200"): [("org.apache.example.more", "example-extra", "1.0.1")],
+        },
+    )
+
+    found = await distribution.staged_repository(
+        "https://repository.apache.org:443/content/repositories/maven-1234/org/apache/"
+    )
+
+    assert (found.url, found.final) == ("https://repository.apache.org/content/repositories/maven-1234", True)
+    assert [(str(p.owner_namespace), str(p.package), str(p.version)) for p in found.packages] == [
+        ("org.apache.example", "example-core", "1.0.0"),
+        ("org.apache.example.more", "example-extra", "1.0.1"),
+    ]
+    assert found.unrecordable == ["org.apache.example:bad name:1"]
+    assert ("org", "0") in asked
+
+
+@pytest.mark.asyncio
+async def test_staged_repository_does_not_list_an_open_repository(monkeypatch: pytest.MonkeyPatch) -> None:
+    _nexus(monkeypatch, {"/repositories/maven-1234": {"data": {"writePolicy": "ALLOW_WRITE_ONCE"}}}, {})
+
+    found = await distribution.staged_repository("https://repository.apache.org/content/repositories/maven-1234")
+
+    assert (found.final, found.packages) == (False, [])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://repository.apache.org/content/repositories/releases",
+        "https://repository.apache.org/content/groups/staging",
+        "https://repository.apache.org/content/repositories/maven-1234",
+        "http://repository.apache.org/content/repositories/maven-1234",
+        "https://example.org/content/repositories/maven-1234",
+    ],
+)
+async def test_staged_repository_refuses(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
+    _nexus(monkeypatch, {}, {})
+
+    with pytest.raises(distribution.DistributionError):
+        await distribution.staged_repository(url)
+
+
 def test_outstanding_message_counts_rows_being_looked_for() -> None:
     rows = [
         _row("found", sql.DistributionStatus.FOUND),
@@ -176,6 +230,25 @@ def test_version_for_same_as_release_by_default() -> None:
         project_key="example", platform=sql.DistributionPlatform.MAVEN, owner_namespace="org.example", package="example"
     )
     assert expected.version_for("10.1.63") == "10.1.63"
+
+
+def _nexus(
+    monkeypatch: pytest.MonkeyPatch,
+    paths: dict[str, Any],
+    searches: dict[tuple[str, str], list[tuple[str, str, str]]],
+) -> list[tuple[str, str]]:
+    """Stand in for Nexus, answering by path and, for a search, by groupId and offset."""
+    asked: list[tuple[str, str]] = []
+
+    async def nexus_json(path: str, params: dict[str, str] | None = None) -> Any:
+        if params is None:
+            return paths.get(path)
+        asked.append((params["g"], params["from"]))
+        rows = searches.get((params["g"], params["from"]), [])
+        return {"data": [{"groupId": g, "artifactId": a, "version": v} for g, a, v in rows]}
+
+    monkeypatch.setattr(distribution, "_nexus_json", nexus_json)
+    return asked
 
 
 def _row(package: str, status: sql.DistributionStatus, *, staging: bool = False) -> sql.Distribution:

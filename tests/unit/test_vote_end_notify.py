@@ -538,7 +538,11 @@ async def test_writer_start_rejects_notify_outside_trusted_mode() -> None:
             return_value=(release_for_start, 1, sql.VoteMode.EMAIL, safe.RevisionNumber("00001"))
         ),
     )
-    write_as = SimpleNamespace(release=release_writer, append_to_audit_log=mock.MagicMock())
+    write_as = SimpleNamespace(
+        release=release_writer,
+        append_to_audit_log=mock.MagicMock(),
+        distributions=SimpleNamespace(staging_repositories_ensure_unchanged=mock.AsyncMock()),
+    )
     writer = object.__new__(vote_writer.ReleaseManager)
     writer._ReleaseManager__data = data
     writer._ReleaseManager__write_as = write_as

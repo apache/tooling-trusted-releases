@@ -404,8 +404,9 @@ A project JWT is an ATR JWT, limited in these ways:
 
 * **Routes.** It carries an `atr_prj` claim naming one project. `jwtoken.verify` refuses a token with
   that claim unless its caller asks for project JWTs, and `api_auth.authenticate_header` asks only
-  for a route whose auth scheme is `bearer_project`, which is `release/create`, `release/store` and
-  `distribution/stage`. A new route has to opt in before a project JWT can reach it.
+  for a route whose auth scheme is `bearer_project`, which is `release/create`, `release/store`,
+  `distribution/stage` and `distribution/stage/repository`. A new route has to opt in before a
+  project JWT can reach it.
 * **Project.** On those routes `api_auth.authorize_project` compares the project in the request
   with the one in the claim before the handler runs, and before any upload body is read.
 * **Lifetime.** It lasts five minutes from the exchange, with no leeway and no refresh. A workflow

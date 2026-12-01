@@ -310,6 +310,19 @@ POST /api/distribution/stage
 The record is always a staging one, and the release has to be a draft. A personal JWT works here
 too, for a PMC member or release manager.
 
+A workflow that has closed a staging repository on repository.apache.org can record everything in it
+at once instead:
+
+```shell
+POST /api/distribution/stage/repository
+{"project": "example", "version": "1.0.0",
+ "repositories": ["https://repository.apache.org/content/repositories/orgapacheexample-1234"]}
+```
+
+This replaces the packages recorded from an earlier staging repository, and the response gives the
+number of packages recorded. See
+[Recording a staging repository](release-manager-setup#recording-a-staging-repository).
+
 ### Projects with several source repositories
 
 When the project metadata lists more than one GitHub repository, ATR cannot tell which repository a
