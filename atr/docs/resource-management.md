@@ -142,8 +142,8 @@ rsync's successful exit status.
 ## Limits
 
 From [`config`](/ref/atr/config.py): `MAX_CONTENT_LENGTH` (512 MiB) caps declared or received
-bodies, `UPLOAD_BODY_TIMEOUT` (3600s), `MAX_EXTRACT_SIZE` (2 GiB), `MAX_SESSION_AGE` (72 hours), and
-`ACCOUNT_CHECK_INTERVAL` (300s). Request bodies over 1 MiB are written to the state temporary
+bodies, `UPLOAD_BODY_TIMEOUT` (3600s), `DOWNLOAD_RESPONSE_TIMEOUT` (3600s), `MAX_EXTRACT_SIZE`
+(2 GiB), `MAX_SESSION_AGE` (72 hours), and `ACCOUNT_CHECK_INTERVAL` (300s). Request bodies over 1 MiB are written to the state temporary
 directory, and such writes are refused with a 503 if they would leave no more than 512 MiB of disk
 space plus the maximum body size free. Multipart part submissions and concurrent writers can
 temporarily push free space below that limit.

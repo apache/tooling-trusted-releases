@@ -321,6 +321,8 @@ The policy is changed through a set of edit operations, all on the release manag
 * **Finish policy** (`edit_finish`) - settings applied when a release is finished.
 * **Version scheme** (`edit_version_scheme`) - the project's version numbering.
 * **Cycle dates** (`edit_cycle_dates`) - release cycle dates.
+* **Cycle settings** (`cycle_overrides_edit`, `cycle_overrides_clear`, `cycle_overrides_move`,
+  `cycle_overrides_remove`) - the release settings that differ for one cycle.
 
 **Allowed for**: Release managers and PMC members, obtained with `as_project_release_manager`.
 

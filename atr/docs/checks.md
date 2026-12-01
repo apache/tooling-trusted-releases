@@ -183,11 +183,10 @@ ATR recognizes CycloneDX SBOM files with the `.cdx.json` suffix. When you upload
 runs a special scoring tool check that evaluates NTIA 2021 conformance, CycloneDX validation
 results, license signals, and vulnerability data derived from the SBOM. If a previous release
 exists, ATR compares current and prior license and vulnerability information and records that
-context with the result. ATR also provides additional SBOM tasks that you can run from the
-interface: you can ask ATR to generate a CycloneDX SBOM from an archive using the syft tool, to
-score a SBOM using SBOM QS, to augment an existing SBOM with NTIA properties, or to run an OSV
-vulnerability scan that updates the SBOM. These tasks may create a new revision because the SBOM
-file is updated with new content.
+context with the result. ATR also has tasks to generate a CycloneDX SBOM from an archive using the
+syft tool, to score a SBOM using SBOM QS, to augment an existing SBOM with NTIA properties, and to
+run an OSV vulnerability scan that updates the SBOM. Nothing in the interface starts these at
+present, as described in [SBOM architecture](sbom-architecture).
 
 SBOM tasks record task results rather than check results, so there is no checker key to use in
 ignore rules for SBOM tasks. The results are presented separately from regular checks, on their own

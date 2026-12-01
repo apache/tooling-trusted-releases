@@ -227,6 +227,8 @@ erDiagram
     Project ||--o{ ProjectCycle : "ORM + DB cascade"
     Project ||--o{ Release : "has releases"
     Project ||--o{ Artifact : "DB cascade only"
+    Project ||--o{ CycleOverrides : "DB cascade only"
+    Project ||--o| ProjectSecurityOptions : "DB cascade only"
     Project ||--o| ReleasePolicy : "ORM cascade + reverse DB cascade"
     ProjectCycle ||--o{ Release : "has releases"
     Release ||--o{ Revision : "ORM cascade only"
@@ -314,7 +316,7 @@ relationship from Project to Artifact, so this cascade is DB-level only. Artifac
 project with no releases (historical catalogue entries) and, unlike releases, do not block Project
 deletion, so deleting a release-free project takes its catalogued artifacts with it. The project's
 **LifecycleEvent** rows cascade the same way, since `LifecycleEvent.project_key` also has
-`ondelete="CASCADE"`.
+`ondelete="CASCADE"`, and so do its **CycleOverrides** rows and its **ProjectSecurityOptions** row.
 
 **Note on `ondelete="CASCADE"` on `Project.release_policy_id`:** This foreign key has
 `ondelete="CASCADE"`, but the direction is from ReleasePolicy to Project — meaning if a
@@ -448,6 +450,8 @@ flowchart LR
 | Release | ReleasePolicy | `all, delete-orphan` | — | — |
 | Project | ProjectCycle | `all, delete-orphan` | `CASCADE` | — |
 | Project | Artifact | — | `CASCADE` | — |
+| Project | CycleOverrides | — | `CASCADE` | — |
+| Project | ProjectSecurityOptions | — | `CASCADE` | — |
 | Project | ReleasePolicy | `all, delete-orphan` | — | — |
 | ReleasePolicy | Project | — | `CASCADE` ⚠️ | — |
 | Task | WorkflowStatus | — | `SET NULL` | — |
