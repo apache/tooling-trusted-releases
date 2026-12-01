@@ -2330,6 +2330,9 @@ class Distribution(sqlmodel.SQLModel, table=True):
     upload_date: datetime.datetime | None = sqlmodel.Field(default=None)
     api_url: str | None = sqlmodel.Field(default=None)
     web_url: str | None = sqlmodel.Field(default=None)
+    # The address of the staging repository the row was recorded from, which is None for a row
+    # recorded one package at a time
+    staging_repository: str | None = sqlmodel.Field(default=None)
     created_by: str | None = sqlmodel.Field(default=None)
     # The API response can be huge, e.g. from npm
     # So we do not store it in the database
@@ -2370,7 +2373,7 @@ class Distribution(sqlmodel.SQLModel, table=True):
     @property
     def is_staged(self) -> bool:
         """True for a distribution found on staging, and not since found as a release."""
-        return self.staging and (self.upload_date is not None)
+        return self.staging and ((self.upload_date is not None) or (self.staging_repository is not None))
 
     @property
     def safe_release_key(self) -> safe.ReleaseKey:

@@ -138,6 +138,23 @@ def _package_name(platform: models.sql.DistributionPlatform, package: str) -> st
     return package
 
 
+async def _staged_repository(url: str) -> models.distribution.StagedRepository:
+    try:
+        repository = await distribution.staged_repository(url)
+    except distribution.DistributionError as e:
+        raise storage.AccessError(str(e), status=400) from e
+    if not repository.final:
+        raise storage.AccessError(distribution.STAGING_REPOSITORY_OPEN.format(url=repository.url), status=409)
+    if not repository.packages:
+        raise storage.AccessError(f"The staging repository {repository.url} has no packages.", status=400)
+    return repository
+
+
+def _staged_web_url(repository_url: str, package: models.distribution.StagedPackage) -> str:
+    group_path = str(package.owner_namespace).replace(".", "/")
+    return f"{repository_url}/{group_path}/{package.package}/{package.version}/"
+
+
 def _validate_version_pattern(platform: models.sql.DistributionPlatform, pattern: str) -> None:
     unknown = construct.unknown_template_variables(pattern, _VERSION_PATTERN_TOKEN_NAMES)
     if unknown:
@@ -521,6 +538,83 @@ class ReleaseManager(CommitteeParticipant):
         )
         return dist, added, metadata
 
+    async def stage_from_repositories(self, release_key: models.safe.ReleaseKey, urls: Sequence[str]) -> int:
+        """Record what the staging repositories hold as the release's staged distributions. Returns the count.
+
+        Rows from an earlier staging repository are replaced, and rows recorded one at a time are kept.
+        """
+        release = await self.__validate_release_in_committee(release_key)
+        await _ensure_not_held(release, self.__data)
+        if release.phase != models.sql.ReleasePhase.RELEASE_CANDIDATE_DRAFT:
+            raise storage.AccessError("A staging repository can only be recorded during compose", status=409)
+        repositories = [await _staged_repository(url) for url in dict.fromkeys(urls)]
+        if not repositories:
+            raise storage.AccessError("Enter the address of a staging repository", status=400)
+        rows = await self.__data.distribution(release_key=release.key).all()
+        kept = {}
+        for row in rows:
+            if row.staging_repository is not None:
+                await self.__data.delete(row)
+            else:
+                kept[(row.platform, row.owner_namespace, row.package, row.version)] = row
+        await self.__data.flush()
+        count = 0
+        for repository in repositories:
+            for package in repository.packages:
+                key = (package.platform, str(package.owner_namespace), str(package.package), str(package.version))
+                if (existing := kept.get(key)) is not None:
+                    # Already recorded by hand, so it only gains where it was staged
+                    existing.staging_repository = repository.url
+                    count += 1
+                    continue
+                kept[key] = models.sql.Distribution(
+                    release_key=release.key,
+                    platform=key[0],
+                    owner_namespace=key[1],
+                    package=key[2],
+                    version=key[3],
+                    staging=True,
+                    status=models.sql.DistributionStatus.FOUND,
+                    last_checked=datetime.datetime.now(datetime.UTC),
+                    web_url=_staged_web_url(repository.url, package),
+                    staging_repository=repository.url,
+                    created_by=self.__asf_uid,
+                )
+                self.__data.add(kept[key])
+                count += 1
+        await self.__data.commit()
+        self.__write_as.append_to_audit_log(
+            asf_uid=self.__asf_uid,
+            operation="distribution_stage_repositories",
+            release_key=str(release_key),
+            repositories=[repository.url for repository in repositories],
+            count=count,
+        )
+        return count
+
+    async def staging_repositories_ensure_unchanged(self, release_key: models.safe.ReleaseKey) -> None:
+        """Refuse if a staging repository the release was recorded from no longer holds what was recorded."""
+        release = await self.__validate_release_in_committee(release_key)
+        rows = await self.__data.distribution(release_key=release.key).all()
+        recorded: dict[str, set[tuple[str, str, str]]] = {}
+        for row in rows:
+            if row.staging_repository is not None:
+                recorded.setdefault(row.staging_repository, set()).add((row.owner_namespace, row.package, row.version))
+        for url, packages in recorded.items():
+            try:
+                repository = await distribution.staged_repository(url)
+            except distribution.DistributionError as e:
+                raise storage.AccessError(
+                    f"{e} Record the staging repository again before starting the vote.", status=409
+                ) from e
+            now = {(str(p.owner_namespace), str(p.package), str(p.version)) for p in repository.packages}
+            if (not repository.final) or (now != packages):
+                raise storage.AccessError(
+                    f"The staging repository {url} has changed since it was recorded."
+                    " Record it again before starting the vote.",
+                    status=409,
+                )
+
     async def unignore(
         self,
         release_key: models.safe.ReleaseKey,
@@ -615,43 +709,32 @@ class ReleaseManager(CommitteeParticipant):
         release = await self.__data.release(key=str(release_key)).demand(
             storage.AccessError(f"Release '{release_key}' not found.", status=404)
         )
-        expected = await self.__data.expected_distribution(project_key=release.project_key).all()
-        wanted: dict[tuple[models.sql.DistributionPlatform, str, str], set[str]] = {}
-        for row in expected:
-            wanted.setdefault((row.platform, row.owner_namespace, row.package), set()).add(
-                row.version_for(release.version)
-            )
-        # A staged distribution is looked for as a release, and stays marked as staging until it's found
-        for staged in await self.__data.distribution(release_key=release.key).all():
-            if not staged.staging:
+        # Everything recorded during compose is looked for as a release, and stays marked as staging
+        # until it's found
+        recorded = await self.__data.distribution(release_key=release.key, staging=True).all()
+        for staged in recorded:
+            staged.status = models.sql.DistributionStatus.CHECKING
+            staged.retries = 0
+            staged.last_checked = None
+        have = {(row.platform, row.owner_namespace, row.package, row.version) for row in recorded}
+        for row in await self.__data.expected_distribution(project_key=release.project_key).all():
+            key = (row.platform, row.owner_namespace, row.package, row.version_for(release.version))
+            if key in have:
                 continue
-            versions = wanted.get((staged.platform, staged.owner_namespace, staged.package))
-            # Never found on staging, or the project expects this package under another version
-            if (not staged.is_staged) or ((versions is not None) and (staged.version not in versions)):
-                await self.__data.delete(staged)
-            elif staged.status == models.sql.DistributionStatus.FOUND:
-                staged.status = models.sql.DistributionStatus.CHECKING
-                staged.retries = 0
-                staged.last_checked = None
-        await self.__data.flush()
-        for (platform, owner_namespace, package), versions in wanted.items():
-            for version in sorted(versions):
-                existing = await self.__data.distribution(
-                    release.key, platform, owner_namespace, package, version
-                ).get()
-                if existing is not None:
-                    continue
-                self.__data.add(
-                    models.sql.Distribution(
-                        release_key=release.key,
-                        platform=platform,
-                        owner_namespace=owner_namespace,
-                        package=package,
-                        version=version,
-                        status=models.sql.DistributionStatus.CHECKING,
-                        created_by=self.__asf_uid,
-                    )
+            if await self.__data.distribution(release.key, *key).get() is not None:
+                continue
+            have.add(key)
+            self.__data.add(
+                models.sql.Distribution(
+                    release_key=release.key,
+                    platform=key[0],
+                    owner_namespace=key[1],
+                    package=key[2],
+                    version=key[3],
+                    status=models.sql.DistributionStatus.CHECKING,
+                    created_by=self.__asf_uid,
                 )
+            )
 
     async def expected_add(
         self,

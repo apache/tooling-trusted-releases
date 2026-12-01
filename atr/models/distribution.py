@@ -96,6 +96,26 @@ class PyPIResponse(schema.Subset):
     info: PyPIInfo = pydantic.Field(default_factory=PyPIInfo)
 
 
+class RepositoryIndexNode(schema.Subset):
+    node_name: str = pydantic.Field(alias="nodeName")
+
+
+class RepositoryIndexRoot(schema.Subset):
+    children: list[RepositoryIndexNode] | None = None
+
+
+class RepositoryIndexResponse(schema.Subset):
+    data: RepositoryIndexRoot
+
+
+class RepositoryRecord(schema.Subset):
+    write_policy: str = pydantic.Field(default="", alias="writePolicy")
+
+
+class RepositoryRecordResponse(schema.Subset):
+    data: RepositoryRecord
+
+
 class RepositorySearchArtifact(schema.Subset):
     group_id: str = pydantic.Field(alias="groupId")
     artifact_id: str = pydantic.Field(alias="artifactId")
@@ -108,6 +128,23 @@ class RepositorySearchResponse(schema.Subset):
     too_many_results: bool = pydantic.Field(default=False, alias="tooManyResults")
     collapsed: bool = False
     data: list[RepositorySearchArtifact] = pydantic.Field(default_factory=list)
+
+
+class StagedPackage(NamedTuple):
+    platform: sql.DistributionPlatform
+    owner_namespace: safe.OwnerNamespace
+    package: safe.PackageName
+    version: safe.VersionKey
+
+
+class StagedRepository(NamedTuple):
+    # The address the repository is recorded under, whichever form of it was given
+    url: str
+    # Whether what the repository holds can still change
+    final: bool
+    packages: list[StagedPackage]
+    # What the repository holds under a name ATR does not accept
+    unrecordable: list[str]
 
 
 # Lax to ignore csrf_token and submit

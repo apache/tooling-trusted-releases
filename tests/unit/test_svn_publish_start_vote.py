@@ -155,7 +155,11 @@ async def test_start_rejects_automatic_publish_for_expedited(monkeypatch) -> Non
             return_value=(release, 1, sql.VoteMode.TRUSTED, safe.RevisionNumber("00001"))
         ),
     )
-    write_as = SimpleNamespace(release=release_writer, append_to_audit_log=mock.MagicMock())
+    write_as = SimpleNamespace(
+        release=release_writer,
+        append_to_audit_log=mock.MagicMock(),
+        distributions=SimpleNamespace(staging_repositories_ensure_unchanged=mock.AsyncMock()),
+    )
     writer = object.__new__(vote_writer.ReleaseManager)
     writer._ReleaseManager__data = data
     writer._ReleaseManager__write_as = write_as
@@ -203,7 +207,11 @@ async def test_start_forces_automation_in_trusted_mode(monkeypatch) -> None:
             return_value=(release, 1, sql.VoteMode.TRUSTED, safe.RevisionNumber("00001"))
         ),
     )
-    write_as = SimpleNamespace(release=release_writer, append_to_audit_log=mock.MagicMock())
+    write_as = SimpleNamespace(
+        release=release_writer,
+        append_to_audit_log=mock.MagicMock(),
+        distributions=SimpleNamespace(staging_repositories_ensure_unchanged=mock.AsyncMock()),
+    )
     writer = object.__new__(vote_writer.ReleaseManager)
     writer._ReleaseManager__data = data
     writer._ReleaseManager__write = SimpleNamespace(authorisation=SimpleNamespace(is_member_of=lambda _key: False))

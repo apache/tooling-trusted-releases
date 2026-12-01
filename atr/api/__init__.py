@@ -657,6 +657,40 @@ async def distribution_stage(
 
 
 @api.typed(
+    auth_scheme=api_auth.Auth.BEARER_PROJECT,
+    response=(models.api.DistributionStageRepositoryResults, 200),
+    rate_limit=(60, datetime.timedelta(hours=1)),
+)
+async def distribution_stage_repository(
+    _distribution_stage_repository: Literal["distribution/stage/repository"],
+    data: models.api.DistributionStageRepositoryArgs,
+) -> DictResponse:
+    """
+    URL: POST /distribution/stage/repository
+
+    Record what staging repositories hold as the staged distributions of a draft release.
+
+    Each repository must be closed. Packages recorded from an earlier staging repository are replaced.
+    This takes the token a GitHub workflow gets from publisher/jwt/create, as well as a personal one.
+    """
+    asf_uid = _jwt_asf_uid()
+    from_workflow = jwtoken.project_scope(getattr(quart.g, "jwt_claims", {})) is not None
+    release = await interaction.uploadable_draft(data.project, data.version, from_workflow=from_workflow)
+    if release is None:
+        raise _no_draft_release(data.project, data.version)
+    try:
+        async with storage.write_as_project_release_manager(data.project, asf_uid) as warm:
+            packages = await warm.distributions.stage_from_repositories(release.safe_key, data.repositories)
+    except storage.AccessError as e:
+        raise _http_exception_from_storage_access_error(e) from e
+
+    return models.api.DistributionStageRepositoryResults(
+        endpoint="/distribution/stage/repository",
+        packages=packages,
+    ).model_dump(mode="json"), 200
+
+
+@api.typed(
     auth_scheme=api_auth.Auth.BEARER,
     response=(models.api.IgnoreAddResults, 200),
 )

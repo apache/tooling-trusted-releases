@@ -186,9 +186,9 @@ each package as found, not found or ignored. ATR keeps looking for a package tha
 looks for, or ignore the package for this release by giving a reason.
 
 A distribution you recorded as staged during compose is carried into this list as staged and not yet
-found, whether or not your project expects it, and has to be found or ignored like any other. If
-your project expects the same package under a different version, the staged record is dropped in
-favour of the expected one.
+found, whether or not your project expects it, and has to be found or ignored like any other. This
+includes a package ATR could not find on staging. If your project also expects the package under a
+different version, ATR looks for both.
 
 To record a package that is not in the list, select ***Record another distribution*** there, or
 ***Verify a third-party distribution*** if the list is empty. Choose the platform, then fill in the
@@ -238,3 +238,24 @@ A GitHub Actions workflow can record a staged distribution without a PAT, as des
 [Recording a staging distribution](github-actions-uploads#recording-a-staging-distribution). Don't
 put a PAT in your repository's secrets; [After the vote](github-actions-uploads#after-the-vote)
 says why.
+
+#### Recording a staging repository
+
+If your release is staged in a staging repository on repository.apache.org, you don't need to record
+its packages one at a time, or to list them as expected distributions. During the compose phase,
+open the draft's distribution list and select ***Record from a staging repository***. Enter the
+address of the repository, such as `https://repository.apache.org/content/repositories/maven-1234`,
+and ATR shows the packages it holds for you to confirm. If the release is staged in more than one
+repository, enter each on its own line.
+
+The repository has to be closed, as that is what fixes its contents. ATR records every package in it
+as a staged distribution, and after the vote it looks for each of them on Maven Central before the
+release can be announced. This suits a project whose packages change between releases or release
+lines.
+
+Recording again replaces the packages recorded from the earlier repositories, for when a vote fails
+and you stage a new candidate. Packages you recorded one at a time are kept.
+
+When you start the vote, ATR reads the repository again and refuses to start if it has been dropped,
+released, or no longer holds what was recorded. A vote email template can include the addresses with
+the `{{STAGING_REPOSITORIES}}` variable.

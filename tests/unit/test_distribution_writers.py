@@ -38,6 +38,8 @@ _MAVEN = sql.DistributionPlatform.MAVEN
 _NAMESPACE = "org.apache.project"
 _PROJECT = safe.ProjectKey("project")
 _RELEASE = safe.ReleaseKey("project-1.0.0")
+_REPOSITORY = "https://repository.apache.org/content/repositories/orgapacheproject-1001"
+_REPOSITORY_2 = "https://repository.apache.org/content/repositories/orgapacheproject-1002"
 _UPLOADED = datetime.datetime(2026, 1, 2, tzinfo=datetime.UTC)
 
 
@@ -334,10 +336,12 @@ async def test_expect_for_release_carries_staged_rows(sqlite_sessionmaker) -> No
         await data.commit()
 
         rows = await data.distribution(release_key=str(_RELEASE)).all()
-        # The expected version wins for a package the project names, and a staged one it doesn't name is kept
+        # Everything recorded during compose is looked for, beside what the project expects
         assert sorted((row.package, row.version, row.staging, row.is_outstanding) for row in rows) == [
             ("core", "1.0.0", False, True),
+            ("core", "1.0.0rc1", True, True),
             ("extra", "1.0.0rc1", True, True),
+            ("unseen", "1.0.0", True, True),
         ]
 
 
@@ -723,6 +727,72 @@ async def test_release_actions_require_finish_phase(sqlite_sessionmaker) -> None
 
 
 @pytest.mark.asyncio
+async def test_stage_from_repositories_refuses(sqlite_sessionmaker, monkeypatch) -> None:
+    async with sqlite_sessionmaker() as data:
+        await _seed_release(data, sql.ReleasePhase.RELEASE_CANDIDATE_DRAFT)
+        writer = _release_manager(data)
+
+        _stage(monkeypatch, {_REPOSITORY: None})
+        with pytest.raises(storage.AccessError, match="still open"):
+            await writer.stage_from_repositories(_RELEASE, [_REPOSITORY])
+        _stage(monkeypatch, {_REPOSITORY: []})
+        with pytest.raises(storage.AccessError, match="no packages"):
+            await writer.stage_from_repositories(_RELEASE, [_REPOSITORY])
+        with pytest.raises(storage.AccessError, match="Enter the address"):
+            await writer.stage_from_repositories(_RELEASE, [])
+
+    async with sqlite_sessionmaker() as data:
+        release = await data.release(key=str(_RELEASE)).demand(RuntimeError("no release"))
+        release.phase = sql.ReleasePhase.RELEASE_PREVIEW
+        await data.commit()
+        _stage(monkeypatch, {_REPOSITORY: ["core"]})
+        with pytest.raises(storage.AccessError, match="during compose"):
+            await _release_manager(data).stage_from_repositories(_RELEASE, [_REPOSITORY])
+
+
+@pytest.mark.asyncio
+async def test_stage_from_repositories_replaces_the_last_one(sqlite_sessionmaker, monkeypatch) -> None:
+    async with sqlite_sessionmaker() as data:
+        await _seed_release(data, sql.ReleasePhase.RELEASE_CANDIDATE_DRAFT)
+        data.add(_distribution("by-hand", sql.DistributionStatus.FOUND, staging=True, upload_date=_UPLOADED))
+        await data.commit()
+        writer = _release_manager(data)
+        _stage(monkeypatch, {_REPOSITORY: ["core", "old"], _REPOSITORY_2: ["by-hand", "core", "extra"]})
+
+        assert await writer.stage_from_repositories(_RELEASE, [_REPOSITORY]) == 2
+        assert await writer.stage_from_repositories(_RELEASE, [_REPOSITORY_2]) == 3
+
+        rows = await data.distribution(release_key=str(_RELEASE)).all()
+        assert sorted((row.package, row.staging_repository, row.is_staged) for row in rows) == [
+            ("by-hand", _REPOSITORY_2, True),
+            ("core", _REPOSITORY_2, True),
+            ("extra", _REPOSITORY_2, True),
+        ]
+        core = next(row for row in rows if row.package == "core")
+        assert core.web_url == f"{_REPOSITORY_2}/org/apache/project/core/1.0.0/"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("now", "refused"),
+    [(["core", "extra"], False), (["core"], True), (["core", "extra", "more"], True), (None, True)],
+)
+async def test_staging_repositories_ensure_unchanged(sqlite_sessionmaker, monkeypatch, now, refused) -> None:
+    async with sqlite_sessionmaker() as data:
+        await _seed_release(data, sql.ReleasePhase.RELEASE_CANDIDATE_DRAFT)
+        writer = _release_manager(data)
+        _stage(monkeypatch, {_REPOSITORY: ["core", "extra"]})
+        await writer.stage_from_repositories(_RELEASE, [_REPOSITORY])
+        _stage(monkeypatch, {_REPOSITORY: now})
+
+        if refused:
+            with pytest.raises(storage.AccessError, match="has changed"):
+                await writer.staging_repositories_ensure_unchanged(_RELEASE)
+        else:
+            await writer.staging_repositories_ensure_unchanged(_RELEASE)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("sync_mode", ["merge", "full"])
 async def test_upsert_config_leaves_expected_alone_unless_given(sqlite_sessionmaker, sync_mode) -> None:
     async with sqlite_sessionmaker() as data:
@@ -846,6 +916,24 @@ def _release_manager(data: db.Session) -> distributions.ReleaseManager:
     writer._ReleaseManager__asf_uid = "chair"
     writer._ReleaseManager__committee_key = "project"
     return writer
+
+
+def _stage(monkeypatch, holds: dict[str, list[str] | None]) -> None:
+    """Stand in for the staging repositories, where None is one that is still open."""
+
+    async def staged_repository(url: str) -> models_distribution.StagedRepository:
+        names = holds[url]
+        packages = [
+            models_distribution.StagedPackage(
+                _MAVEN, safe.OwnerNamespace(_NAMESPACE), safe.PackageName(name), safe.VersionKey("1.0.0")
+            )
+            for name in names or []
+        ]
+        return models_distribution.StagedRepository(
+            url=url, final=names is not None, packages=packages, unrecordable=[]
+        )
+
+    monkeypatch.setattr(distributions.distribution, "staged_repository", staged_repository)
 
 
 async def _seed_release(data: db.Session, phase: sql.ReleasePhase = sql.ReleasePhase.RELEASE_PREVIEW) -> sql.Release:

@@ -139,6 +139,7 @@ class _VoteValues(TypedDict):
     REPOSITORY: str
     REVIEW_URL: str
     REVISION: str
+    STAGING_REPOSITORIES: str
     TAG: str
     VERSION: str
     VOTE_INSTRUCTIONS: str
@@ -180,6 +181,7 @@ TEMPLATE_DESCRIPTIONS: Final[dict[str, str]] = {
     "REVIEW_URL": "URL to review the release",
     "REVISION": "Revision number",
     "SHORT_DESCRIPTION": "Short project description",
+    "STAGING_REPOSITORIES": "Addresses of the staging repositories recorded for the release, one per line",
     "TAG": "Revision tag, if set",
     "VERSION": "Version name",
     "VOTE_ENDS_UTC": "Vote end date and time in UTC",
@@ -508,6 +510,8 @@ async def start_vote_subject_and_body(subject: str, body: str, options: StartVot
         revision = await data.revision(release_key=release.key, number=str(options.revision_number)).get()
         revision_number = revision.number if revision else ""
         revision_tag = revision.tag if (revision and revision.tag) else ""
+        distributions = await data.distribution(release_key=release.key).all()
+        staging_repositories = sorted({row.staging_repository for row in distributions if row.staging_repository})
 
     checklist_path = util.as_url(
         checklist.selected, project_key=str(options.project_key), version_key=str(options.version_key)
@@ -576,6 +580,7 @@ async def start_vote_subject_and_body(subject: str, body: str, options: StartVot
         "REPOSITORY": "\n".join(project.repositories),
         "REVIEW_URL": review_url,
         "REVISION": revision_number,
+        "STAGING_REPOSITORIES": "\n".join(staging_repositories),
         "TAG": revision_tag,
         "VERSION": str(options.version_key),
         "VOTE_INSTRUCTIONS": _VOTE_INSTRUCTIONS[release.effective_vote_mode],

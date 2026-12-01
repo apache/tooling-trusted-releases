@@ -34,6 +34,9 @@ class MockQuery:
             raise error
         return self._value
 
+    async def all(self) -> object:
+        return self._value
+
     async def get(self) -> object:
         return self._value
 
@@ -42,6 +45,10 @@ class MockDBSession:
     def __init__(self, release: object, revision: object) -> None:
         self._release = release
         self._revision = revision
+        self.distributions: list[object] = []
+
+    def distribution(self, **kwargs: object) -> MockQuery:
+        return MockQuery(self.distributions)
 
     def release(self, **kwargs: object) -> MockQuery:
         return MockQuery(self._release)
@@ -286,6 +293,55 @@ async def test_start_vote_body_renders_commit_token(monkeypatch, commit_hash: st
     )
 
     assert body == expected
+
+
+@pytest.mark.asyncio
+async def test_start_vote_body_lists_staging_repositories(monkeypatch) -> None:
+    committee = SimpleNamespace(key="myproject", is_podling=False, display_name="Apache MyProject")
+    project = SimpleNamespace(
+        short_display_name="Apache MyProject",
+        cycle_match=None,
+        policy_release_checklist="",
+        key="myproject",
+        bug_database=None,
+        homepage=None,
+        repositories=[],
+    )
+    release = SimpleNamespace(
+        key="myproject-1.0.0",
+        committee=committee,
+        project=project,
+        commit_hash=None,
+        effective_vote_mode=sql.VoteMode.TRUSTED,
+    )
+    session = MockDBSession(release, SimpleNamespace(number="1", tag=None))
+    session.distributions = [
+        SimpleNamespace(staging_repository="https://repository.example/maven-2"),
+        SimpleNamespace(staging_repository="https://repository.example/maven-1"),
+        SimpleNamespace(staging_repository="https://repository.example/maven-2"),
+        SimpleNamespace(staging_repository=None),
+    ]
+
+    monkeypatch.setattr(construct.config.get(), "APP_HOST", "atr.example.invalid")
+    monkeypatch.setattr(construct.config.get(), "SVN_PUBLISH_URL", "https://svn.example.invalid/repos/dist/atr")
+    monkeypatch.setattr(construct.config.get(), "SVN_DIST_PUBLIC_URL", "https://dist.example.invalid/repos/dist/atr")
+    monkeypatch.setattr(construct.db, "session", _mock_session_factory(session))
+    monkeypatch.setattr(construct.util, "as_url", lambda *_args, **_kwargs: "/example")
+
+    _subject, body = await construct.start_vote_subject_and_body(
+        "",
+        "{{STAGING_REPOSITORIES}}",
+        construct.StartVoteOptions(
+            asfuid="sbp",
+            fullname="Some Body",
+            project_key=safe.ProjectKey("myproject"),
+            version_key=safe.VersionKey("1.0.0"),
+            revision_number=safe.RevisionNumber("1"),
+            vote_duration=72,
+        ),
+    )
+
+    assert body == "https://repository.example/maven-1\nhttps://repository.example/maven-2"
 
 
 @pytest.mark.asyncio
