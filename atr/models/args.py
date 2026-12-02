@@ -179,6 +179,13 @@ class MaintenanceArgs(schema.Strict):
     next_schedule_seconds: int = pydantic.Field(default=0, description="The next scheduled time")
 
 
+class MetricsReport(schema.Strict):
+    """Arguments for the task to compute and publish the metrics report."""
+
+    asf_uid: str = schema.description("The ASF UID of the user triggering the report")
+    next_schedule_seconds: int = pydantic.Field(default=0, description="The next scheduled time")
+
+
 class QuarantineArchiveEntry(schema.Strict):
     """An archive entry in a quarantine validation task."""
 

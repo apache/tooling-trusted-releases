@@ -50,6 +50,12 @@ Podlings are grouped together on a single Incubator page, which lists current po
 podlings separately. Projects that have retired to the Attic are displayed on a dedicated Attic
 page.
 
+The front page also links to a ***Release metrics*** page, which shows how many ASF releases are
+published through ATR, quarter by quarter. Its figures are recomputed once a week. The link appears
+once the first report has been published. "All releases" on that page means the releases in this
+catalog. A second page of development detail sits beside it at `metrics/detail.html`. Nothing links
+to it, which keeps the metrics page short.
+
 ## Machine readable data
 
 Each page in the catalog has a JSON counterpart, so that tools can consume the same data:
@@ -66,6 +72,8 @@ Each page in the catalog has a JSON counterpart, so that tools can consume the s
 * `activity.json` and `activity.yaml`, on each committee, are the committee's recent activity for
   a board report: every current release, and every release archived in the last ninety days, as
   two dated lists with the newest first.
+* `metrics/metrics.json` is the data behind the release metrics page. Each week's figures are also
+  kept beside it under the date they were computed, such as `metrics/2026-12-07.json`.
 
 ### Project summaries
 

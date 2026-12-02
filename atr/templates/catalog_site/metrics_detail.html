@@ -1,0 +1,252 @@
+{% extends "catalog_site_base.html" %}
+
+{% from "_metrics.html" import number, rate, hours, count_row, quarter_cell, bar_heading, parts_bar, swatch %}
+
+{%- block title -%}Release metrics detail ~ ASF Release Catalog{%- endblock title -%}
+
+{%- block description -%}Further figures on Apache Software Foundation releases published through ATR.{%- endblock description -%}
+
+{% macro times_row(label, median) -%}
+  <tr>
+    <th scope="row" class="fw-normal">{{ label }}</th>
+    <td class="text-end">{{ hours(median) }}</td>
+    <td class="text-end">{{ number(median.releases) }}</td>
+  </tr>
+{%- endmacro %}
+
+{% block content %}
+  {% set detail = report.detail %}
+  <h1 class="mb-3">Release metrics detail</h1>
+  <p class="text-muted">
+    Figures for the {{ number(report.features.releases) }} releases published through ATR.
+    Computed {{ report.generated.strftime("%d %b %Y") }}.
+    Data: <a href="metrics.json">metrics.json</a>.
+    Back to the <a href="index.html">release metrics</a>.
+  </p>
+  <h2 class="fs-4 border-bottom pb-1 mt-4">From a vote passing to the release being published</h2>
+  <p class="text-muted">
+    How long after its vote was resolved each release was published. How long the vote itself stays open
+    is set by the committee, so it's left out.
+  </p>
+  {% set delay = detail.publish_delay %}
+  {% set timed = delay.within_hour + delay.within_day + delay.within_week + delay.longer %}
+  {{ parts_bar([(delay.within_hour, "atr-chart-bar"), (delay.within_day, "atr-chart-bar atr-chart-bar-second"), (delay.within_week, "atr-chart-bar atr-chart-bar-rest"), (delay.longer, "atr-chart-track")], width=720, height=18) }}
+  <div class="row g-4 mt-0">
+    <div class="col-xl-auto">
+      <div class="table-responsive">
+        <table class="table table-sm w-auto">
+          <thead>
+            <tr>
+              <th scope="col">Published</th>
+              <th scope="col" class="text-end">Releases</th>
+              <th scope="col" class="text-end">Share</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row" class="fw-normal">{{ swatch("atr-chart-bar") }} Within an hour</th>
+              <td class="text-end">{{ number(delay.within_hour) }}</td>
+              <td class="text-end">{{ rate(delay.within_hour, timed) }}</td>
+            </tr>
+            <tr>
+              <th scope="row" class="fw-normal">{{ swatch("atr-chart-bar atr-chart-bar-second") }} Within a day</th>
+              <td class="text-end">{{ number(delay.within_day) }}</td>
+              <td class="text-end">{{ rate(delay.within_day, timed) }}</td>
+            </tr>
+            <tr>
+              <th scope="row" class="fw-normal">{{ swatch("atr-chart-bar atr-chart-bar-rest") }} Within a week</th>
+              <td class="text-end">{{ number(delay.within_week) }}</td>
+              <td class="text-end">{{ rate(delay.within_week, timed) }}</td>
+            </tr>
+            <tr>
+              <th scope="row" class="fw-normal">{{ swatch("atr-chart-track") }} Later</th>
+              <td class="text-end">{{ number(delay.longer) }}</td>
+              <td class="text-end">{{ rate(delay.longer, timed) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="col-xl-auto">
+      <div class="table-responsive">
+        <table class="table table-sm w-auto">
+          <thead>
+            <tr>
+              <th scope="col">ATR releases</th>
+              <th scope="col" class="text-end">Median</th>
+              <th scope="col" class="text-end">Releases</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{ times_row("All", detail.resolved_to_release) }}
+            {{ times_row("A committee's first", detail.first_resolved_to_release) }}
+            {{ times_row("A committee's later ones", detail.later_resolved_to_release) }}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <p class="text-muted">
+    Covers the {{ number(timed) }} releases with a recorded time for both the vote being resolved and the release.
+  </p>
+  <h2 class="fs-4 border-bottom pb-1 mt-4">First and repeat releases</h2>
+  <p class="text-muted">
+    Each quarter's ATR releases, by whether it was the committee's first through ATR or a later one.
+  </p>
+  <p class="small mb-2">
+    {{ swatch("atr-chart-bar") }} A committee's first
+    <span class="ms-3">{{ swatch("atr-chart-bar atr-chart-bar-second") }} Repeat</span>
+  </p>
+  {% set busiest = report.quarters | map(attribute="releases.count") | max %}
+  <div class="table-responsive">
+    <table class="table table-sm w-auto">
+      <thead>
+        <tr>
+          <th scope="col">Quarter</th>
+          <th scope="col" class="text-end">A committee's first</th>
+          <th scope="col" class="text-end">Repeat</th>
+          <th scope="col">
+            <span class="visually-hidden">The two as a bar</span>
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for quarter in report.quarters %}
+          <tr>
+            {{ quarter_cell(quarter) }}
+            <td class="text-end">{{ number(quarter.first_time_releases) }}</td>
+            <td class="text-end">{{ number(quarter.repeat_releases) }}</td>
+            <td class="align-middle">
+              {# Every row is drawn against the busiest quarter, so the bars also show the growth #}
+              {{ parts_bar([(quarter.first_time_releases, "atr-chart-bar"), (quarter.repeat_releases, "atr-chart-bar atr-chart-bar-second"), (busiest - quarter.releases.count, "atr-chart-none")], width=260) }}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <h2 class="fs-4 border-bottom pb-1 mt-4">Releases</h2>
+  {{ parts_bar([(detail.top_level_releases, "atr-chart-bar"), (detail.podling_releases, "atr-chart-bar atr-chart-bar-second")], width=420, height=14) }}
+  <p class="small mt-2">
+    {{ swatch("atr-chart-bar") }} From top-level projects: {{ number(detail.top_level_releases) }}
+    <span class="ms-3">{{ swatch("atr-chart-bar atr-chart-bar-second") }} From podlings: {{ number(detail.podling_releases) }}</span>
+  </p>
+  <div class="table-responsive">
+    <table class="table table-sm w-auto">
+      <tbody>
+        {{ count_row("With a revision count", detail.revisions.releases) }}
+        <tr>
+          <th scope="row" class="fw-normal">Median revisions per release</th>
+          <td class="text-end">
+            {%- if detail.revisions.median is none -%}
+              &ndash;
+            {%- else -%}
+              {{ "%.1f" | format(detail.revisions.median) }}
+            {%- endif -%}
+          </td>
+        </tr>
+        <tr>
+          <th scope="row" class="fw-normal">Most revisions of one release</th>
+          <td class="text-end">
+            {%- if detail.revisions.maximum is none -%}
+              &ndash;
+            {%- else -%}
+              {{ number(detail.revisions.maximum) }}
+            {%- endif -%}
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <h2 class="fs-4 border-bottom pb-1 mt-4">Checks</h2>
+  <p class="text-muted">The blockers found on ATR releases, by the check that found them.</p>
+  {% set blockers = report.value.checkers | map(attribute="count") | sum %}
+  <div class="table-responsive">
+    <table class="table table-sm w-auto">
+      <thead>
+        <tr>
+          <th scope="col">Checker</th>
+          <th scope="col">Kind</th>
+          <th scope="col" class="text-end">Blockers</th>
+          {{ bar_heading() }}
+        </tr>
+      </thead>
+      <tbody>
+        {% for checker in report.value.checkers %}
+          <tr>
+            <th scope="row" class="fw-normal font-monospace">{{ checker.checker }}</th>
+            <td>{{ checker.kind.value | capitalize }}</td>
+            <td class="text-end">{{ number(checker.count) }}</td>
+            <td class="align-middle">
+              {{ parts_bar([(checker.count, "atr-chart-bar"), (blockers - checker.count, "atr-chart-track")], width=120) }}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm w-auto">
+      <tbody>
+        {{ count_row("ATR releases with a blocker on any revision", report.value.blocked.count) }}
+        {{ count_row("Rules for ignoring check results", detail.ignores.rules) }}
+        {{ count_row("Projects with such a rule", detail.ignores.projects) }}
+      </tbody>
+    </table>
+  </div>
+  <h2 class="fs-4 border-bottom pb-1 mt-4">Signatures by committee</h2>
+  <p class="text-muted">
+    The {{ number(detail.signature_spread.committees) }} committees with catalogued artifacts, by how many of
+    their artifacts are signed. Every artifact in the catalog counts, whether or not it was published through ATR.
+    Across them all, {{ number(report.value.signatures.count) }} of {{ number(report.value.signatures.total) }}
+    artifacts are signed.
+  </p>
+  {% set spread = detail.signature_spread %}
+  {% set threshold = "%.0f" | format(spread.threshold * 100) ~ "%" %}
+  {% set partly = spread.committees - spread.fully_covered - spread.below_threshold %}
+  {{ parts_bar([(spread.fully_covered, "atr-chart-bar"), (partly, "atr-chart-bar atr-chart-bar-second"), (spread.below_threshold, "atr-chart-bar atr-chart-bar-rest")], width=720, height=18) }}
+  <div class="table-responsive mt-2">
+    <table class="table table-sm w-auto">
+      <thead>
+        <tr>
+          <th scope="col">Artifacts signed</th>
+          <th scope="col" class="text-end">Committees</th>
+          <th scope="col" class="text-end">Share</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <th scope="row" class="fw-normal">{{ swatch("atr-chart-bar") }} Every one</th>
+          <td class="text-end">{{ number(spread.fully_covered) }}</td>
+          <td class="text-end">{{ rate(spread.fully_covered, spread.committees) }}</td>
+        </tr>
+        <tr>
+          <th scope="row" class="fw-normal">
+            {{ swatch("atr-chart-bar atr-chart-bar-second") }} {{ threshold }} or more, but not all
+          </th>
+          <td class="text-end">{{ number(partly) }}</td>
+          <td class="text-end">{{ rate(partly, spread.committees) }}</td>
+        </tr>
+        <tr>
+          <th scope="row" class="fw-normal">{{ swatch("atr-chart-bar atr-chart-bar-rest") }} Under {{ threshold }}</th>
+          <td class="text-end">{{ number(spread.below_threshold) }}</td>
+          <td class="text-end">{{ rate(spread.below_threshold, spread.committees) }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <h2 class="fs-4 border-bottom pb-1 mt-4">Now</h2>
+  <p class="text-muted">Counts on the day the figures were computed.</p>
+  <div class="table-responsive">
+    <table class="table table-sm w-auto">
+      <tbody>
+        {{ count_row("Releases being composed", detail.current.drafts) }}
+        {{ count_row("Releases being voted on", detail.current.candidates) }}
+        {{ count_row("Releases being finished", detail.current.previews) }}
+        {{ count_row("Committees started but not yet published", detail.current.started_unpublished) }}
+        {{ count_row("Committees with GitHub Actions uploads enabled", detail.current.github_uploads_committees) }}
+        {{ count_row("Live tokens", detail.current.live_tokens) }}
+      </tbody>
+    </table>
+  </div>
+{% endblock content %}

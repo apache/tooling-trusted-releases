@@ -344,6 +344,28 @@ async def latest_github_tp_payload(
     return None
 
 
+async def latest_listed_checks(
+    project_key: safe.ProjectKey, version_key: safe.VersionKey
+) -> dict[str, dict[str, str]] | None:
+    """The checks of the last revision of a release that lists any, or None when no revision does."""
+    # A check result is reused by later revisions whose files haven't changed, so the
+    # checks file is the only record of which results apply to a revision. A revision
+    # made at publication lists none, which is why this walks back
+    directory = paths.get_attestable_dir() / str(project_key) / str(version_key)
+    suffix = ".checks.json"
+    try:
+        names = await aiofiles.os.listdir(directory)
+    except FileNotFoundError:
+        return None
+    stems = sorted(name.removesuffix(suffix) for name in names if name.endswith(suffix))
+    for stem in reversed(stems):
+        if (len(stem) == 5) and stem.isascii() and stem.isdigit():
+            checks = await load_checks(project_key, version_key, safe.RevisionNumber(stem))
+            if any(checks.values()):
+                return checks
+    return None
+
+
 async def load(
     project_key: safe.ProjectKey,
     version_key: safe.VersionKey,

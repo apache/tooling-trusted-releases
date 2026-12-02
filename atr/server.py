@@ -1119,6 +1119,13 @@ async def _register_recurrent_tasks() -> None:
 
     except Exception as e:
         log.exception(f"Failed to schedule recurrent tasks: {e!s}")
+    # Kept apart from the tasks above, so a failure on either side leaves the other scheduled
+    try:
+        await asyncio.sleep(60)
+        metrics = await tasks.metrics_report(asf_uid=constants.SYSTEM_SERVICE_UID, schedule_next=True)
+        log.info(f"Scheduled metrics report with ID {metrics.id}")
+    except Exception as e:
+        log.exception(f"Failed to schedule metrics report: {e!s}")
 
 
 def _register_routes(app: base.QuartApp) -> None:  # noqa: C901

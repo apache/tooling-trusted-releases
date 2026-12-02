@@ -106,6 +106,12 @@ def get_finished_dir_for(project_key: safe.ProjectKey, version_key: safe.Version
     return get_finished_dir() / project_key / version_key
 
 
+def get_metrics_dir() -> safe.StatePath:
+    # Kept outside the catalog site, which a full rebuild prunes and which can be rebuilt
+    # from here. The dated results in this directory are the only copy of past reports.
+    return safe.StatePath(pathlib.Path(config.get().STATE_DIR) / "metrics")
+
+
 def get_quarantined_dir() -> safe.StatePath:
     return safe.StatePath(pathlib.Path(config.get().STATE_DIR) / "quarantined")
 
