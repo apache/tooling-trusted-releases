@@ -1543,7 +1543,18 @@ async def _render_expected_distributions_add(
     ]
     action = _view_action(project, "third-party-distribution")
     with card.block(htm.div, classes=".card-body") as card_body:
-        card_body.p[f"Record distributions that a version of {project.display_name} expects to make."]
+        card_body.p[
+            f"List the packages that every release of {project.display_name} publishes."
+            " ATR looks for them after each vote."
+        ]
+        card_body.p[
+            "If the packages differ between releases, leave them out of this list. Record them on each"
+            " release while it is a draft: one at a time, or ",
+            htm.a(href=util.as_url(docs.page, path="release-manager-setup") + "#recording-a-staging-repository")[
+                "from a staging repository"
+            ],
+            " on repository.apache.org.",
+        ]
         card_body.append(shared.distribution.html_platforms_without_namespace())
         await form.render_block(
             card_body,
