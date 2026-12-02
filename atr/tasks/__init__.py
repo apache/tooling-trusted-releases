@@ -649,13 +649,14 @@ async def tar_gz_checks(
         await source.inputs(release.safe_project_key, release.safe_version_key, revision, rel_path=path),
         file=path,
     )
+    license_h_args = await checks.resolve_extra_args(license.INPUT_EXTRA_ARGS_HEADERS, release)
     license_h_ck = await checks.resolve_cache_key(
         resolve(sql.TaskType.LICENSE_HEADERS),
         license.CHECK_VERSION_HEADERS,
         license.INPUT_POLICY_KEYS,
         release,
         revision,
-        await checks.resolve_extra_args(license.INPUT_EXTRA_ARGS, release),
+        license_h_args,
         file=path,
     )
     license_f_ck = await checks.resolve_cache_key(
@@ -696,7 +697,15 @@ async def tar_gz_checks(
             check_cache_key=license_f_ck,
             extra_args={"is_podling": is_podling},
         ),
-        queued(asf_uid, sql.TaskType.LICENSE_HEADERS, release, revision, path, check_cache_key=license_h_ck),
+        queued(
+            asf_uid,
+            sql.TaskType.LICENSE_HEADERS,
+            release,
+            revision,
+            path,
+            check_cache_key=license_h_ck,
+            extra_args=license_h_args,
+        ),
         queued(asf_uid, sql.TaskType.RAT_CHECK, release, revision, path, check_cache_key=rat_ck),
         queued(asf_uid, sql.TaskType.TARGZ_STRUCTURE, release, revision, path, check_cache_key=targz_s_ck),
     ]
@@ -750,13 +759,14 @@ async def zip_checks(
         await source.inputs(release.safe_project_key, release.safe_version_key, revision, rel_path=path),
         file=path,
     )
+    license_h_args = await checks.resolve_extra_args(license.INPUT_EXTRA_ARGS_HEADERS, release)
     license_h_ck = await checks.resolve_cache_key(
         resolve(sql.TaskType.LICENSE_HEADERS),
         license.CHECK_VERSION_HEADERS,
         license.INPUT_POLICY_KEYS,
         release,
         revision,
-        await checks.resolve_extra_args(license.INPUT_EXTRA_ARGS, release),
+        license_h_args,
         file=path,
     )
     license_f_ck = await checks.resolve_cache_key(
@@ -797,7 +807,15 @@ async def zip_checks(
             check_cache_key=license_f_ck,
             extra_args={"is_podling": is_podling},
         ),
-        queued(asf_uid, sql.TaskType.LICENSE_HEADERS, release, revision, path, check_cache_key=license_h_ck),
+        queued(
+            asf_uid,
+            sql.TaskType.LICENSE_HEADERS,
+            release,
+            revision,
+            path,
+            check_cache_key=license_h_ck,
+            extra_args=license_h_args,
+        ),
         queued(asf_uid, sql.TaskType.RAT_CHECK, release, revision, path, check_cache_key=rat_ck),
         queued(asf_uid, sql.TaskType.ZIPFORMAT_STRUCTURE, release, revision, path, check_cache_key=zip_s_ck),
     ]

@@ -37,6 +37,22 @@ NOTICE_VALID: str = (
     "The Apache Software Foundation (http://www.apache.org/).\n"
 )
 
+PEKKO_HEADER: bytes = b"""/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * license agreements; and to You under the Apache License, version 2.0:
+ *
+ *   https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * This file is part of the Apache Pekko project, which was derived from Akka.
+ */
+
+/*
+ * Copyright (C) 2014-2022 Lightbend Inc. <https://www.lightbend.com>
+ */
+
+package org.apache.pekko.example
+"""
+
 SPDX_HEADER: tuple[bytes, ...] = (
     b"SPDX-License-Identifier: Apache-2.0",
     b"SPDX-FileCopyrightText: See the NOTICE file distributed with this work"
@@ -132,7 +148,7 @@ def test_headers_member_error_escapes_for_non_io_failures(tmp_path, monkeypatch)
     source_path = tmp_path / "example.py"
     source_path.write_text("print()\n")
 
-    def broken_validate(content: bytes, filename: str) -> tuple[bool, str | None]:
+    def broken_validate(content: bytes, filename: str, extra_headers: tuple[bytes, ...]) -> tuple[bool, str | None]:
         raise ValueError("broken checker")
 
     monkeypatch.setattr(license, "headers_validate", broken_validate)
@@ -395,6 +411,33 @@ def test_headers_validate_standard(prefix, scheme):
     content = pathlib.Path(__file__).read_bytes().split(b"\n\n", 1)[0]
     content = content.replace(b"http:", scheme).replace(b"#", prefix)
     assert license.headers_validate(content, "example.py") == (True, None)
+
+
+def test_headers_validate_committee_header_only_for_that_committee():
+    pekko = license.COMMITTEE_LICENSE_HEADERS["pekko"]
+    assert license.headers_validate(PEKKO_HEADER, "Example.scala", pekko) == (True, None)
+    assert license.headers_validate(PEKKO_HEADER, "Example.scala")[0] is False
+
+
+@pytest.mark.parametrize(
+    "old, new",
+    [
+        (b"license agreements", b"agreements"),
+        (b"version 2.0", b"version 3.0"),
+        (b"Apache Pekko project", b"Apache Other project"),
+        (b"which was derived", b"which was not derived"),
+        (b"https://www.apache.org/licenses/LICENSE-2.0", b"https://example.org/LICENSE-2.0"),
+    ],
+)
+def test_headers_validate_committee_header_rejects_changes(old, new):
+    pekko = license.COMMITTEE_LICENSE_HEADERS["pekko"]
+    assert license.headers_validate(PEKKO_HEADER.replace(old, new), "Example.scala", pekko)[0] is False
+
+
+def test_headers_validate_standard_header_still_passes_with_committee_headers():
+    pekko = license.COMMITTEE_LICENSE_HEADERS["pekko"]
+    content = pathlib.Path(__file__).read_bytes().split(b"\n\n", 1)[0]
+    assert license.headers_validate(content, "example.py", pekko) == (True, None)
 
 
 def _cache_with_root(tmp_path: pathlib.Path) -> safe.StatePath:
