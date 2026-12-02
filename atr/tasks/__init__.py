@@ -62,6 +62,7 @@ import atr.tasks.keys as keys
 import atr.tasks.maintenance as maintenance
 import atr.tasks.message as message
 import atr.tasks.metadata as metadata
+import atr.tasks.metrics as metrics
 import atr.tasks.quarantine as quarantine
 import atr.tasks.sbom as sbom
 import atr.tasks.svn as svn
@@ -72,8 +73,9 @@ import atr.util as util
 
 INTEGRITY_CHECK_INTERVAL_SECONDS: Final = 60 * 20
 
-_EVERY_2_MINUTES = 60 * 2
-_DAILY = 60 * 60 * 24
+_EVERY_2_MINUTES: Final = 60 * 2
+_DAILY: Final = 60 * 60 * 24
+_WEEKLY: Final = _DAILY * 7
 
 
 async def asc_checks(
@@ -386,6 +388,45 @@ async def metadata_update(
         return task
 
 
+async def metrics_report(
+    asf_uid: str,
+    caller_data: db.Session | None = None,
+    schedule: datetime.datetime | None = None,
+    schedule_next: bool = False,
+) -> sql.Task:
+    """Queue a metrics report task."""
+    task_args = args.MetricsReport(asf_uid=asf_uid, next_schedule_seconds=0)
+    if schedule_next:
+        task_args.next_schedule_seconds = _WEEKLY
+    async with db.ensure_session(caller_data) as data:
+        task = sql.Task(
+            status=sql.TaskStatus.QUEUED,
+            task_type=sql.TaskType.METRICS_REPORT,
+            task_args=task_args.model_dump(),
+            asf_uid=asf_uid,
+            revision_number=None,
+            primary_rel_path=None,
+            project_key=None,
+            version_key=None,
+        )
+        if schedule:
+            task.scheduled = schedule
+        if (schedule is not None) or schedule_next:
+            await data.begin_immediate()
+            # A restart queues a run straight away, so one still waiting from the last
+            # start is replaced along with the scheduled one
+            await _clear_existing_scheduled(
+                data,
+                sql.TaskType.METRICS_REPORT,
+                asf_uid,
+                include_unscheduled=schedule_next,
+            )
+        data.add(task)
+        await data.commit()
+        await data.flush()
+        return task
+
+
 async def queued(
     asf_uid: str,
     task_type: sql.TaskType,
@@ -460,6 +501,8 @@ def resolve(task_type: sql.TaskType) -> Callable[..., Awaitable[results.Results 
             return message.send
         case sql.TaskType.METADATA_UPDATE:
             return metadata.update
+        case sql.TaskType.METRICS_REPORT:
+            return metrics.report
         case sql.TaskType.PATHS_CHECK:
             return paths.check
         case sql.TaskType.PROTECTION_CHECK:

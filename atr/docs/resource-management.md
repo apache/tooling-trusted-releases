@@ -176,6 +176,7 @@ extra revisions nearly free. SQLite runs WAL, writers locking up front, one at a
 second busy timeout and roughly 64 MB of cache per connection across processes.
 
 A first start backfill extracts uncached unfinished release archives, blocking startup, failures
-only warned, and without retries. Maintenance schedules immediately, others at six to eight minutes
-(metadata daily, workflow and distribution every two minutes). Maintenance and the distribution
-check schedule their successors first. A failure in any other breaks its succession until restart.
+only warned, and without retries. Maintenance schedules immediately, others at six to nine minutes
+(metadata daily, workflow and distribution every two minutes, the metrics report weekly).
+Maintenance, the distribution check and the metrics report schedule their successors first. A
+failure in any other breaks its succession until restart.

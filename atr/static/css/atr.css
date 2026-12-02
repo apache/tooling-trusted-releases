@@ -1392,3 +1392,47 @@ a.atr-pill-link:focus-visible {
     border-color: gray;
     color: var(--bs-emphasis-color) !important;
 }
+
+/* The charts on the release metrics pages, drawn as SVG in the page. One series, so
+   one colour: the bar of a quarter still running is the same colour, lighter */
+.atr-chart-bar {
+    fill: var(--bs-primary);
+}
+
+.atr-chart-bar-partial {
+    fill-opacity: 45%;
+}
+
+/* The three parts of a split bar are ranks of one thing, so they're steps of one colour */
+.atr-chart-bar-second {
+    fill-opacity: 60%;
+}
+
+.atr-chart-bar-rest {
+    fill-opacity: 25%;
+}
+
+/* The space left in a bar that's drawn against something larger than its own total */
+.atr-chart-none {
+    fill: none;
+}
+
+.atr-chart-track {
+    fill: var(--bs-secondary-bg);
+}
+
+.atr-chart-baseline {
+    stroke: var(--bs-border-color);
+    stroke-width: 1;
+}
+
+.atr-chart-value {
+    fill: var(--bs-body-color);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.atr-chart-axis {
+    fill: var(--bs-secondary-color);
+    font-size: 12px;
+}

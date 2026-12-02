@@ -1,0 +1,157 @@
+{# How the metrics pages show a number, a share and a count out of a total, so the two
+   pages read the same. A share with nothing to be a share of shows as a dash #}
+{% macro number(value) -%}
+  {{ "{:,}".format(value) }}
+{%- endmacro %}
+
+{% macro percent(share) -%}
+  {%- if share.share is none -%}
+    &ndash;
+  {%- else -%}
+    {{ "%.1f" | format(share.share * 100) }}%
+  {%- endif -%}
+{%- endmacro %}
+
+{# A median number of hours, as minutes when it's under an hour #}
+{% macro hours(median) -%}
+  {%- if median.hours is none -%}
+    &ndash;
+  {%- elif (median.hours * 60) | round < 60 -%}
+    {{ (median.hours * 60) | round | int }} minutes
+  {%- else -%}
+    {{ "%.1f" | format(median.hours) }} hours
+  {%- endif -%}
+{%- endmacro %}
+
+{# A row giving a count, the total it's out of, and the share. The total is left out
+   where every row of the table is out of the same one #}
+{% macro share_row(label, share, indent=false, show_total=true) -%}
+  <tr>
+    <th scope="row" class="fw-normal{% if indent %} ps-4{% endif %}">{{ label }}</th>
+    <td class="text-end">{{ number(share.count) }}</td>
+    {% if show_total %}<td class="text-end">{{ number(share.total) }}</td>{% endif %}
+    <td class="text-end">{{ percent(share) }}</td>
+    <td class="align-middle">{{ bar(share.share) }}</td>
+  </tr>
+{%- endmacro %}
+
+{# A row giving one plain count. Given what it's out of, the row also draws it as a bar #}
+{% macro count_row(label, value, of=none) -%}
+  <tr>
+    <th scope="row" class="fw-normal">{{ label }}</th>
+    <td class="text-end">{{ number(value) }}</td>
+    {% if of is not none %}<td class="align-middle">{{ bar((value / of) if of else none) }}</td>{% endif %}
+  </tr>
+{%- endmacro %}
+
+{# The heading of the column of bars, which has nothing to show #}
+{% macro bar_heading() -%}
+  <th scope="col">
+    <span class="visually-hidden">Share as a bar</span>
+  </th>
+{%- endmacro %}
+
+{# A fraction drawn as a bar along a track. The figure itself is in the cell beside it #}
+{% macro bar(fraction) -%}
+  {%- if fraction is not none -%}
+    <svg class="d-block" width="120" height="10" viewBox="0 0 120 10" aria-hidden="true">
+      <rect class="atr-chart-track" width="120" height="10" rx="2" />
+      <rect class="atr-chart-bar" width="{{ (fraction * 120) | round(1) }}" height="10" rx="2" />
+    </svg>
+  {%- endif -%}
+{%- endmacro %}
+
+{# A total drawn as one bar in parts, with a gap between them. Each part is a count and
+   the classes that colour it. Nothing is drawn for a total of zero #}
+{% macro parts_bar(parts, width=180, height=10) -%}
+  {%- set total = parts | map("first") | sum -%}
+  {%- if total -%}
+    {%- set at = namespace(x=0) -%}
+    <svg class="mw-100 d-block" width="{{ width }}" height="{{ height }}" viewBox="0 0 {{ width }} {{ height }}" preserveAspectRatio="none" aria-hidden="true">
+      {% for count, classes in parts if count %}
+        {%- set part = (count / total * width) | round(1) -%}
+        <rect class="{{ classes }}" x="{{ at.x }}" width="{{ [part - 2, 1] | max }}" height="{{ height }}" />
+        {%- set at.x = at.x + part -%}
+      {% endfor %}
+    </svg>
+  {%- endif -%}
+{%- endmacro %}
+
+{# A count as a share of a total, in words. A dash when there's nothing to be a share of #}
+{% macro rate(count, total) -%}
+  {%- if total -%}
+    {{ "%.0f" | format(count / total * 100) }}%
+  {%- else -%}
+    &ndash;
+  {%- endif -%}
+{%- endmacro %}
+
+{# One of the figures at the head of the page #}
+{% macro headline(figure, label, context) -%}
+  <div class="col">
+    <div class="card h-100">
+      <div class="card-body">
+        <p class="fs-1 fw-semibold lh-1 mb-2">{{ figure }}</p>
+        <p class="mb-1">{{ label }}</p>
+        <p class="text-muted small mb-0">{{ context }}</p>
+      </div>
+    </div>
+  </div>
+{%- endmacro %}
+
+{# The key to one colour of a chart #}
+{% macro swatch(classes) -%}
+  <svg class="align-baseline" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+    <rect class="{{ classes }}" width="10" height="10" rx="2" />
+  </svg>
+{%- endmacro %}
+
+{# One bar a quarter. The values are fractions when as_percent is set, and counts
+   otherwise. A quarter with no value is left out #}
+{% macro quarter_chart(quarters, values, description, as_percent=false) -%}
+  {%- set slot = 76 -%}
+  {%- set bar_width = 44 -%}
+  {%- set top = 24 -%}
+  {%- set plot = 130 -%}
+  {%- set base = top + plot -%}
+  {%- set width = (quarters | length) * slot -%}
+  {#- A share with nothing to be a share of is drawn as nothing -#}
+  {%- set values = values | map("default", 0, true) | list -%}
+  {%- set highest = (values | max) or 1 -%}
+  <svg class="mw-100 h-auto d-block mb-3"
+       width="{{ width }}"
+       height="{{ base + 40 }}"
+       viewBox="0 0 {{ width }} {{ base + 40 }}"
+       role="img"
+       aria-label="{{ description }}">
+    {% for quarter in quarters %}
+      {%- set value = values[loop.index0] -%}
+      {%- set height = (value / highest * plot) | round(1) -%}
+      {%- set x = loop.index0 * slot + (slot - bar_width) / 2 -%}
+      {%- set y = base - height -%}
+      {%- set middle = loop.index0 * slot + slot / 2 -%}
+      {%- set text = ("%.1f" | format(value * 100) ~ "%") if as_percent else "{:,}".format(value) -%}
+      <g>
+        <title>{{ quarter.label }}{% if quarter.partial %} to date{% endif %}: {{ text }}</title>
+        {% if height >= 4 %}
+          <path class="atr-chart-bar{% if quarter.partial %} atr-chart-bar-partial{% endif %}" d="M{{ x }},{{ base }} V{{ y + 4 }} Q{{ x }},{{ y }} {{ x + 4 }},{{ y }} H{{ x + bar_width - 4 }} Q{{ x + bar_width }},{{ y }} {{ x + bar_width }},{{ y + 4 }} V{{ base }} Z" />
+        {% elif height > 0 %}
+          <rect class="atr-chart-bar{% if quarter.partial %} atr-chart-bar-partial{% endif %}" x="{{ x }}" y="{{ y }}" width="{{ bar_width }}" height="{{ height }}" />
+        {% endif %}
+        <text class="atr-chart-value" x="{{ middle }}" y="{{ y - 6 }}" text-anchor="middle">{{ text }}</text>
+        <text class="atr-chart-axis" x="{{ middle }}" y="{{ base + 17 }}" text-anchor="middle">{{ quarter.label }}</text>
+        {% if quarter.partial %}
+          <text class="atr-chart-axis" x="{{ middle }}" y="{{ base + 32 }}" text-anchor="middle">to date</text>
+        {% endif %}
+      </g>
+    {% endfor %}
+    <line class="atr-chart-baseline" x1="0" y1="{{ base + 0.5 }}" x2="{{ width }}" y2="{{ base + 0.5 }}" />
+  </svg>
+{%- endmacro %}
+
+{% macro quarter_cell(quarter) -%}
+  <th scope="row" class="fw-normal">
+    {{ quarter.label }}
+    {% if quarter.partial %}<span class="text-muted">(to date)</span>{% endif %}
+  </th>
+{%- endmacro %}

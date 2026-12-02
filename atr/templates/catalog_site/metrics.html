@@ -1,0 +1,271 @@
+{% extends "catalog_site_base.html" %}
+
+{% from "_metrics.html" import number, percent, rate, share_row, count_row, quarter_cell, quarter_chart, bar_heading, parts_bar, swatch, headline %}
+
+{%- block title -%}Release metrics ~ ASF Release Catalog{%- endblock title -%}
+
+{%- block description -%}How many Apache Software Foundation releases are published through ATR.{%- endblock description -%}
+
+{% block content %}
+  {% set latest = report.quarters | last %}
+  {% set funnel = report.funnel %}
+  {% set atr_releases = report.features.releases %}
+  <h1 class="mb-3">Release metrics</h1>
+  <p class="text-muted">
+    Releases published through ATR, among all ASF releases in this catalog.
+    Computed {{ report.generated.strftime("%d %b %Y") }}.
+    Data: <a href="metrics.json">metrics.json</a>.
+  </p>
+  <div class="row row-cols-1 row-cols-md-3 g-3 mb-4">
+    {{ headline(percent(latest.releases), "of ASF releases this quarter were published through ATR", number(latest.releases.count) ~ " of " ~ number(latest.releases.total) ~ ", " ~ latest.label ~ (" to date" if latest.partial else "")) }}
+    {{ headline(number(funnel.published), "committees have published a release through ATR", "of " ~ number(funnel.active) ~ " active committees") }}
+    {{ headline(number(report.value.fixed.count), "ATR releases had a blocker caught and fixed before publishing", percent(report.value.fixed) ~ " of " ~ number(report.value.fixed.total) ~ " ATR releases") }}
+  </div>
+  <h2 class="fs-4 border-bottom pb-1 mt-4">Adoption</h2>
+  <h3 class="fs-5 mt-3">Releases published through ATR</h3>
+  <p class="text-muted">The share of each quarter's ASF releases that were published through ATR.</p>
+  <div class="row g-4 align-items-end">
+    <div class="col-xl-auto">
+      {{ quarter_chart(report.quarters, report.quarters | map(attribute="releases.share") | list, "Share of ASF releases published through ATR, by quarter", as_percent=true) }}
+    </div>
+    <div class="col-xl-auto">
+      <div class="table-responsive">
+        <table class="table table-sm w-auto">
+          <thead>
+            <tr>
+              <th scope="col">Quarter</th>
+              <th scope="col" class="text-end">ATR releases</th>
+              <th scope="col" class="text-end">All releases</th>
+              <th scope="col" class="text-end">% using ATR</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for quarter in report.quarters %}
+              <tr>
+                {{ quarter_cell(quarter) }}
+                <td class="text-end">{{ number(quarter.releases.count) }}</td>
+                <td class="text-end">{{ number(quarter.releases.total) }}</td>
+                <td class="text-end">{{ percent(quarter.releases) }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <h3 class="fs-5 mt-3">How far committees have got</h3>
+  <p class="text-muted">
+    The {{ number(funnel.active) }} committees active today, by how far each has got with ATR.
+    One that retires is no longer counted.
+  </p>
+  {% set repeated = funnel.published_again %}
+  {% set once = funnel.published - funnel.published_again %}
+  {% set unpublished = funnel.started - funnel.published %}
+  {% set not_started = funnel.active - funnel.started %}
+  {{ parts_bar([(repeated, "atr-chart-bar"), (once, "atr-chart-bar atr-chart-bar-second"), (unpublished, "atr-chart-bar atr-chart-bar-rest"), (not_started, "atr-chart-track")], width=720, height=18) }}
+  <div class="table-responsive mt-2">
+    <table class="table table-sm w-auto">
+      <thead>
+        <tr>
+          <th scope="col">Committees that have</th>
+          <th scope="col" class="text-end">Committees</th>
+          <th scope="col" class="text-end">Share</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <th scope="row" class="fw-normal">{{ swatch("atr-chart-bar") }} Published two or more releases through ATR</th>
+          <td class="text-end">{{ number(repeated) }}</td>
+          <td class="text-end">{{ rate(repeated, funnel.active) }}</td>
+        </tr>
+        <tr>
+          <th scope="row" class="fw-normal">{{ swatch("atr-chart-bar atr-chart-bar-second") }} Published one</th>
+          <td class="text-end">{{ number(once) }}</td>
+          <td class="text-end">{{ rate(once, funnel.active) }}</td>
+        </tr>
+        <tr>
+          <th scope="row" class="fw-normal">
+            {{ swatch("atr-chart-bar atr-chart-bar-rest") }} Started one, not yet published
+          </th>
+          <td class="text-end">{{ number(unpublished) }}</td>
+          <td class="text-end">{{ rate(unpublished, funnel.active) }}</td>
+        </tr>
+        <tr>
+          <th scope="row" class="fw-normal">{{ swatch("atr-chart-track") }} Not started</th>
+          <td class="text-end">{{ number(not_started) }}</td>
+          <td class="text-end">{{ rate(not_started, funnel.active) }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <p>
+    {{ rate(funnel.started, funnel.active) }} of active committees have started a release in ATR.
+    {{ rate(funnel.published, funnel.started) }} of those have published one,
+    and {{ rate(funnel.published_again, funnel.published) }} of those have gone on to publish another.
+  </p>
+  <h3 class="fs-5 mt-3">Committees publishing each quarter</h3>
+  <p class="text-muted">
+    The committees that published through ATR in each quarter, and how that quarter's ATR releases were spread
+    between them. A wider "all others" means ATR depends less on a few committees.
+  </p>
+  <div class="row g-4 align-items-end">
+    <div class="col-xl-auto">
+      {{ quarter_chart(report.quarters, report.quarters | map(attribute="committees") | list, "Committees publishing through ATR, by quarter") }}
+    </div>
+    <div class="col-xl-auto">
+      <p class="small mb-2">
+        {{ swatch("atr-chart-bar") }} Busiest committee
+        <span class="ms-3">{{ swatch("atr-chart-bar atr-chart-bar-second") }} Next two</span>
+        <span class="ms-3">{{ swatch("atr-chart-bar atr-chart-bar-rest") }} All others</span>
+      </p>
+      <div class="table-responsive">
+        <table class="table table-sm w-auto">
+          <thead>
+            <tr>
+              <th scope="col">Quarter</th>
+              <th scope="col" class="text-end">ATR releases</th>
+              <th scope="col" class="text-end">Busiest</th>
+              <th scope="col" class="text-end">Next two</th>
+              <th scope="col" class="text-end">Others</th>
+              <th scope="col">
+                <span class="visually-hidden">The split as a bar</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for quarter in report.quarters %}
+              {% set busiest = quarter.top_committee.count %}
+              {% set next_two = quarter.top_three_committees.count - busiest %}
+              {% set others = quarter.releases.count - quarter.top_three_committees.count %}
+              <tr>
+                {{ quarter_cell(quarter) }}
+                <td class="text-end">{{ number(quarter.releases.count) }}</td>
+                <td class="text-end">{{ number(busiest) }}</td>
+                <td class="text-end">{{ number(next_two) }}</td>
+                <td class="text-end">{{ number(others) }}</td>
+                <td class="align-middle">
+                  {{ parts_bar([(busiest, "atr-chart-bar"), (next_two, "atr-chart-bar atr-chart-bar-second"), (others, "atr-chart-bar atr-chart-bar-rest")], width=140) }}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <h2 class="fs-4 border-bottom pb-1 mt-4">Consumption</h2>
+  <h3 class="fs-5 mt-3">Committees that keep using ATR</h3>
+  <p class="text-muted">
+    Once a committee has published through ATR, the share of its later releases that go through ATR too.
+    Each quarter covers the committees that had already published through ATR before it began.
+    The quarter still running is left out.
+  </p>
+  {% set returning = report.quarters | selectattr("retention") | selectattr("retention.total") | list %}
+  <div class="row g-4 align-items-end">
+    <div class="col-xl-auto">
+      {{ quarter_chart(returning, returning | map(attribute="retention.share") | list, "Share of returning committees' releases published through ATR, by quarter", as_percent=true) }}
+    </div>
+    <div class="col-xl-auto">
+      <div class="table-responsive">
+        <table class="table table-sm w-auto">
+          <thead>
+            <tr>
+              <th scope="col">Quarter</th>
+              <th scope="col" class="text-end">Returning committees</th>
+              <th scope="col" class="text-end">Through ATR</th>
+              <th scope="col" class="text-end">All their releases</th>
+              <th scope="col" class="text-end">% using ATR</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for quarter in returning %}
+              <tr>
+                {{ quarter_cell(quarter) }}
+                <td class="text-end">{{ number(quarter.retention_committees) }}</td>
+                <td class="text-end">{{ number(quarter.retention.count) }}</td>
+                <td class="text-end">{{ number(quarter.retention.total) }}</td>
+                <td class="text-end">{{ percent(quarter.retention) }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <h3 class="fs-5 mt-3">Features used</h3>
+  <p class="text-muted">Of the {{ number(atr_releases) }} releases published through ATR.</p>
+  {% set features = report.features %}
+  {{ parts_bar([(features.email_votes.count, "atr-chart-bar"), (features.trusted_votes.count, "atr-chart-bar atr-chart-bar-second"), (features.unset_votes.count, "atr-chart-track")], width=420, height=14) }}
+  <p class="small mt-2">
+    {{ swatch("atr-chart-bar") }} Email votes: {{ number(features.email_votes.count) }} ({{ percent(features.email_votes) }})
+    <span class="ms-3">{{ swatch("atr-chart-bar atr-chart-bar-second") }} Trusted votes: {{ number(features.trusted_votes.count) }} ({{ percent(features.trusted_votes) }})</span>
+    {% if features.unset_votes.count %}
+      <span class="ms-3">{{ swatch("atr-chart-track") }} No vote type recorded: {{ number(features.unset_votes.count) }}</span>
+    {% endif %}
+  </p>
+  <div class="table-responsive">
+    <table class="table table-sm w-auto">
+      <thead>
+        <tr>
+          <th scope="col">ATR releases with</th>
+          <th scope="col" class="text-end">Releases</th>
+          <th scope="col" class="text-end">Share</th>
+          {{ bar_heading() }}
+        </tr>
+      </thead>
+      <tbody>
+        {{ share_row("A distribution on a package platform", features.distributed, show_total=false) }}
+        {% for platform in features.platforms %}
+          {{ share_row(platform.platform, platform.releases, indent=true, show_total=false) }}
+        {% endfor %}
+        {{ share_row("SBOM files", features.sbom, show_total=false) }}
+      </tbody>
+    </table>
+  </div>
+  <h2 class="fs-4 border-bottom pb-1 mt-4">Value</h2>
+  <h3 class="fs-5 mt-3">Blockers found by ATR's checks</h3>
+  <p class="text-muted">
+    Of the {{ number(atr_releases) }} releases published through ATR.
+    A blocker is a problem that should stop a release, such as a bad signature or a missing license.
+  </p>
+  <div class="table-responsive">
+    <table class="table table-sm w-auto">
+      <thead>
+        <tr>
+          <th scope="col">ATR releases</th>
+          <th scope="col" class="text-end">Releases</th>
+          <th scope="col" class="text-end">Share</th>
+          {{ bar_heading() }}
+        </tr>
+      </thead>
+      <tbody>
+        {{ share_row("Blocker caught and fixed before publishing", report.value.fixed, show_total=false) }}
+        {{ share_row("Published with a blocker open", report.value.open, show_total=false) }}
+        {% if report.value.unknown.count %}
+          {{ share_row("Had a blocker, with no record of the published revision's checks", report.value.unknown, show_total=false) }}
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+  {% set blockers = report.value.integrity_blockers + report.value.policy_blockers + report.value.other_blockers %}
+  <p class="text-muted">The {{ number(blockers) }} blockers found on those releases, by kind.</p>
+  <div class="table-responsive">
+    <table class="table table-sm w-auto">
+      <thead>
+        <tr>
+          <th scope="col">Kind of blocker</th>
+          <th scope="col" class="text-end">Blockers</th>
+          {{ bar_heading() }}
+        </tr>
+      </thead>
+      <tbody>
+        {{ count_row("Integrity: signatures and checksums", report.value.integrity_blockers, of=blockers) }}
+        {{ count_row("Policy: licensing, naming and layout", report.value.policy_blockers, of=blockers) }}
+        {% if report.value.other_blockers %}{{ count_row("Other", report.value.other_blockers, of=blockers) }}{% endif %}
+      </tbody>
+    </table>
+  </div>
+  <p class="mt-4">
+    <a href="{{ root }}index.html" class="btn btn-primary">Browse the release catalog</a>
+  </p>
+{% endblock content %}

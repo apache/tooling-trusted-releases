@@ -311,6 +311,7 @@ class TaskType(enum.StrEnum):
     MAINTENANCE = "maintenance"
     MESSAGE_SEND = "message_send"
     METADATA_UPDATE = "metadata_update"
+    METRICS_REPORT = "metrics_report"
     PATHS_CHECK = "paths_check"
     PROTECTION_CHECK = "protection_check"
     QUARANTINE_VALIDATE = "quarantine_validate"
@@ -380,6 +381,8 @@ class TaskType(enum.StrEnum):
                 return "Email send"
             case TaskType.METADATA_UPDATE:
                 return "Metadata update"
+            case TaskType.METRICS_REPORT:
+                return "Metrics report"
             case TaskType.PATHS_CHECK:
                 return "Paths check"
             case TaskType.PROTECTION_CHECK:

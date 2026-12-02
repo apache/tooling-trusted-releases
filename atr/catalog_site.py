@@ -52,6 +52,7 @@ import atr.cycles as cycles
 import atr.db as db
 import atr.log as log
 import atr.metadata as metadata
+import atr.metrics as metrics
 import atr.models.api as api
 import atr.models.args as args
 import atr.models.results as results
@@ -168,6 +169,10 @@ _NON_RELEASING_PROJECT_KEYS: Final[frozenset[str]] = frozenset(
 # there's no bare prefix to land on; the explainer gets a fixed path of its own instead,
 # alongside the committee and project directories. No committee or project is keyed this.
 _PURL_PAGE_PATH: Final = "purl"
+
+# The directory the metrics pages and their dated results live in, another fixed path
+# beside the committee and project directories. No committee or project is keyed this.
+_METRICS_PAGE_PATH: Final = "metrics"
 
 # The version a PURL can ask for in place of a real one, resolved per project to its
 # newest release by the project directory's .htaccess.
@@ -297,6 +302,9 @@ async def generate_all(data: db.Session) -> None:
     await _write_assets(site_dir)
     # Fixed, deploy-time pages that sit beside the assets rather than under a committee.
     await _write_purl_landing(site_dir)
+    # The metrics pages come from results already saved, so a new site carries them and
+    # their history without waiting for the next report.
+    await _guarded_write("metrics pages", publish_metrics())
     # The indexes link a single-project committee straight to that project, so they
     # need its projects alongside it.
     committees = await data.committee(_projects=True).all()
@@ -311,8 +319,39 @@ async def generate_all(data: db.Session) -> None:
     # rather than the ones written, so a page that failed to render keeps what it had
     keep = {committee.key for committee in committees}
     keep |= {project.key for committee in committees for project in committee.projects}
-    await _prune_directories(site_dir, keep | {"assets", _PURL_PAGE_PATH})
+    await _prune_directories(site_dir, keep | {"assets", _PURL_PAGE_PATH, _METRICS_PAGE_PATH})
     log.info(f"Rebuilt catalog site for {len(written)} of {len(committees)} committees")
+
+
+async def publish_metrics() -> bool:
+    """Write the metrics pages and every dated result, from the results saved in state.
+
+    The newest result is the one the pages show. With none saved yet there's nothing
+    to write. Returns whether the metrics page was written for the first time, which is
+    when the front page starts linking to it.
+    """
+    names = await metrics.saved()
+    if not names:
+        return False
+    metrics_dir = paths.get_catalog_site_dir() / _METRICS_PAGE_PATH
+    for name in names:
+        await _write(metrics_dir / name, await metrics.read(name))
+    # The names are dates, oldest first
+    latest = await metrics.read(names[-1])
+    await _write(metrics_dir / "metrics.json", latest)
+    # A result saved by another version of the report can't be read into this one's
+    # models. The pages already there are left until the next report replaces them.
+    if json.loads(latest).get("schema_version") != metrics.SCHEMA_VERSION:
+        log.info(f"Catalog site: metrics report {names[-1]} is of another version, pages not rewritten")
+        return False
+    report = metrics.Report.model_validate_json(latest)
+    is_first = not await aiofiles.os.path.exists((metrics_dir / "index.html").path)
+    for template, page in (
+        (_ENVIRONMENT.get_template("metrics.html"), "index.html"),
+        (_ENVIRONMENT.get_template("metrics_detail.html"), "detail.html"),
+    ):
+        await _write(metrics_dir / page, template.render(report=report, root="../"))
+    return is_first
 
 
 async def queue_committee_regeneration(data: db.Session, asf_uid: str, committee_key: str) -> sql.Task:
@@ -392,6 +431,12 @@ async def regenerate_committee(data: db.Session, committee_key: str) -> None:
     await _guarded_write("release summary feeds", _write_project_releases(data, committees, site_dir, only=only))
     await _write_committee_pages(data, [committee], site_dir)
     await _write_index_pages(data, site_dir, committees)
+
+
+async def regenerate_indexes(data: db.Session) -> None:
+    """Rewrite the front page and the other pages that index the committees."""
+    committees = await data.committee(_projects=True).all()
+    await _write_index_pages(data, paths.get_catalog_site_dir(), committees)
 
 
 async def regenerate_project(data: db.Session, project_key: str) -> None:
@@ -729,7 +774,7 @@ def _download_page(project: sql.Project, releases: Sequence[_ReleaseSummary]) ->
     return cycles.download_page_for_version(project, newest.version)
 
 
-async def _guarded_write(description: str, work: Awaitable[None]) -> None:
+async def _guarded_write(description: str, work: Awaitable[object]) -> None:
     """Run one index write on its own, logging and swallowing a failure so the rest proceed."""
     try:
         await work
@@ -1407,7 +1452,12 @@ async def _write_root_index(
     site_dir: safe.StatePath, committees: Sequence[sql.Committee], summaries: dict[str, _CommitteeSummary]
 ) -> None:
     ordered = sorted(committees, key=lambda committee: committee.display_name.lower())
+    # The metrics page isn't there until the first report is published, so it's only
+    # linked once it is
+    has_metrics = await aiofiles.os.path.exists((site_dir / _METRICS_PAGE_PATH / "index.html").path)
     await _write(
         site_dir / "index.html",
-        _ENVIRONMENT.get_template("index.html").render(committees=ordered, summaries=summaries, root=""),
+        _ENVIRONMENT.get_template("index.html").render(
+            committees=ordered, summaries=summaries, root="", has_metrics=has_metrics
+        ),
     )

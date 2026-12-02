@@ -67,6 +67,7 @@ RECURRING_TASK_TYPES: Final[frozenset[sql.TaskType]] = frozenset(
         sql.TaskType.INTEGRITY_CHECK,
         sql.TaskType.MAINTENANCE,
         sql.TaskType.METADATA_UPDATE,
+        sql.TaskType.METRICS_REPORT,
         sql.TaskType.WORKFLOW_STATUS,
     }
 )
