@@ -454,6 +454,32 @@ async def committee_dev_lists(committee: sql.Committee, caller_data: db.Session 
     return [f"{label}@{committee.list_domain}" for label in labels]
 
 
+async def committee_has_used_atr(data: db.Session, committee_key: str) -> bool:
+    """Whether any project of the committee has a release in progress, a vote started in ATR,
+    or an artifact that ATR published."""
+    via = sql.validate_instrumented_attribute
+    projects = sqlmodel.select(via(sql.Project.key)).where(via(sql.Project.committee_key) == committee_key)
+    worked = (
+        sqlmodel.select(via(sql.Release.key))
+        .where(
+            via(sql.Release.project_key).in_(projects),
+            sqlmodel.or_(
+                via(sql.Release.phase) != sql.ReleasePhase.RELEASE,
+                via(sql.Release.vote_started).is_not(None),
+            ),
+        )
+        .limit(1)
+    )
+    published = (
+        sqlmodel.select(via(sql.Artifact.project_key))
+        .where(via(sql.Artifact.project_key).in_(projects), via(sql.Artifact.managed).is_(True))
+        .limit(1)
+    )
+    if (await data.execute(worked)).first() is not None:
+        return True
+    return (await data.execute(published)).first() is not None
+
+
 async def compose_project_for_payload(
     payload: github.TrustedPublisherPayload,
     asf_uid: str | None,
@@ -719,6 +745,30 @@ async def pending_quarantine_count(release_key: str, caller_data: db.Session | N
 async def previews(project: sql.Project) -> list[sql.Release]:
     """Get the preview releases for the project."""
     return await releases_by_phase(project, sql.ReleasePhase.RELEASE_PREVIEW)
+
+
+async def previous_release_was_managed(
+    data: db.Session, project_key: str, version: str, released: datetime.datetime
+) -> bool:
+    """Whether the project's last release before this one was published by ATR."""
+    via = sql.validate_instrumented_attribute
+    previous = (
+        sqlmodel.select(via(sql.Release.version))
+        .where(
+            via(sql.Release.project_key) == project_key,
+            via(sql.Release.phase) == sql.ReleasePhase.RELEASE,
+            via(sql.Release.version) != version,
+            via(sql.Release.released).is_not(None),
+            via(sql.Release.released) <= released,
+        )
+        .order_by(via(sql.Release.released).desc())
+        .limit(1)
+    )
+    previous_version = (await data.execute(previous)).scalar_one_or_none()
+    if previous_version is None:
+        return False
+    managed = await data.artifact(project_key=project_key, version=previous_version, managed=True).limit(1).get()
+    return managed is not None
 
 
 async def prior_release_for_archive(

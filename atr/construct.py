@@ -370,6 +370,33 @@ def finish_vote_template_variables() -> list[tuple[str, str]]:
     return [(name, TEMPLATE_DESCRIPTIONS[name]) for name in sorted(FINISH_VOTE_VARIABLE_NAMES)]
 
 
+def first_draft_notification(
+    committee: sql.Committee,
+    project: sql.Project,
+    version: str,
+    asf_uid: str,
+    started: datetime.datetime,
+) -> args.Send:
+    # Goes to the Tooling team, so someone can offer the committee help with its first
+    # release. An automated welcome to the project's own list is worth considering.
+    subject = f"First draft release in ATR: {committee.display_name}"
+    body = (
+        f"{committee.display_name} has started its first draft release in ATR.\n\n"
+        f"Project: {project.short_display_name}\n"
+        f"Version: {version}\n"
+        f"Started by: {asf_uid}\n"
+        f"Started: {util.format_datetime(started)}\n"
+    )
+    return args.Send(
+        email_sender=mail.NOREPLY_EMAIL_ADDRESS,
+        email_to=_SECURITY_LIST_ADDRESS,
+        subject=subject,
+        body=body,
+        in_reply_to=None,
+        footer_category=mail.MailFooterCategory.AUTO,
+    )
+
+
 def infrastructure_failure_notification(
     label: str,
     error: str,
@@ -869,7 +896,7 @@ def unmanaged_release_warning(
     version: str,
     released: datetime.datetime,
 ) -> args.Send:
-    # The project has released through ATR before, so a release turning up in dist without
+    # The project's last release went through ATR, so a release turning up in dist without
     # it is either someone going round the process or someone else using their credentials.
     # The PMC gets it directly and the security list is copied, so nobody has to notice it
     # in the releases feed. Outside production only the security list is told - a dev or
@@ -879,7 +906,7 @@ def unmanaged_release_warning(
     body = (
         f"{project.short_display_name} {version} was committed to the distribution area directly, "
         "not through ATR.\n\n"
-        f"{project.short_display_name} has previously released through ATR, so this release has had "
+        f"The previous {project.short_display_name} release went through ATR, and this one has had "
         "no checks run and no vote recorded in ATR. If the PMC did not intend to publish this way, "
         "please treat it as a possible compromise and check who made the commit.\n\n"
         f"Committee: {committee.display_name}\n"

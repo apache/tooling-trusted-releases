@@ -91,6 +91,17 @@ upload credentials. In addition, as a PMC coming from the traditional process, c
   [What to link in a vote announcement](staging-and-voting#what-to-link-in-a-vote-announcement).
 * **Release scripts that move files to `dist/release`.** These are no longer needed, and should not
   run alongside ATR's own publication.
+* **Your license checks.** ATR checks the license headers in each source artifact with its own
+  lightweight checks and with Apache RAT, and by default runs both. If your sources include
+  third-party files or generated files, expect concerns on your first candidate, and set the checker
+  and the excludes to suit your project on the Compose tab of the project's settings. See
+  [License checks](license-checks) and the Compose settings in
+  [Project configuration](project-configuration#compose).
+* **Packages on other platforms.** If you list the packages your project publishes to Maven Central,
+  PyPI, npm, Docker Hub, or Artifact Hub, ATR looks for each one after the vote passes, and the
+  release cannot be announced until each has been found or ignored. Decide before your first
+  release whether to list them. See
+  [Third-party distribution](project-configuration#third-party-distribution).
 
 ## Where your releases are published
 

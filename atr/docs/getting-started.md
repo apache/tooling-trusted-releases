@@ -13,6 +13,7 @@
 **Sections**:
 
 * [Getting started with ATR](#getting-started-with-atr)
+* [Getting help](#getting-help)
 
 ## Getting started with ATR
 
@@ -46,3 +47,16 @@ which covers what changes and what to check before your first release.
 
 If your project is a podling, also read [Podling releases](podling-releases), which covers what
 differs for a project in the Incubator.
+
+## Getting help
+
+The [tutorial](/tutorial) walks through the compose, vote, and finish phases of a release. If you
+get stuck, or something in ATR looks wrong, you can reach the Tooling team in any of these ways:
+
+* Open an issue at
+  [apache/tooling-trusted-releases](https://github.com/apache/tooling-trusted-releases/issues).
+* Write to [dev@tooling.apache.org](https://lists.apache.org/list.html?dev@tooling.apache.org).
+* Ask in [#apache-trusted-releases](https://the-asf.slack.com/archives/C049WADAAQG) on the ASF
+  Slack.
+
+If you decide not to carry on with a release in ATR, please tell us why.

@@ -109,7 +109,7 @@ def test_unmanaged_warning_subject_and_body_say_what_happened():
 
     assert send.subject == "Unmanaged release: Example 1.2.3"
     assert "not through ATR" in send.body
-    assert "has previously released through ATR" in send.body
+    assert "The previous Example release went through ATR" in send.body
     assert "possible compromise" in send.body
     assert "example" in send.body
 

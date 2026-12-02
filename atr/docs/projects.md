@@ -50,7 +50,9 @@ Directors for PMCs or by the Incubator PMC for PPMCs.
 
 * Committees in ATR have one or more ***Projects***.
 * The ***Roster*** shows the committers and PMC Members of the committee, and allows for designation
-  of committers as Release Managers.
+  of committers as Release Managers. The names come from the ASF's own records of committee
+  membership, which ATR reads regularly. If the roster is wrong, it has to be corrected in those
+  records, and ATR will show the correction after its next read.
 * ***Permissions*** shows whether the committee is allowed to build release artifacts in ***CI***.
 * Each committee has a list of ***Signing Keys*** - the members' ***OpenPGP public keys*** - which
   may be used to sign artifacts.

@@ -463,6 +463,10 @@ async def _start_release(
         raise storage.AccessError(str(exc)) from exc
 
     now = datetime.datetime.now(datetime.UTC)
+    # Looked up before the release is added, so this draft doesn't count as earlier use
+    new_committee: sql.Committee | None = None
+    if (project.committee is not None) and (not await interaction.committee_has_used_atr(data, project.committee.key)):
+        new_committee = project.committee
     # Null defers to the project policy default; keep it null when the release manager left
     # the pre-filled policy value untouched, so we don't pin a stale copy of the template
     if (download_path_suffix is None) or (download_path_suffix == project.policy_download_path_suffix):
@@ -483,6 +487,18 @@ async def _start_release(
     )
     write.ensure_release_writable(release)
     data.add(release)
+    if new_committee is not None:
+        notice = construct.first_draft_notification(new_committee, project, str(version), asf_uid, now)
+        data.add(
+            sql.Task(
+                status=sql.TaskStatus.QUEUED,
+                task_type=sql.TaskType.MESSAGE_SEND,
+                task_args=notice.as_task_args(),
+                asf_uid=asf_uid,
+                project_key=project.key,
+                version_key=str(version),
+            )
+        )
     await data.commit()
     await data.refresh(release)
 
@@ -2388,21 +2404,21 @@ class FoundationAdmin(FoundationCommitter):
         version: safe.VersionKey,
         released: datetime.datetime,
     ) -> str | None:
-        """Warn the PMC when a project that releases through ATR gets a release that didn't.
+        """Warn the PMC when a project whose last release went through ATR gets one that didn't.
 
-        A project with no managed releases is just not using ATR yet, so the releases
-        list notification is enough for it. Once a project has released through ATR,
-        a release appearing in dist without it is worth a direct warning - it has had
-        no checks and no vote, and may not be the PMC's doing at all. Returns None
-        both when the warning is queued and when there's nothing to warn about.
+        A project that isn't using ATR gets the releases list notification and nothing
+        more. When the release before this one went through ATR, a release appearing in
+        dist without it is worth a direct warning - it has had no checks and no vote, and
+        may not be the PMC's doing at all. A project that carries on releasing outside ATR
+        is warned once, not for every release. Returns None both when the warning is
+        queued and when there's nothing to warn about.
         """
         project = await self.__data.project(key=str(project_key), _committee=True).get()
         if project is None:
             return f"Project {project_key!s} not found"
         if project.committee is None:
             return f"Project {project_key!s} has no committee"
-        managed = await self.__data.artifact(project_key=str(project_key), managed=True).limit(1).get()
-        if managed is None:
+        if not await interaction.previous_release_was_managed(self.__data, str(project_key), str(version), released):
             return None
         warning = construct.unmanaged_release_warning(project.committee, project, str(version), released)
         self.__data.add(

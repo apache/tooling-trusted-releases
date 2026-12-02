@@ -55,27 +55,41 @@ def _writer(data: db.Session) -> tuple[release.FoundationAdmin, mock.MagicMock]:
     return writer, write_as
 
 
+async def _earlier_release(data: db.Session, version: str, days_before: int, *, managed: bool) -> None:
+    data.add(
+        sql.Release(
+            key=f"alpha-one-{version}",
+            project_key="alpha-one",
+            version=version,
+            phase=sql.ReleasePhase.RELEASE,
+            created=_RELEASED - datetime.timedelta(days=days_before),
+            released=_RELEASED - datetime.timedelta(days=days_before),
+        )
+    )
+    data.add(
+        sql.Artifact(
+            project_key="alpha-one",
+            version=version,
+            artifact_path=f"apache-alpha-one-{version}.tar.gz",
+            managed=managed,
+        )
+    )
+    await data.commit()
+
+
 async def _seed(data: db.Session, *, managed: bool | None) -> None:
     data.add(sql.Committee(key="alpha", name="Alpha"))
     data.add(sql.Project(key="alpha-one", name="Apache Alpha One", committee_key="alpha"))
     await data.commit()
     if managed is not None:
-        data.add(
-            sql.Artifact(
-                project_key="alpha-one",
-                version="0.9.0",
-                artifact_path="apache-alpha-one-0.9.0.tar.gz",
-                managed=managed,
-            )
-        )
-        await data.commit()
+        await _earlier_release(data, "0.9.0", 30, managed=managed)
 
 
 async def _queued_tasks(data: db.Session) -> list[sql.Task]:
     return list((await data.execute(sqlmodel.select(sql.Task))).scalars().all())
 
 
-async def test_warns_when_the_project_has_a_managed_release(sessionmaker) -> None:
+async def test_warns_when_the_release_before_went_through_atr(sessionmaker) -> None:
     async with sessionmaker() as data:
         await _seed(data, managed=True)
         writer, write_as = _writer(data)
@@ -97,18 +111,39 @@ async def test_warns_when_the_project_has_a_managed_release(sessionmaker) -> Non
 async def test_warns_when_the_project_has_several_managed_releases(sessionmaker) -> None:
     async with sessionmaker() as data:
         await _seed(data, managed=True)
-        data.add(
-            sql.Artifact(
-                project_key="alpha-one", version="0.8.0", artifact_path="apache-alpha-one-0.8.0.tar.gz", managed=True
-            )
-        )
-        await data.commit()
+        await _earlier_release(data, "0.8.0", 60, managed=True)
         writer, _ = _writer(data)
 
         error = await writer.warn_unmanaged(safe.ProjectKey("alpha-one"), safe.VersionKey("1.0.0"), _RELEASED)
 
         assert error is None
         assert len(await _queued_tasks(data)) == 1
+
+
+async def test_stays_quiet_when_the_release_before_was_also_outside_atr(sessionmaker) -> None:
+    async with sessionmaker() as data:
+        # Through ATR two releases ago, then outside it, so the PMC has been warned already
+        await _seed(data, managed=False)
+        await _earlier_release(data, "0.8.0", 60, managed=True)
+        writer, write_as = _writer(data)
+
+        error = await writer.warn_unmanaged(safe.ProjectKey("alpha-one"), safe.VersionKey("1.0.0"), _RELEASED)
+
+        assert error is None
+        assert await _queued_tasks(data) == []
+        write_as.append_to_audit_log.assert_not_called()
+
+
+async def test_a_later_release_does_not_count_as_the_one_before(sessionmaker) -> None:
+    async with sessionmaker() as data:
+        await _seed(data, managed=False)
+        await _earlier_release(data, "1.1.0", -10, managed=True)
+        writer, _ = _writer(data)
+
+        error = await writer.warn_unmanaged(safe.ProjectKey("alpha-one"), safe.VersionKey("1.0.0"), _RELEASED)
+
+        assert error is None
+        assert await _queued_tasks(data) == []
 
 
 async def test_stays_quiet_when_the_project_has_only_catalogued_releases(sessionmaker) -> None:
