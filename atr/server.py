@@ -323,7 +323,7 @@ def _app_setup_context(app: base.QuartApp) -> None:
                     rafc = read.as_foundation_committer()
                     user_notifications = await rafc.notifications.pending(
                         limit=8 if (current_uid == "sbp") else 2,
-                        include_admin=(current_uid == "sbp") or (quart.request.blueprint == "admin_blueprint"),
+                        include_admin=(current_uid == "sbp-TODO") or (quart.request.blueprint == "admin_blueprint"),
                     )
             except Exception:
                 log.exception("Failed to load notifications for user context")
