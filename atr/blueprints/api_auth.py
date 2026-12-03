@@ -144,7 +144,7 @@ _TP_UNSUPPORTED: Final[_TrustedPublisherFailure] = _TrustedPublisherFailure(
 )
 
 # The ATR-authored rejections from inside token validation, by status code
-# A 502 isn't here because it means the GitHub OIDC endpoint was unavailable, not that auth failed
+# A 502 or 503 isn't here because it means GitHub OIDC or LDAP was unavailable, not that auth failed
 _TP_REJECTION_REASONS: Final[dict[int, str]] = {401: "token_rejected", 403: "account_unlinked"}
 # Usually a misconfigured workflow, which would send a token on every run, so no warning email
 _TP_EVENT_REASON: Final[str] = "event_refused"

@@ -1575,6 +1575,12 @@ async def validate_trusted_jwt(publisher: str, jwt: str) -> tuple[github.Trusted
                 "in gitbox.apache.org/boxer"
             )
             raise errors.ASFQuartException(message, errorcode=403) from e
+        except ldap.UnavailableError as e:
+            # Record this apart from account_unlinked, so an LDAP outage isn't mistaken for an unknown user
+            log.error(f"LDAP unavailable while looking up GitHub ID {payload.actor_id}: {e}")
+            log.auth_event("ldap_unavailable", type="trusted_publisher", github_actor_id=payload.actor_id)
+            message = "The ASF account lookup is unavailable, please try again later"
+            raise errors.ASFQuartException(message, errorcode=503) from e
     elif payload.repository != GITHUB_TRUSTED_ROLE_REPOSITORY:
         message = f"Trusted role tokens are only accepted from {GITHUB_TRUSTED_ROLE_REPOSITORY}"
         raise errors.ASFQuartException(message, errorcode=403)

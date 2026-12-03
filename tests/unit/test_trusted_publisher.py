@@ -44,6 +44,25 @@ async def test_validate_trusted_jwt_reports_unlinked_github_actor(monkeypatch: p
 
 
 @pytest.mark.asyncio
+async def test_validate_trusted_jwt_reports_ldap_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
+    payload = SimpleNamespace(actor="abc", actor_id=123)
+    ldap_error = ldap.UnavailableError("ldaps://ldap.example: connection refused")
+    auth_event = mock.MagicMock()
+
+    monkeypatch.setattr(interaction.jwtoken, "verify_github_oidc", mock.AsyncMock(return_value=payload))
+    monkeypatch.setattr(interaction.ldap, "github_to_apache", mock.AsyncMock(side_effect=ldap_error))
+    monkeypatch.setattr(interaction.log, "auth_event", auth_event)
+
+    with pytest.raises(errors.ASFQuartException) as exc_info:
+        await interaction.validate_trusted_jwt("github", "jwt")
+
+    assert exc_info.value.errorcode == 503
+    assert "ldap.example" not in str(exc_info.value)
+    assert exc_info.value.__cause__ is ldap_error
+    auth_event.assert_called_once_with("ldap_unavailable", type="trusted_publisher", github_actor_id=123)
+
+
+@pytest.mark.asyncio
 async def test_validate_trusted_jwt_accepts_the_trusted_role_from_tooling_actions(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
