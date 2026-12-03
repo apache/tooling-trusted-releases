@@ -174,6 +174,13 @@ _PURL_PAGE_PATH: Final = "purl"
 # beside the committee and project directories. No committee or project is keyed this.
 _METRICS_PAGE_PATH: Final = "metrics"
 
+# A line break in a rendered page, with the indentation and blank lines around it.
+_LINE_PADDING: Final = re.compile(r"[ \t]*\n\s*")
+
+# The most a single RewriteCond lists of values, in characters. A release with more gets
+# further conditions, each with its own rule.
+_HTACCESS_VALUES_LENGTH: Final = 4000
+
 # The version a PURL can ask for in place of a real one, resolved per project to its
 # newest release by the project directory's .htaccess.
 _LATEST_VERSION: Final = "latest"
@@ -350,7 +357,7 @@ async def publish_metrics() -> bool:
         (_ENVIRONMENT.get_template("metrics.html"), "index.html"),
         (_ENVIRONMENT.get_template("metrics_detail.html"), "detail.html"),
     ):
-        await _write(metrics_dir / page, template.render(report=report, root="../"))
+        await _write(metrics_dir / page, _render(template, report=report, root="../"))
     return is_first
 
 
@@ -816,9 +823,60 @@ def _htaccess_cond(qualifier: str, value: str) -> str:
     return f'RewriteCond %{{QUERY_STRING}} "(^|&){qualifier}={encoded}(&|$)"'
 
 
-def _htaccess_rule(qualifier: str, value: str, url: str) -> tuple[str, str]:
-    """One qualifier's RewriteCond/RewriteRule pair, redirecting `?<qualifier>=<value>`."""
-    return _htaccess_cond(qualifier, value), _redirect_rule(url)
+def _htaccess_literal(url: str) -> str:
+    """A URL as a RewriteRule substitution that Apache reads character for character."""
+    # Bare, the %20 of an encoded space reads as backreference 2 followed by a 0
+    return re.sub(r"([%$])", r"\\\1", url)
+
+
+def _htaccess_rules(qualifier: str, pairs: Iterable[tuple[str, str]]) -> list[str]:
+    """The RewriteCond/RewriteRule lines redirecting `?<qualifier>=<value>` per (value, URL) pair.
+
+    Values whose URLs differ only where the value itself sits share a condition listing them
+    all, and one rule that puts the matched value back as `%2`. A value counts once, with its
+    first URL, since a later rule for it could never be reached.
+    """
+    shared: dict[tuple[str, str, int], list[str]] = {}
+    alone: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for value, url in pairs:
+        if value in seen:
+            continue
+        seen.add(value)
+        head, found, tail = url.rpartition(urllib.parse.quote(value, safe=""))
+        if found:
+            shared.setdefault((head, tail, _redirect_status(url)), []).append(value)
+        else:
+            alone.append((value, url))
+
+    rules: list[str] = []
+    for (head, tail, status), values in shared.items():
+        if len(values) == 1:
+            alone.append((values[0], f"{head}{urllib.parse.quote(values[0], safe='')}{tail}"))
+            continue
+        target = f"{_htaccess_literal(head)}%2{_htaccess_literal(tail)}"
+        for listed in _htaccess_value_lists(values):
+            rules.append(f'RewriteCond %{{QUERY_STRING}} "(^|&){qualifier}=({listed})(&|$)"')
+            rules.append(_redirect_rule(target, status))
+    for value, url in alone:
+        rules.append(_htaccess_cond(qualifier, value))
+        rules.append(_redirect_rule(_htaccess_literal(url), _redirect_status(url)))
+    return rules
+
+
+def _htaccess_value_lists(values: Sequence[str]) -> Iterator[str]:
+    """The values as regex alternations, split so no condition runs past the length limit."""
+    listed: list[str] = []
+    length = 0
+    for value in values:
+        escaped = re.escape(urllib.parse.quote(value, safe=""))
+        if listed and (length + len(escaped) > _HTACCESS_VALUES_LENGTH):
+            yield "|".join(listed)
+            listed, length = [], 0
+        listed.append(escaped)
+        length += len(escaped) + 1
+    if listed:
+        yield "|".join(listed)
 
 
 async def _lifecycle_events(data: db.Session, project: sql.Project) -> Sequence[sql.LifecycleEvent]:
@@ -940,12 +998,15 @@ async def _queued_regeneration(data: db.Session, committee_key: str | None) -> s
     return next((task for task in queued if task.task_args.get("committee_key") == committee_key), None)
 
 
-def _redirect_rule(url: str) -> str:
+def _redirect_rule(target: str, status: int) -> str:
     """The RewriteRule redirecting the release directory to a download URL."""
-    # archive.apache.org is a permanent home (301); the closer.lua mirror is not (302). NE
-    # stops Apache re-encoding the already percent-encoded URL.
-    status = 301 if url.startswith(constants.ARCHIVE_APACHE_URL) else 302
-    return f'RewriteRule "^$" "{url}" [R={status},NE,L]'
+    # NE stops Apache re-encoding the already percent-encoded URL
+    return f'RewriteRule "^$" "{target}" [R={status},NE,L]'
+
+
+def _redirect_status(url: str) -> int:
+    # archive.apache.org is a permanent home (301); the closer.lua mirror is not (302)
+    return 301 if url.startswith(constants.ARCHIVE_APACHE_URL) else 302
 
 
 def _release_entry(project_name: str, release: _ReleaseSummary) -> dict[str, Any]:
@@ -988,15 +1049,12 @@ def _release_htaccess(version: api.CatalogVersion, pmc: str, project: str) -> st
     query string and redirect to the download URL. Every file is reachable by `?file_name=`, each
     artifact also by `?subpath=` and by the minimal combo of its class/os/arch/ext classifiers.
     """
-    rules: list[str] = []
-    for artifact in version.artifacts:
-        for file_name, url in _artifact_downloads(artifact):
-            rules.extend(_htaccess_rule("file_name", file_name, url))
-    for subpath, url in _artifact_subpaths(version, pmc, project):
-        rules.extend(_htaccess_rule("subpath", subpath, url))
+    downloads = itertools.chain.from_iterable(_artifact_downloads(artifact) for artifact in version.artifacts)
+    rules = _htaccess_rules("file_name", downloads)
+    rules.extend(_htaccess_rules("subpath", _artifact_subpaths(version, pmc, project)))
     for combo, url in _artifact_classifier_combos(version, pmc, project):
         rules.extend(_htaccess_cond(key, combo[key]) for key in sorted(combo))
-        rules.append(_redirect_rule(url))
+        rules.append(_redirect_rule(_htaccess_literal(url), _redirect_status(url)))
     if not rules:
         return None
     return "RewriteEngine On\n" + "\n".join(rules) + "\n"
@@ -1022,6 +1080,16 @@ async def _released_versions_by_project(data: db.Session) -> dict[str, list[_Rel
     for summaries in grouped.values():
         summaries.sort(key=lambda summary: ((summary.date or _EPOCH), summary.version), reverse=True)
     return grouped
+
+
+def _render(template: jinja2.Template, **context: Any) -> str:
+    """Render a page without the templates' indentation and blank lines.
+
+    Each line break stays as one newline, so text reads the same. No catalog page has a
+    `pre` or `textarea`, where the leading space would count.
+    """
+    html = template.render(**context)
+    return _LINE_PADDING.sub("\n", html).strip() + "\n"
 
 
 async def _subproject_summaries(data: db.Session, subprojects: Sequence[sql.Project]) -> dict[str, _SubprojectSummary]:
@@ -1109,7 +1177,7 @@ async def _write_attic_index(
     committees: Sequence[sql.Committee],
 ) -> None:
     entries = await _attic_entries(data, projects, committees)
-    html = _ENVIRONMENT.get_template("attic.html").render(committee=attic, entries=entries, root="../")
+    html = _render(_ENVIRONMENT.get_template("attic.html"), committee=attic, entries=entries, root="../")
     await _write(site_dir / attic.key / "index.html", html)
 
 
@@ -1135,7 +1203,8 @@ async def _write_committee_index(
         return subprojects
     # Nothing of the committee's own to show, so the page is just the way down to
     # the projects, rendered by the same template with no project against it.
-    html = _ENVIRONMENT.get_template("project.html").render(
+    html = _render(
+        _ENVIRONMENT.get_template("project.html"),
         committee=committee,
         project=None,
         subprojects=current,
@@ -1246,7 +1315,8 @@ async def _write_incubator_index(
     def by_name(committee: sql.Committee) -> str:
         return committee.display_name.lower()
 
-    html = _ENVIRONMENT.get_template("incubator.html").render(
+    html = _render(
+        _ENVIRONMENT.get_template("incubator.html"),
         committee=incubator,
         current=sorted(current, key=by_name),
         retired=sorted(retired, key=by_name),
@@ -1338,7 +1408,8 @@ async def _write_project(
     await _write(project_dir / "cle.json", json.dumps(project_document, indent=2, default=str))
     await _write(
         project_dir / "index.html",
-        _ENVIRONMENT.get_template("project.html").render(
+        _render(
+            _ENVIRONMENT.get_template("project.html"),
             committee=committee,
             project=project,
             subprojects=subprojects,
@@ -1357,7 +1428,8 @@ async def _write_project(
     )
     await _write(
         project_dir / "archive.html",
-        _ENVIRONMENT.get_template("project_archive.html").render(
+        _render(
+            _ENVIRONMENT.get_template("project_archive.html"),
             committee=committee,
             project=project,
             versions=archived,
@@ -1398,7 +1470,7 @@ async def _write_project_releases(
 
 async def _write_purl_landing(site_dir: safe.StatePath) -> None:
     """Write the PURL explainer, served at /purl."""
-    html = _ENVIRONMENT.get_template("purl.html").render(root="../")
+    html = _render(_ENVIRONMENT.get_template("purl.html"), root="../")
     await _write(site_dir / _PURL_PAGE_PATH / "index.html", html)
 
 
@@ -1417,12 +1489,14 @@ async def _write_release(
         # The document is a sibling of artifacts.json, so the link is relative like the page's
         version = version.model_copy(update={"cle_url": "cle.json"})
     if heatmap is not None:
-        await _write(release_dir / "heatmap.json", heatmap.model_dump_json(indent=2))
+        # Read only by the heatmap pages' scripts, so it is written without indentation
+        await _write(release_dir / "heatmap.json", heatmap.model_dump_json())
         for template, filename in (
             (_ENVIRONMENT.get_template("heatmap.html"), "heatmap.html"),
             (_ENVIRONMENT.get_template("heatmap_city.html"), "heatmap-3d.html"),
         ):
-            html = template.render(
+            html = _render(
+                template,
                 committee=committee,
                 project=project,
                 release_version=version,
@@ -1433,7 +1507,8 @@ async def _write_release(
             await _write(release_dir / filename, html)
     await _write(
         release_dir / "index.html",
-        _ENVIRONMENT.get_template("release.html").render(
+        _render(
+            _ENVIRONMENT.get_template("release.html"),
             committee=committee,
             project=project,
             release_version=version,
@@ -1457,7 +1532,11 @@ async def _write_root_index(
     has_metrics = await aiofiles.os.path.exists((site_dir / _METRICS_PAGE_PATH / "index.html").path)
     await _write(
         site_dir / "index.html",
-        _ENVIRONMENT.get_template("index.html").render(
-            committees=ordered, summaries=summaries, root="", has_metrics=has_metrics
+        _render(
+            _ENVIRONMENT.get_template("index.html"),
+            committees=ordered,
+            summaries=summaries,
+            root="",
+            has_metrics=has_metrics,
         ),
     )

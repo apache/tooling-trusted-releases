@@ -16,6 +16,7 @@
 # under the License.
 
 import datetime
+import re
 
 import atr.catalog_site as catalog_site
 import atr.models.api as api
@@ -53,6 +54,40 @@ def _artifact(
     )
 
 
+def _redirects(htaccess: str) -> dict[str, tuple[str, int]]:
+    """Where each single-qualifier query goes: {"file_name=<encoded value>": (URL, status)}.
+
+    A condition listing several values is read back as one entry per value, with the value put
+    where the rule has `%2`, which is what Apache does with it.
+    """
+    found: dict[str, tuple[str, int]] = {}
+    conditions: list[str] = []
+    for line in htaccess.splitlines()[1:]:
+        if line.startswith("RewriteCond"):
+            conditions.append(line)
+            continue
+        rule = re.fullmatch(r'RewriteRule "\^\$" "(.*)" \[R=(\d+),NE,L\]', line)
+        if rule is None:
+            raise ValueError(line)
+        pending, conditions = conditions, []
+        if len(pending) != 1:
+            continue
+        condition = re.fullmatch(r'RewriteCond %\{QUERY_STRING\} "\(\^\|&\)(\w+)=(.*)\(&\|\$\)"', pending[0])
+        if condition is None:
+            raise ValueError(pending[0])
+        qualifier, pattern = condition.groups()
+        target, status = rule.group(1), int(rule.group(2))
+        listed = re.fullmatch(r"\((.*)\)", pattern)
+        for escaped in re.split(r"(?<!\\)\|", listed.group(1)) if listed else [pattern]:
+            value = re.sub(r"\\(.)", r"\1", escaped)
+            # A backreference is a bare %2; a literal percent sign is written \%
+            url = re.sub(r"(?<!\\)%2", lambda _: value, target) if listed else target
+            key = f"{qualifier}={value}"
+            if key not in found:
+                found[key] = (re.sub(r"\\([%$])", r"\1", url), status)
+    return found
+
+
 def _version(artifacts: list[api.CatalogArtifact], version: str = "1.0.0") -> api.CatalogVersion:
     return api.CatalogVersion(
         version=safe.VersionKey(version),
@@ -80,6 +115,8 @@ async def test_release_page_shows_date_and_svn_revision(tmp_path) -> None:
     )
     html = (tmp_path / "1.0.0/index.html").read_text()
     assert "01 Jan 2026" in html
+    # Pages are written without the templates' indentation or blank lines
+    assert all(line and (line == line.strip()) for line in html.splitlines())
     assert "svn r123" in html
 
 
@@ -94,13 +131,16 @@ def test_htaccess_maps_each_downloadable_artifact_by_its_file_name_qualifier() -
     htaccess = catalog_site._release_htaccess(version, "x", "x")
 
     assert htaccess is not None
-    lines = htaccess.splitlines()
-    assert lines[0] == "RewriteEngine On"
-    assert 'RewriteCond %{QUERY_STRING} "(^|&)file_name=apache\\-x\\-1\\.0\\.0\\-src\\.tgz(&|$)"' in lines
-    assert 'RewriteRule "^$" "https://mirror.example/x/apache-x-1.0.0-src.tgz?action=download" [R=302,NE,L]' in lines
-    # RewriteEngine, then per artifact a Cond/Rule pair by file_name, by subpath, and by its
-    # unique ext (src.tgz vs bin.zip differ by extension)
-    assert len(lines) == 13
+    assert htaccess.startswith("RewriteEngine On\n")
+    redirects = _redirects(htaccess)
+    assert redirects["file_name=apache-x-1.0.0-src.tgz"] == (
+        "https://mirror.example/x/apache-x-1.0.0-src.tgz?action=download",
+        302,
+    )
+    assert redirects["file_name=apache-x-1.0.0-bin.zip"] == (
+        "https://mirror.example/x/apache-x-1.0.0-bin.zip?action=download",
+        302,
+    )
 
 
 def test_htaccess_addresses_the_artifact_by_the_tail_after_the_version() -> None:
@@ -158,7 +198,7 @@ def test_htaccess_omits_subpath_when_two_artifacts_share_the_tail() -> None:
 
     assert htaccess is not None
     assert "subpath=" not in htaccess
-    assert htaccess.count("file_name=") == 2
+    assert sorted(_redirects(htaccess)) == ["file_name=apache-x-1.0.0-bin.tar.gz", "file_name=x-1.0.0-bin.tar.gz"]
 
 
 def test_htaccess_addresses_artifacts_by_their_class() -> None:
@@ -315,13 +355,86 @@ def test_htaccess_addresses_signature_checksum_and_sbom_by_file_name() -> None:
     htaccess = catalog_site._release_htaccess(version, "x", "x")
 
     assert htaccess is not None
-    assert "file_name=apache\\-x\\-1\\.0\\.0\\-src\\.tgz\\.asc(&|$)" in htaccess
-    assert "file_name=apache\\-x\\-1\\.0\\.0\\-src\\.tgz\\.sha512(&|$)" in htaccess
-    assert "file_name=apache\\-x\\-1\\.0\\.0\\-src\\.tgz\\.cdx\\.json(&|$)" in htaccess
-    assert "https://downloads.apache.org/x/apache-x-1.0.0-src.tgz.asc" in htaccess
-    # RewriteEngine, a file_name pair for the artifact and each of its three companions, plus a
-    # subpath pair and an ext pair for the artifact
-    assert len(htaccess.splitlines()) == 13
+    redirects = _redirects(htaccess)
+    for companion in ("asc", "sha512", "cdx.json"):
+        assert redirects[f"file_name=apache-x-1.0.0-src.tgz.{companion}"] == (
+            f"https://downloads.apache.org/x/apache-x-1.0.0-src.tgz.{companion}",
+            302,
+        )
+    assert redirects["file_name=apache-x-1.0.0-src.tgz"][0].startswith("https://mirror.example/")
+
+
+def test_htaccess_grouped_file_names_each_redirect_to_their_own_url() -> None:
+    # Two directories on two hosts, so the file names fall into four groups
+    artifacts = [
+        _artifact(
+            f"apache-x-1.0.0-{tail}",
+            f"https://mirror.example/x/{directory}/apache-x-1.0.0-{tail}?action=download",
+            signature_path=f"apache-x-1.0.0-{tail}.asc",
+            signature_url=f"https://downloads.apache.org/x/{directory}/apache-x-1.0.0-{tail}.asc",
+        )
+        for directory, tail in (("bin", "bin.zip"), ("bin", "bin.tar.gz"), ("src", "src.zip"), ("src", "src.tar.gz"))
+    ]
+    expected = {}
+    for artifact in artifacts:
+        expected[f"file_name={artifact.artifact_path}"] = (artifact.artifact_url, 302)
+        expected[f"file_name={artifact.signature_path}"] = (artifact.signature_url, 302)
+
+    htaccess = catalog_site._release_htaccess(_version(artifacts), "x", "x")
+
+    assert htaccess is not None
+    redirects = _redirects(htaccess)
+    assert {key: value for key, value in redirects.items() if key.startswith("file_name=")} == expected
+    assert htaccess.count("file_name=") == 4
+
+
+def test_htaccess_long_lists_of_file_names_are_split_across_conditions(monkeypatch) -> None:
+    monkeypatch.setattr(catalog_site, "_HTACCESS_VALUES_LENGTH", 40)
+    artifacts = [_artifact(f"x-1.0.0-{n}.zip", f"https://mirror.example/x/x-1.0.0-{n}.zip") for n in range(9)]
+
+    htaccess = catalog_site._release_htaccess(_version(artifacts), "x", "x")
+
+    assert htaccess is not None
+    assert htaccess.count("file_name=") > 1
+    redirects = _redirects(htaccess)
+    for artifact in artifacts:
+        assert redirects[f"file_name={artifact.artifact_path}"] == (artifact.artifact_url, 302)
+
+
+def test_htaccess_writes_an_encoded_url_so_apache_reads_it_literally() -> None:
+    # Bare, Apache reads the %20 as backreference 2 and a 0, and the redirect loses the space
+    version = _version(
+        [
+            _artifact("Slide 2.0 Tomcat.tar.gz", "https://archive.apache.org/dist/x/Slide%202.0%20Tomcat.tar.gz"),
+            _artifact("odd.zip", "https://archive.apache.org/dist/x/one%20off/renamed.zip"),
+        ]
+    )
+
+    htaccess = catalog_site._release_htaccess(version, "x", "x")
+
+    assert htaccess is not None
+    assert '"https://archive.apache.org/dist/x/one\\%20off/renamed.zip"' in htaccess
+    redirects = _redirects(htaccess)
+    assert redirects["file_name=Slide%202.0%20Tomcat.tar.gz"] == (
+        "https://archive.apache.org/dist/x/Slide%202.0%20Tomcat.tar.gz",
+        301,
+    )
+    assert redirects["file_name=odd.zip"] == ("https://archive.apache.org/dist/x/one%20off/renamed.zip", 301)
+
+
+def test_htaccess_keeps_the_first_url_when_a_file_name_repeats() -> None:
+    version = _version(
+        [
+            _artifact("x-1.0.0.zip", "https://mirror.example/x/first/x-1.0.0.zip"),
+            _artifact("x-1.0.0.zip", "https://mirror.example/x/second/x-1.0.0.zip"),
+        ]
+    )
+
+    htaccess = catalog_site._release_htaccess(version, "x", "x")
+
+    assert htaccess is not None
+    assert _redirects(htaccess)["file_name=x-1.0.0.zip"] == ("https://mirror.example/x/first/x-1.0.0.zip", 302)
+    assert "second" not in htaccess
 
 
 def test_htaccess_omits_companion_files_that_are_absent() -> None:
