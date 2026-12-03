@@ -1,0 +1,80 @@
+{% extends "layouts/base.html" %}
+
+{%- block title -%}{{ project.display_name }} {{ version_key }} vote ~ ATR{%- endblock title -%}
+
+{%- block description -%}The vote on {{ project.display_name }} {{ version_key }}.{%- endblock description -%}
+
+{% block content %}
+  <p>
+    <a href="{{ as_url(get.catalog.project, project_key=project.key) }}" class="atr-back-link">&larr; {{ project.display_name }} Release Catalog</a>
+  </p>
+  <h1 class="mb-3">{{ project.display_name }} {{ version_key }} vote</h1>
+  <dl class="row mb-3">
+    <dt class="col-sm-3">Result</dt>
+    <dd class="col-sm-9">Passed</dd>
+    {% if vote.started %}
+      <dt class="col-sm-3">Started</dt>
+      <dd class="col-sm-9">{{ vote.started.strftime("%d %b %Y %H:%M UTC") }}</dd>
+    {% endif %}
+    {% if vote.resolved %}
+      <dt class="col-sm-3">Resolved</dt>
+      <dd class="col-sm-9">{{ vote.resolved.strftime("%d %b %Y %H:%M UTC") }}</dd>
+    {% endif %}
+    {% if vote.revision %}
+      <dt class="col-sm-3">Revision voted on</dt>
+      <dd class="col-sm-9">{{ vote.revision }}</dd>
+    {% endif %}
+    {% if thread_url %}
+      <dt class="col-sm-3">Thread</dt>
+      <dd class="col-sm-9"><a href="{{ thread_url }}" target="_blank" rel="noopener">{{ thread_url }}</a></dd>
+    {% endif %}
+  </dl>
+
+  <h2 class="fs-4">Tally</h2>
+  <table class="table w-auto mb-4 fs-5 text-center">
+    <thead>
+      <tr>
+        <th scope="col"></th>
+        <th scope="col">+1</th>
+        <th scope="col">0</th>
+        <th scope="col">-1</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for label, count in (("Binding", vote.binding), ("Non-binding", vote.non_binding)) %}
+        <tr>
+          <th scope="row" class="text-start pe-4">{{ label }}</th>
+          <td>{{ count.yes }}</td>
+          <td>{{ count.abstain }}</td>
+          <td>{{ count.no }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <h2 class="fs-4">Votes</h2>
+  {% if vote.ballots %}
+    <table class="table table-sm">
+      <thead>
+        <tr>
+          <th scope="col">Voter</th>
+          <th scope="col">Vote</th>
+          <th scope="col">Binding</th>
+          <th scope="col">Cast</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ballot in vote.ballots %}
+          <tr>
+            <td>{{ ballot.name }} ({{ ballot.asf_uid }})</td>
+            <td>{{ ballot.choice }}</td>
+            <td>{{ "Yes" if ballot.binding else "No" }}</td>
+            <td>{{ ballot.cast.strftime("%d %b %Y %H:%M UTC") }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="text-muted">No votes recorded.</p>
+  {% endif %}
+{% endblock content %}

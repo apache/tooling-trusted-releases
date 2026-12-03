@@ -91,6 +91,42 @@ class CatalogDistribution(schema.Strict):
     web_url: str | None
 
 
+class CatalogBallot(schema.Strict):
+    name: str
+    asf_uid: str
+    choice: Literal["+1", "0", "-1"]
+    # As it stood when the ballot was cast
+    binding: bool
+    cast: datetime.datetime
+
+    @pydantic.field_validator("cast", mode="before")
+    @classmethod
+    def cast_from_iso(cls, v):
+        return datetime.datetime.fromisoformat(v) if isinstance(v, str) else v
+
+
+class CatalogVoteCount(schema.Strict):
+    yes: int = 0
+    no: int = 0
+    abstain: int = 0
+
+
+class CatalogVote(schema.Strict):
+    started: datetime.datetime | None
+    resolved: datetime.datetime | None
+    # The revision the vote was held on
+    revision: str | None
+    binding: CatalogVoteCount
+    non_binding: CatalogVoteCount
+    # Each voter's last ballot, in the order they were cast
+    ballots: Sequence[CatalogBallot]
+
+    @pydantic.field_validator("started", "resolved", mode="before")
+    @classmethod
+    def times_from_iso(cls, v):
+        return datetime.datetime.fromisoformat(v) if isinstance(v, str) else v
+
+
 class CatalogVersion(schema.Strict):
     version: safe.VersionKey
     # The release's own Package URL, pkg:software-id/apache.org/<project_key>@<version>
@@ -105,6 +141,8 @@ class CatalogVersion(schema.Strict):
     cle_url: str | None = None
     # The lists.apache.org vote thread, present only for releases voted through ATR.
     vote_thread_url: str | None = None
+    # The ballots ATR holds, present only for releases passed by a streamlined vote.
+    vote: CatalogVote | None = None
     # ATR's check results, present only for releases whose files came through ATR.
     checks: CatalogChecks | None = None
     # The packages the release was published as elsewhere, as declared to ATR

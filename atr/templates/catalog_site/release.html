@@ -36,7 +36,10 @@
         <span class="d-flex align-items-center gap-2">
           <a href="artifacts.json"
              class="badge rounded-pill atr-pill-link">Metadata</a>
-          {% if release_version.vote_thread_url %}
+          {% if release_version.vote %}
+            <a href="{{ atr_url() }}catalog/{{ project.key }}/{{ release_version.version }}/vote" target="_blank" rel="nofollow noopener"
+               class="badge rounded-pill atr-pill-link">Vote</a>
+          {% elif release_version.vote_thread_url %}
             <a href="{{ release_version.vote_thread_url }}" target="_blank" rel="noopener"
                class="badge rounded-pill atr-pill-link">Vote</a>
           {% endif %}

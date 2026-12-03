@@ -64,11 +64,14 @@ async def project(
         rows = await interaction.catalog_version_rows(data, project_obj.key, is_archived=is_archived)
         window = catalog.artifact_window(project_obj.version_method, rows, query_args.offset, query_args.limit)
         artifacts = await _page_artifacts(data, project_obj.key, window)
+        ballots = await interaction.published_ballots(data, catalog.voted_releases(artifacts))
     async with storage.read_as_general_public(session) as ragp:
         check_totals = await ragp.checks.published_totals(catalog.checked_releases(artifacts))
 
     now = datetime.datetime.now(datetime.UTC)
-    assembled = catalog.assemble(project_obj.version_method, artifacts, project_cycles, now, check_totals=check_totals)
+    assembled = catalog.assemble(
+        project_obj.version_method, artifacts, project_cycles, now, check_totals=check_totals, ballots=ballots
+    )
     versions = catalog.clip_versions(assembled.versions, window, query_args.limit)
     shown = sum(len(entry.artifacts) for entry in versions)
     page = web.page_nav(query_args.offset, query_args.limit, window.count, shown)
@@ -88,6 +91,36 @@ async def project(
         page=page,
         status=query_args.status,
         continued_version=window.versions[0] if window.skip else None,
+    )
+
+
+@get.typed
+async def vote(
+    _session: web.Public,
+    _catalog: Literal["catalog"],
+    project_key: safe.ProjectKey,
+    version_key: safe.VersionKey,
+    _vote: Literal["vote"],
+) -> str:
+    """
+    URL: /catalog/<project_key>/<version_key>/vote
+    The ballots of the streamlined vote a published release passed.
+    """
+    not_found = errors.ASFQuartException(f"No vote record for {project_key} {version_key}", errorcode=404)
+    async with db.session() as data:
+        release = await data.release(
+            project_key=str(project_key), version=str(version_key), phase=sql.ReleasePhase.RELEASE, _project=True
+        ).demand(not_found)
+        ballots = await interaction.published_ballots(data, [release])
+        record = catalog.vote_record(release, ballots.get(release.key))
+    if record is None:
+        raise not_found
+    return await template.render(
+        "catalog_vote.html",
+        project=release.project,
+        version_key=version_key,
+        vote=record,
+        thread_url=release.vote_thread_url,
     )
 
 

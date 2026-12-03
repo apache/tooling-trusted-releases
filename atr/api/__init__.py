@@ -235,6 +235,7 @@ async def catalog_project(
         artifacts = await data.artifact(project_key=project.key, _release=True).all()
         project_cycles = await data.project_cycle(project_key=project.key).all()
         distributions = await data.distribution(project_key=project.key).all()
+        ballots = await interaction.published_ballots(data, catalog.voted_releases(artifacts))
 
     async with storage.read_as_general_public(None) as ragp:
         check_totals = await ragp.checks.published_totals(catalog.checked_releases(artifacts))
@@ -248,6 +249,7 @@ async def catalog_project(
         atr_host=atr_host,
         distributions=distributions,
         check_totals=check_totals,
+        ballots=ballots,
     )
     return models.api.CatalogProjectResults(
         endpoint="/catalog/project",

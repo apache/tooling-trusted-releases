@@ -905,6 +905,25 @@ async def project_release_counts(data: db.Session) -> dict[str, tuple[int, int]]
     return {key: (total, active) for key, total, active in result.all()}
 
 
+async def published_ballots(data: db.Session, releases: Sequence[sql.Release]) -> dict[str, list[sql.BallotPaper]]:
+    """Each voter's last ballot in the streamlined vote each release passed, by release key."""
+    vote_seqs = {release.key: release.current_vote_seq for release in releases}
+    if not vote_seqs:
+        return {}
+    via = sql.validate_instrumented_attribute
+    query = (
+        sqlmodel.select(sql.BallotPaper)
+        .where(via(sql.BallotPaper.release_key).in_(list(vote_seqs)))
+        .where(sql.BallotPaper.vote_mode == sql.VoteMode.TRUSTED)
+        .order_by(via(sql.BallotPaper.id))
+    )
+    last: dict[str, dict[str, sql.BallotPaper]] = {key: {} for key in vote_seqs}
+    for ballot in (await data.execute(query)).scalars().all():
+        if ballot.vote_seq == vote_seqs[ballot.release_key]:
+            last[ballot.release_key][ballot.voter_asf_uid] = ballot
+    return {key: sorted(by_voter.values(), key=lambda ballot: ballot.created) for key, by_voter in last.items()}
+
+
 async def recipients_problem(
     list_domain: str,
     action: sql.RecipientAction,

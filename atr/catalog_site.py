@@ -50,6 +50,7 @@ import atr.cle as cle
 import atr.constants as constants
 import atr.cycles as cycles
 import atr.db as db
+import atr.db.interaction as interaction
 import atr.log as log
 import atr.metadata as metadata
 import atr.metrics as metrics
@@ -1383,8 +1384,15 @@ async def _write_project(
     # Counted as the page is built, so a change to the project's ignores shows at the next rebuild
     async with storage.read_as_general_public(None) as ragp:
         check_totals = await ragp.checks.published_totals(catalog.checked_releases(artifacts))
+    ballots = await interaction.published_ballots(data, catalog.voted_releases(artifacts))
     assembled = catalog.assemble(
-        project.version_method, artifacts, project_cycles, now, distributions=distributions, check_totals=check_totals
+        project.version_method,
+        artifacts,
+        project_cycles,
+        now,
+        distributions=distributions,
+        check_totals=check_totals,
+        ballots=ballots,
     )
     current = [v for v in assembled.versions if v.status == "released"]
     archived = [v for v in assembled.versions if v.status == "archived"]

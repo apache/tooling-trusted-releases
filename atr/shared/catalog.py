@@ -94,13 +94,15 @@ def assemble(
     atr_host: str | None = None,
     distributions: Sequence[sql.Distribution] = (),
     check_totals: Mapping[str, CheckTotals] | None = None,
+    ballots: Mapping[str, Sequence[sql.BallotPaper]] | None = None,
 ) -> CatalogProject:
     # `atr_host` is only supplied by the API, which needs absolute CLE links. The
     # page leaves it None and renders its own relative links via as_url instead.
     # `distributions` is only supplied by the site and the API, which list them.
     # `check_totals` is by release key, for the releases `checked_releases` picks out.
+    # `ballots` is by release key, for the releases `voted_releases` picks out.
     cycles_by_key = {cycle.cycle_key: cycle for cycle in project_cycles}
-    versions = _versions(artifacts, cycles_by_key, version_method, atr_host, distributions, check_totals)
+    versions = _versions(artifacts, cycles_by_key, version_method, atr_host, distributions, check_totals, ballots)
     grouped = _grouped_layout(version_method)
     if grouped:
         # Cycle labels are unique within a project, so they group and look up safely.
@@ -212,6 +214,53 @@ def version_order(
     return [entry[0] for entry in sorted(entries, key=_version_date_key, reverse=True)]
 
 
+def vote_record(release: sql.Release, ballots: Sequence[sql.BallotPaper] | None) -> models.api.CatalogVote | None:
+    """The ballots of the streamlined vote a release passed, or None where ATR has no such record.
+
+    An email vote has none, as its result is the release manager's reading of the thread.
+    """
+    if (ballots is None) or (not _has_vote_record(release)):
+        return None
+    binding = models.api.CatalogVoteCount()
+    non_binding = models.api.CatalogVoteCount()
+    for ballot in ballots:
+        count = binding if ballot.is_binding_at_cast else non_binding
+        match ballot.choice:
+            case sql.VoteChoice.YES:
+                count.yes += 1
+            case sql.VoteChoice.NO:
+                count.no += 1
+            case sql.VoteChoice.ABSTAIN:
+                count.abstain += 1
+    return models.api.CatalogVote(
+        started=release.vote_started,
+        resolved=release.vote_resolved,
+        revision=release.voted_revision_number,
+        binding=binding,
+        non_binding=non_binding,
+        ballots=[
+            models.api.CatalogBallot(
+                name=ballot.voter_fullname,
+                asf_uid=ballot.voter_asf_uid,
+                choice=ballot.choice.value,
+                binding=ballot.is_binding_at_cast,
+                cast=ballot.created,
+            )
+            for ballot in ballots
+        ],
+    )
+
+
+def voted_releases(artifacts: Sequence[sql.Artifact]) -> list[sql.Release]:
+    """The published releases that passed a streamlined vote."""
+    releases: dict[str, sql.Release] = {}
+    for artifact in artifacts:
+        release = artifact.release
+        if (release is not None) and _has_vote_record(release):
+            releases[release.key] = release
+    return list(releases.values())
+
+
 def _artifact(row: sql.Artifact, downloadable: bool, archived: bool) -> models.api.CatalogArtifact:
     urls: dict[str, str] = {}
     if downloadable:
@@ -273,6 +322,16 @@ def _cycles(
 def _grouped_layout(version_method: sql.VersionMethod) -> bool:
     # Simple projects have only the default cycle, so they skip cycle grouping.
     return version_method in _GROUPED_METHODS
+
+
+def _has_vote_record(release: sql.Release) -> bool:
+    # An expedited release is voted on in private, so its ballots stay out of the catalogue
+    return (
+        (release.phase == sql.ReleasePhase.RELEASE)
+        and (release.vote_mode == sql.VoteMode.TRUSTED)
+        and (release.current_vote_seq is not None)
+        and (not release.expedited)
+    )
 
 
 def _lifecycle_badge(cycle: sql.ProjectCycle, now: datetime.datetime) -> str | None:
@@ -350,12 +409,14 @@ def _versions(
     atr_host: str | None = None,
     distributions: Sequence[sql.Distribution] = (),
     check_totals: Mapping[str, CheckTotals] | None = None,
+    ballots: Mapping[str, Sequence[sql.BallotPaper]] | None = None,
 ) -> list[models.api.CatalogVersion]:
     by_version: dict[safe.VersionKey, list[sql.Artifact]] = collections.defaultdict(list)
     for artifact in artifacts:
         by_version[artifact.safe_version_key].append(artifact)
     distributions_by_release = _published_distributions(distributions)
     totals_by_release = check_totals or {}
+    ballots_by_release = ballots or {}
 
     versions: list[models.api.CatalogVersion] = []
     for version_key, rows in by_version.items():
@@ -382,6 +443,7 @@ def _versions(
                 if (atr_host is not None) and cle_eligible and (release is not None)
                 else None,
                 vote_thread_url=release.vote_thread_url if (release is not None) else None,
+                vote=vote_record(release, ballots_by_release.get(release.key)) if (release is not None) else None,
                 checks=_checks(totals_by_release.get(release.key)) if (release is not None) else None,
                 distributions=distributions_by_release.get(release.key, []) if (release is not None) else [],
                 artifacts=[_artifact(row, downloadable, status == "archived") for row in rows],

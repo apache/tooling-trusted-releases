@@ -21,7 +21,10 @@
         {% endif %}
         <span>
           <span class="badge {{ status_classes[version.status] }}">{{ version.status | capitalize }}</span>
-          {% if version.vote_thread_url %}
+          {% if version.vote %}
+            <a href="{{ as_url(get.catalog.vote, project_key=project.key, version_key=version.version) }}"
+               class="badge rounded-pill atr-pill-link ms-2">Vote</a>
+          {% elif version.vote_thread_url %}
             <a href="{{ version.vote_thread_url }}" target="_blank" rel="noopener"
                class="badge rounded-pill atr-pill-link ms-2">Vote</a>
           {% endif %}
