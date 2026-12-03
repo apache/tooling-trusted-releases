@@ -496,8 +496,7 @@ async def compose_project_for_payload(
             errorcode=403,
         )
     if project_key is None:
-        project = await _trusted_project(payload.repository, payload.workflow_ref, TrustedProjectPhase.COMPOSE)
-        log.info(f"GitHub workflow token from {payload.repository} gave no project, and resolved to {project.key}")
+        project = await _compose_project_from_workflow(payload)
         await _upload_restrictions_check(project, payload)
         return asf_uid, project
 
@@ -1748,6 +1747,16 @@ def _ci_builds_refusal(committee: sql.Committee) -> str:
         f"The {committee.key} PMC has no automated release signing key, so ATR does not accept uploads "
         f"from GitHub Actions for its projects. See {committee_url}"
     )
+
+
+async def _compose_project_from_workflow(payload: github.TrustedPublisherPayload) -> sql.Project:
+    """Find the project of an upload that gives no project key, by its workflow path."""
+    try:
+        project = await _trusted_project(payload.repository, payload.workflow_ref, TrustedProjectPhase.COMPOSE)
+    except ReleasePolicyNotFoundError as e:
+        raise errors.ASFQuartException("The request has no project key", errorcode=403) from e
+    log.info(f"GitHub workflow token from {payload.repository} gave no project, and resolved to {project.key}")
+    return project
 
 
 async def _cycle_settings(project_key: str, cycle: str, caller_data: db.Session | None) -> cycles.ReleaseSettings:

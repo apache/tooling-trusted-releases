@@ -72,6 +72,17 @@ async def test_a_missing_project_is_not_found(monkeypatch: pytest.MonkeyPatch):
     assert exc_info.value.errorcode == 404
 
 
+async def test_a_request_with_no_project_or_listed_workflow_is_refused(monkeypatch: pytest.MonkeyPatch):
+    _patch(monkeypatch, _project())
+    lookup = mock.AsyncMock(side_effect=interaction.ReleasePolicyNotFoundError("not found"))
+    monkeypatch.setattr(interaction, "_trusted_project", lookup)
+
+    with pytest.raises(errors.ASFQuartException, match="The request has no project key") as exc_info:
+        await interaction.compose_project_for_payload(_payload(), "alice", None)
+
+    assert exc_info.value.errorcode == 403
+
+
 async def test_a_rerun_is_refused_with_or_without_a_project(monkeypatch: pytest.MonkeyPatch):
     _patch(monkeypatch, _project())
     lookup = mock.AsyncMock()
