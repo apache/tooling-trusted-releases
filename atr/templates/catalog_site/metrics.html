@@ -18,7 +18,7 @@
   </p>
   <div class="row row-cols-1 row-cols-md-3 g-3 mb-4">
     {{ headline(percent(latest.releases), "of ASF releases this quarter were published through ATR", number(latest.releases.count) ~ " of " ~ number(latest.releases.total) ~ ", " ~ latest.label ~ (" to date" if latest.partial else "")) }}
-    {{ headline(number(funnel.published), "committees have published a release through ATR", "of " ~ number(funnel.active) ~ " active committees") }}
+    {{ headline(number(funnel.published), "committees have published a release through ATR", rate(funnel.published, funnel.active) ~ " of " ~ number(funnel.active) ~ " active committees") }}
     {{ headline(number(report.value.fixed.count), "ATR releases had a blocker caught and fixed before publishing", percent(report.value.fixed) ~ " of " ~ number(report.value.fixed.total) ~ " ATR releases") }}
   </div>
   <h2 class="fs-4 border-bottom pb-1 mt-4">Adoption</h2>
