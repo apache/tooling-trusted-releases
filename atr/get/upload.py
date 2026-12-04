@@ -237,7 +237,7 @@ jobs:
           ./build.sh
 
       - name: Upload to ATR
-        uses: apache/tooling-actions/upload-to-atr@56c5b7b527dc3fc2f8156e2a00acd1a7cd7c8a05
+        uses: apache/tooling-actions/upload-to-atr@526e3c794e47ba6d24d0263346261ef29c530714
         with:
           project: {release.project.key!s}
           version: ${{{{github.ref_name}}}}

@@ -47,8 +47,8 @@ def test_audience_format():
     checked = 0
     for path in [root / action for action in _ACTIONS] + _distribute_workflows(root):
         for step in jqbody.steps(yaml.safe_load(path.read_text())):
-            run = step.get("run") if isinstance(step, dict) else None
-            if (not isinstance(run, str)) or (_JWT_MARKER not in run):
+            run = jqbody.shell(step, path.parent)
+            if (run is None) or (_JWT_MARKER not in run):
                 continue
             checked += 1
             assert _AUDIENCE_RE.search(run), f"{path.name} builds a non-conforming OIDC audience URL"

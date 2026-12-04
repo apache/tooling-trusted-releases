@@ -23,6 +23,7 @@ DYNAMIC = object()
 _BINDING_RE = re.compile(r"--(arg|argjson)\s+(\w+)\s+")
 _LITERAL_RE = re.compile(r"'(\{.*?\})'", re.DOTALL)
 _QUOTED_RE = re.compile(r'"((?:[^"\\]|\\.)*)"')
+_SCRIPT_RE = re.compile(r"\$GITHUB_ACTION_PATH/([\w./-]+\.sh)")
 _VAR_RE = re.compile(r'"\$(\w+)"|\$(\w+)')
 
 
@@ -42,6 +43,15 @@ def parse_body(run):
         else:
             body[field] = json.loads(value)
     return body
+
+
+def shell(step, directory):
+    """The shell that a step runs, including any script of the action that it calls."""
+    run = step.get("run") if isinstance(step, dict) else None
+    if not isinstance(run, str):
+        return None
+    scripts = [(directory / script).read_text() for script in _SCRIPT_RE.findall(run)]
+    return "\n".join([run, *scripts])
 
 
 def steps(doc):

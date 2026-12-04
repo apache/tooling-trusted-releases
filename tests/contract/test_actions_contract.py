@@ -95,13 +95,12 @@ _PAIRS = _contract_pairs()
 )
 def test_action_contract(file, endpoint, model):
     root = _actions_root()
-    doc = yaml.safe_load((root / file).read_text())
+    path = root / file
+    doc = yaml.safe_load(path.read_text())
     bodies = []
     for step in jqbody.steps(doc):
-        if not isinstance(step, dict):
-            continue
-        run = step.get("run")
-        if not isinstance(run, str) or endpoint not in run:
+        run = jqbody.shell(step, path.parent)
+        if (run is None) or (endpoint not in run):
             continue
         bodies.append(jqbody.parse_body(run))
     assert bodies, f"no step in {file} posts to {endpoint}"
