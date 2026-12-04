@@ -16,6 +16,7 @@
 # under the License.
 
 import traceback
+from collections.abc import Iterator
 from typing import Any, Final
 
 import asfquart.base as base
@@ -32,6 +33,7 @@ MANIFEST_NOT_FOUND: Final = "No file manifest is available for this ATR revision
 RELEASE_ACTIONS_DISABLED: Final = "Release actions are disabled."
 RELEASE_NO_COMMITTEE: Final = "Release has no committee"
 RELEASE_NOT_FOUND: Final = "Release does not exist"
+REQUEST_FAILED: Final = "An unexpected error occurred"
 
 # The rest of ATR takes this type from here, not from asfquart
 ASFQuartException = base.ASFQuartException
@@ -99,5 +101,33 @@ def traceback_fields(error: BaseException, status_code: int) -> dict[str, Any]:
 
 def traceback_text(error: BaseException) -> str:
     # audit_guidance Frame locals are excluded so request data and token values are not copied into tracebacks
+    # audit_guidance Exception messages are excluded, as they can hold paths and query text
     tb = traceback.TracebackException.from_exception(error, capture_locals=False)
-    return "".join(tb.format())
+    return "".join(_traceback_lines(tb))
+
+
+def user_message(error: BaseException, failed: str, *, with_request_id: bool = True) -> str:
+    """The text to show a user for an error caught while handling their request."""
+    if _written_for_users(error):
+        return message(error)
+    request_id = log.get_request_id() if with_request_id else None
+    if request_id is None:
+        return f"{failed}."
+    return f"{failed}. Request ID: {request_id}"
+
+
+def _traceback_lines(tb: traceback.TracebackException) -> Iterator[str]:
+    chained = tb.__cause__ or (None if tb.__suppress_context__ else tb.__context__)
+    if chained is not None:
+        yield from _traceback_lines(chained)
+        yield "\n"
+    yield "Traceback (most recent call last):\n"
+    yield from tb.stack.format()
+    yield f"{tb.exc_type_str}\n"
+
+
+def _written_for_users(error: BaseException) -> bool:
+    # Set by error types whose messages ATR writes
+    if getattr(error, "user_facing", False):
+        return True
+    return isinstance(error, ASFQuartException) and (response_status_code(error) < 500)

@@ -38,6 +38,7 @@ import atr.db as db
 import atr.db.interaction as interaction
 import atr.detection as detection
 import atr.errors as errors
+import atr.log as log
 import atr.merge as merge
 import atr.models.attestable
 import atr.models.safe as safe
@@ -216,7 +217,8 @@ async def _commit_new_revision(
         # Raise an error if the destination directory already exists
         # This can happen for example if there was a previous failed cleanup
         if await aiofiles.os.path.exists(new_revision_dir):
-            raise datatypes.FailedError(f"Revision directory {new_revision_dir} already exists")
+            log.error(f"Revision directory {new_revision_dir} already exists")
+            raise datatypes.FailedError("Revision directory already exists")
 
         # Rename the temporary interim directory to the new revision number
         await aiofiles.os.rename(temp_dir, new_revision_dir)

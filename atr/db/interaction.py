@@ -1574,6 +1574,9 @@ async def validate_trusted_jwt(publisher: str, jwt: str) -> tuple[github.Trusted
                 "in gitbox.apache.org/boxer"
             )
             raise errors.ASFQuartException(message, errorcode=403) from e
+        except ldap.UnavailableError as e:
+            log.warning(f"Refusing a GitHub workflow token from {payload.actor} because LDAP is unavailable: {e}")
+            raise errors.ASFQuartException("ATR could not reach LDAP to check the GitHub account", errorcode=503) from e
     elif payload.repository != GITHUB_TRUSTED_ROLE_REPOSITORY:
         message = f"Trusted role tokens are only accepted from {GITHUB_TRUSTED_ROLE_REPOSITORY}"
         raise errors.ASFQuartException(message, errorcode=403)

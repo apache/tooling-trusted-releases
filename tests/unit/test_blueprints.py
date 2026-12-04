@@ -88,10 +88,11 @@ async def test_api_generic_500_includes_traceback(monkeypatch):
 
     assert status == 500
     data = json.loads(await response.data)
-    assert data["error"] == "diagnostic failure"
+    assert data["error"] == "An unexpected error occurred."
     assert data["exception_type"] == "RuntimeError"
-    assert "RuntimeError: diagnostic failure" in data["traceback"]
     assert "_raise_runtime_error" in data["traceback"]
+    assert "RuntimeError: diagnostic failure" not in data["traceback"]
+    assert data["traceback"].endswith("RuntimeError\n")
 
 
 @pytest.mark.asyncio

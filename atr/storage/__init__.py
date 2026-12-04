@@ -71,6 +71,9 @@ class IdentifiedAuditWriteAs(Protocol):
 
 
 class AccessError(RuntimeError):
+    # Read by errors.user_message
+    user_facing: Final = True
+
     def __init__(
         self, message: str = "Storage access error", status: int | None = None, help_id: str | None = None
     ) -> None:

@@ -145,7 +145,12 @@ _TP_UNSUPPORTED: Final[_TrustedPublisherFailure] = _TrustedPublisherFailure(
 
 # The ATR-authored rejections from inside token validation, by status code
 # A 502 isn't here because it means the GitHub OIDC endpoint was unavailable, not that auth failed
-_TP_REJECTION_REASONS: Final[dict[int, str]] = {401: "token_rejected", 403: "account_unlinked"}
+# A 503 means LDAP was unavailable, which is logged without a warning email
+_TP_REJECTION_REASONS: Final[dict[int, tuple[str, bool]]] = {
+    401: ("token_rejected", True),
+    403: ("account_unlinked", True),
+    503: ("ldap_unavailable", False),
+}
 # Usually a misconfigured workflow, which would send a token on every run, so no warning email
 _TP_EVENT_REASON: Final[str] = "event_refused"
 # These run a default branch workflow for somebody else's change, so they do get a warning
@@ -177,9 +182,10 @@ async def authenticate_body(scheme: Auth, data: Any) -> None:
         await _trusted_publisher_failure_record(_TrustedPublisherFailure(reason, str(exc), untrusted), exc)
         raise
     except errors.ASFQuartException as exc:
-        reason = _TP_REJECTION_REASONS.get(errors.response_status_code(exc))
-        if reason is not None:
-            await _trusted_publisher_failure_record(_TrustedPublisherFailure(reason, str(exc), True), exc)
+        rejection = _TP_REJECTION_REASONS.get(errors.response_status_code(exc))
+        if rejection is not None:
+            reason, alert = rejection
+            await _trusted_publisher_failure_record(_TrustedPublisherFailure(reason, str(exc), alert), exc)
         raise
     except interaction.InteractionError as exc:
         await _trusted_publisher_failure_record(_TP_UNSUPPORTED, exc)

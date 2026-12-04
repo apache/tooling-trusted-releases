@@ -337,7 +337,7 @@ class ReleaseManager(CommitteeParticipant):
         except storage.AccessError:
             raise
         except Exception as e:
-            raise storage.AccessError(f"Error queuing announcement: {e!s}", status=500)
+            raise storage.AccessError("Error queuing announcement", status=500) from e
         await self.__archive_prior_release(release, auto_archive_prior)
 
     async def queue(
@@ -697,7 +697,7 @@ class ReleaseManager(CommitteeParticipant):
             )
             if message := distribution.outstanding_message(current.scalars().all()):
                 raise storage.AccessError(message, status=409)
-            raise RuntimeError("A newer revision appeared, please refresh and try again.")
+            raise storage.AccessError("A newer revision appeared, please refresh and try again.", status=409)
 
         delete_revisions_stmt = sqlmodel.delete(sql.Revision).where(
             via(sql.Revision.release_key) == release.key,

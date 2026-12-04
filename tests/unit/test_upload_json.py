@@ -129,9 +129,10 @@ async def test_add_files_json_unexpected_error_includes_traceback(app):
     assert status == 500
     data = json.loads(await response.data)
     assert data["ok"] is False
-    assert data["message"] == "Error adding file: Storage unavailable"
+    assert data["message"] == "Error adding file."
     assert data["exception_type"] == "RuntimeError"
-    assert "Storage unavailable" in data["traceback"]
+    assert "_add_files" in data["traceback"]
+    assert "Storage unavailable" not in (await response.get_data(as_text=True))
 
 
 @pytest.mark.asyncio

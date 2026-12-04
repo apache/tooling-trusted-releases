@@ -29,6 +29,7 @@ import atr.config as config
 import atr.db as db
 import atr.errors as errors
 import atr.htm as htm
+import atr.log as log
 import atr.mapping as mapping
 import atr.models.safe as safe
 import atr.models.sql as sql
@@ -160,6 +161,7 @@ async def urls_selected(
     except ValueError as e:
         return web.TextResponse(f"Error: {e}", status=404)
     except Exception as e:
+        log.exception("Error listing download URLs:")
         return web.TextResponse(_text_error(e), status=500)
 
 
@@ -181,6 +183,7 @@ async def zip_selected(
     except ValueError as e:
         return web.TextResponse(f"Error: {e}", status=404)
     except Exception as e:
+        log.exception("Error finding the release to zip:")
         return web.TextResponse(_text_error(e), status=500)
 
     if release.phase == sql.ReleasePhase.RELEASE:
@@ -371,4 +374,4 @@ async def _published_response(release: sql.Release, validated_path: pathlib.Path
 
 
 def _text_error(error: BaseException) -> str:
-    return f"{errors.message(error)}\n\n{errors.traceback_text(error)}"
+    return f"{errors.user_message(error, errors.REQUEST_FAILED)}\n\n{errors.traceback_text(error)}"

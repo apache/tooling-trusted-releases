@@ -27,6 +27,7 @@ import quart
 import atr.blueprints.post as post
 import atr.config as config
 import atr.db as db
+import atr.errors as errors
 import atr.form as form
 import atr.get as get
 import atr.htm as htm
@@ -100,14 +101,15 @@ async def add(
 
     except PrivateKeyUploadError:
         await quart.flash(util.PRIVATE_KEY_UPLOAD_WARNING, "error")
-    except datatypes.UnknownApacheUidError as e:
+    except ValueError as e:
+        # A key that ATR refuses, with the reason - the API reports these the same way
         await quart.flash(str(e), "error")
     except web.FlashError as e:
         log.warning(f"FlashError adding OpenPGP key: {e}")
         await quart.flash(str(e), "error")
     except Exception as e:
         log.exception("Error adding OpenPGP key:")
-        await quart.flash(f"An unexpected error occurred: {e!s}", "error")
+        await quart.flash(errors.user_message(e, "An unexpected error occurred"), "error")
 
     return await session.redirect(get.keys.keys)
 
@@ -146,7 +148,7 @@ async def details(
         await quart.flash(str(e), "error")
     except Exception as e:
         log.exception("Error updating key committee associations:")
-        await quart.flash(f"An unexpected error occurred: {e!s}", "error")
+        await quart.flash(errors.user_message(e, "An unexpected error occurred"), "error")
 
     return await session.redirect(get.keys.details, fingerprint=key_fingerprint)
 
@@ -274,7 +276,7 @@ async def ssh_add(
         await quart.flash(str(e), "error")
     except Exception as e:
         log.exception("Error adding SSH key:")
-        await quart.flash(f"An unexpected error occurred: {e!s}", "error")
+        await quart.flash(errors.user_message(e, "An unexpected error occurred"), "error")
 
     return await session.redirect(get.keys.keys)
 
@@ -324,7 +326,7 @@ async def upload(
         return await _process_keys(keys_text, selected_committee)
     except Exception as e:
         log.exception("Error uploading KEYS file:")
-        await quart.flash(f"Error processing KEYS file: {e!s}", "error")
+        await quart.flash(errors.user_message(e, "Error processing KEYS file"), "error")
         return await shared.keys.render_upload_page(error=True)
 
 

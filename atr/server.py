@@ -1155,7 +1155,7 @@ def _register_routes(app: base.QuartApp) -> None:  # noqa: C901
     @app.errorhandler(Exception)
     async def handle_any_exception(error: Exception) -> Any:
         exc_info = (type(error), error, error.__traceback__)
-        message = errors.message(error)
+        message = errors.user_message(error, errors.REQUEST_FAILED, with_request_id=False)
 
         if quart.request.path.startswith("/api"):
             log.error("Unhandled exception", exc_info=exc_info)

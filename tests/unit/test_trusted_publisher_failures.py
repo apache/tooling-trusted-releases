@@ -218,6 +218,21 @@ async def test_routine_failure_is_logged_without_alerting(monkeypatch: pytest.Mo
 
 
 @pytest.mark.asyncio
+async def test_unavailable_ldap_is_logged_without_alerting(
+    monkeypatch: pytest.MonkeyPatch, recorder: _Recorder
+) -> None:
+    unavailable = errors.ASFQuartException("ATR could not reach LDAP to check the GitHub account", errorcode=503)
+    _validate_raising(monkeypatch, unavailable)
+    _throttle_returns(monkeypatch, 0)
+
+    rejected = await _authenticate()
+
+    assert rejected is unavailable
+    assert recorder.auth_failures == [("trusted_publisher", "ldap_unavailable")]
+    assert recorder.warnings == []
+
+
+@pytest.mark.asyncio
 async def test_unavailable_upstream_is_not_an_auth_failure(
     monkeypatch: pytest.MonkeyPatch, recorder: _Recorder
 ) -> None:

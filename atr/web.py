@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import dataclasses
 import urllib.parse
-from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol, TypeVar
 
 import markupsafe
 import pydantic_core
@@ -247,6 +247,8 @@ class ElementResponse(quart.Response):
 
 class FlashError(RuntimeError):
     """Error that triggers a flash message."""
+
+    user_facing: Final = True
 
 
 class HeaderValue:

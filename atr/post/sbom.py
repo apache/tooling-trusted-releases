@@ -93,7 +93,7 @@ async def _augment(
 
     except Exception as e:
         log.exception("Error augmenting SBOM:")
-        await quart.flash(f"Error augmenting SBOM: {e!s}", "error")
+        await quart.flash(errors.user_message(e, "Error augmenting SBOM"), "error")
         return await session.redirect(
             get.sbom.quality,
             project_key=str(project_key),
@@ -134,7 +134,7 @@ async def _scan(
 
     except Exception as e:
         log.exception("Error starting OSV scan:")
-        await quart.flash(f"Error starting OSV scan: {e!s}", "error")
+        await quart.flash(errors.user_message(e, "Error starting OSV scan"), "error")
         return await session.redirect(
             get.sbom.quality,
             project_key=str(project_key),

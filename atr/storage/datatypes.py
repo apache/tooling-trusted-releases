@@ -20,6 +20,7 @@ import dataclasses
 import datetime
 import enum
 from collections.abc import Callable
+from typing import Final
 
 import atr.classify as classify
 import atr.models.attestable
@@ -194,7 +195,8 @@ class PublicKeyError(Exception):
 
 
 class FailedError(Exception):
-    pass
+    # Read by errors.user_message
+    user_facing: Final = True
 
 
 class RetryableError(Exception):

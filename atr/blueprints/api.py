@@ -212,7 +212,7 @@ async def _handle_asfquart_exception(err: errors.ASFQuartException) -> tuple[qua
 @_BLUEPRINT.errorhandler(Exception)
 async def _handle_generic_exception(err: Exception) -> tuple[quart.Response, int]:
     log.error("Unhandled exception", exc_info=(type(err), err, err.__traceback__))
-    return _json_error(errors.message(err), 500, error=err)
+    return _json_error(errors.user_message(err, errors.REQUEST_FAILED, with_request_id=False), 500, error=err)
 
 
 @_BLUEPRINT.errorhandler(exceptions.HTTPException)

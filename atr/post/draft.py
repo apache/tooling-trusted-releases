@@ -176,7 +176,7 @@ async def delete_file(
     except Exception as e:
         noun = "directory" if isinstance(rel_path_to_delete, safe.RelDirPath) else "file"
         log.exception(f"Error deleting {noun}:")
-        await quart.flash(f"Error deleting {noun}: {e!s}", "error")
+        await quart.flash(errors.user_message(e, f"Error deleting {noun}"), "error")
         return await session.redirect(get.compose.selected, project_key=str(project_key), version_key=str(version_key))
 
     noun = "Directory" if result.was_directory else "File"
@@ -210,7 +210,7 @@ async def hashgen(
 
     except Exception as e:
         log.exception("Error generating hash file:")
-        await quart.flash(f"Error generating hash file: {e!s}", "error")
+        await quart.flash(errors.user_message(e, "Error generating hash file"), "error")
         return await session.redirect(get.compose.selected, project_key=str(project_key), version_key=str(version_key))
 
     return await session.redirect(
@@ -354,7 +354,7 @@ async def sbomconvert(
 
     except Exception as e:
         log.exception("Error generating SBOM:")
-        await quart.flash(f"Error generating SBOM: {e!s}", "error")
+        await quart.flash(errors.user_message(e, "Error generating SBOM"), "error")
         return await session.redirect(get.compose.selected, project_key=str(project_key), version_key=str(version_key))
 
     success = f"SBOM generated for {rel_path.name}"
@@ -441,7 +441,7 @@ async def sbomgen(
 
     except Exception as e:
         log.exception("Error generating SBOM:")
-        await quart.flash(f"Error generating SBOM: {e!s}", "error")
+        await quart.flash(errors.user_message(e, "Error generating SBOM"), "error")
         return await session.redirect(get.compose.selected, project_key=str(project_key), version_key=str(version_key))
 
     success = f"SBOM generated for {rel_path.name}"

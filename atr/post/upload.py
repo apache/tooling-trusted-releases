@@ -127,9 +127,10 @@ async def _add_files(
         )
     except Exception as e:
         log.exception("Error adding file:")
+        text = errors.user_message(e, "Error adding file")
         if wants_json:
-            return errors.action_error_response(e, summary=f"Error adding file: {e!s}", status=500)
-        await quart.flash(f"Error adding file: {e!s}", "error")
+            return errors.action_error_response(e, summary=text, status=500)
+        await quart.flash(text, "error")
         return await session.redirect(
             get.upload.selected,
             project_key=project_key,
