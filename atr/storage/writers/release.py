@@ -2271,11 +2271,11 @@ class FoundationAdmin(FoundationCommitter):
                 continue
             # Distinct directories can nest (a version dir and its python/ subdir), and the
             # listing here includes the subdir's files. Those are recorded too, so they neither
-            # keep this directory from coming out whole nor count as its leftovers.
+            # keep a version dir from coming out whole nor count as its leftovers.
             covered = set(names)
-            if not alternatives:
+            if (not alternatives) and (version in directory):
                 covered.update(
-                    f"{other[len(directory) + 1 :]}/{name}"
+                    f"{other.removeprefix(f'{directory}/')}/{name}"
                     for other, other_names in pairs
                     if other.startswith(f"{directory}/")
                     for name in other_names
@@ -2296,9 +2296,7 @@ class FoundationAdmin(FoundationCommitter):
                 # that has them; stop, so a stale duplicate elsewhere is left alone.
                 if alternatives:
                     break
-        # A path inside a directory that comes out whole goes with it, and svnmucc fails the
-        # whole commit on an rm of a path an earlier rm already took. A nested directory's
-        # leftovers are also found by its parent, so report each once.
+        # Drop paths a whole-directory rm already takes, and report nested leftovers once.
         kept = [path for path in rel_paths if not any(path.startswith(f"{other}/") for other in rel_paths)]
         return sorted(kept), sorted(set(leftover))
 

@@ -391,12 +391,12 @@ async def test_unpublish_takes_a_version_directory_with_a_recorded_subdirectory_
 async def test_unpublish_reports_only_unrecorded_leftovers_beside_a_recorded_subdirectory(
     sqlite_sessionmaker, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # An unrecorded README keeps the version dir, so its own files come out one by one and
-    # the README is reported. The recorded python/ subdir still comes out whole, and its
-    # files are not reported as leftovers of the version dir.
+    # Unrecorded files keep both dirs, so their recorded files come out one by one. The
+    # recorded python/ file is not a leftover of the version dir, and the unrecorded one in
+    # python/ - found by both listings - is reported once.
     monkeypatch.setattr(config.get(), "SVN_PUBLISH_URL", INTERNAL_PUBLISH_URL, raising=False)
     monkeypatch.setattr(release_writer.attestable, "latest_revision_number", mock.AsyncMock(return_value=None))
-    monkeypatch.setattr(release_writer.svn, "list_files", _nested_python_listing(["README.md"]))
+    monkeypatch.setattr(release_writer.svn, "list_files", _nested_python_listing(["README.md", "python/NOTES.txt"]))
     remove_files = mock.AsyncMock(return_value="r20 committed by alice at 2026-09-02T14:23:07Z")
     monkeypatch.setattr(release_writer.svn, "remove_files", remove_files)
     async with sqlite_sessionmaker() as data:
@@ -407,9 +407,30 @@ async def test_unpublish_reports_only_unrecorded_leftovers_beside_a_recorded_sub
         result = await writer.unpublish_from_svn_execute(_args())
 
         assert remove_files.await_args.args[1] == sorted(
-            [*(f"{DIST_DIR}/{name}" for name in ALL_FILES), f"{DIST_DIR}/python"]
+            [*(f"{DIST_DIR}/{name}" for name in ALL_FILES), f"{DIST_DIR}/python/{PYTHON_ARTIFACT}"]
         )
-        assert result.leftover == [f"{DIST_DIR}/README.md"]
+        assert result.leftover == [f"{DIST_DIR}/README.md", f"{DIST_DIR}/python/NOTES.txt"]
+
+
+async def test_unpublish_takes_only_own_files_from_a_shared_directory_with_a_recorded_subdirectory(
+    sqlite_sessionmaker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A recorded subdir only lets a version dir come out whole. The committee root holds
+    # other releases' homes, so there the release's own files and its python/ subdir go.
+    monkeypatch.setattr(config.get(), "SVN_PUBLISH_URL", INTERNAL_PUBLISH_URL, raising=False)
+    monkeypatch.setattr(release_writer.attestable, "latest_revision_number", mock.AsyncMock(return_value=None))
+    monkeypatch.setattr(release_writer.svn, "list_files", _nested_python_listing([]))
+    remove_files = mock.AsyncMock(return_value="r21 committed by alice at 2026-09-02T14:23:07Z")
+    monkeypatch.setattr(release_writer.svn, "remove_files", remove_files)
+    async with sqlite_sessionmaker() as data:
+        await _seed_release_with_artifacts(data, directory="project")
+        await _seed_python_artifact(data, directory="project")
+        writer = _admin_writer(data)
+
+        result = await writer.unpublish_from_svn_execute(_args())
+
+        assert remove_files.await_args.args[1] == sorted([*(f"project/{name}" for name in ALL_FILES), "project/python"])
+        assert result.leftover == []
 
 
 async def test_unpublish_reports_absent_when_the_directory_is_gone(
@@ -623,6 +644,31 @@ def _admin_writer(data: db.Session) -> release_writer.FoundationAdmin:
     return writer
 
 
+def _nested_python_listing(extra: list[str]) -> mock.AsyncMock:
+    # Recursive svn listings of a directory and its python/ subdir, as svn would give them.
+    # extra holds unrecorded paths relative to the directory, some of them under python/.
+    def listing(url: str, revision: int) -> list[str]:
+        if url.endswith("/python"):
+            return [PYTHON_ARTIFACT, *(path.removeprefix("python/") for path in extra if path.startswith("python/"))]
+        return [*ALL_FILES, *extra, f"python/{PYTHON_ARTIFACT}"]
+
+    return mock.AsyncMock(side_effect=listing)
+
+
+async def _seed_python_artifact(data: db.Session, directory: str = DIST_DIR) -> None:
+    data.add(
+        sql.Artifact(
+            project_key="project",
+            version="1.0.0",
+            artifact_path=PYTHON_ARTIFACT,
+            release_key="project-1.0.0",
+            managed=True,
+            download_path_suffix=f"{directory}/python",
+        )
+    )
+    await data.commit()
+
+
 async def _seed_release_with_artifacts(
     data: db.Session,
     *,
@@ -669,28 +715,4 @@ async def _seed_release_with_artifacts(
             )
         )
     data.add_all(rows)
-    await data.commit()
-
-
-def _nested_python_listing(extra: list[str]) -> mock.AsyncMock:
-    # Recursive svn listings of the version dir and its python/ subdir, as svn would give them.
-    def listing(url: str, revision: int) -> list[str]:
-        if url.endswith(f"{DIST_DIR}/python"):
-            return [PYTHON_ARTIFACT]
-        return [*ALL_FILES, *extra, f"python/{PYTHON_ARTIFACT}"]
-
-    return mock.AsyncMock(side_effect=listing)
-
-
-async def _seed_python_artifact(data: db.Session) -> None:
-    data.add(
-        sql.Artifact(
-            project_key="project",
-            version="1.0.0",
-            artifact_path=PYTHON_ARTIFACT,
-            release_key="project-1.0.0",
-            managed=True,
-            download_path_suffix=f"{DIST_DIR}/python",
-        )
-    )
     await data.commit()
