@@ -43,6 +43,7 @@ SIGNATURE: Final[str] = "apache-project-1.0.0.tar.gz.asc"
 CHECKSUM: Final[str] = "apache-project-1.0.0.tar.gz.sha512"
 SBOM: Final[str] = "apache-project-1.0.0.tar.gz.cdx.json"
 ALL_FILES: Final[list[str]] = [ARTIFACT, SIGNATURE, CHECKSUM, SBOM]
+PYTHON_ARTIFACT: Final[str] = "apache_project-1.0.0.tar.gz"
 # svn 1.14 stderr for a listing of a missing directory, over file:// and https.
 MISSING_DIR_OUTPUT: Final[str] = (
     "svn: warning: W170000: URL 'https://svn/x' non-existent in revision 87117\n"
@@ -364,6 +365,74 @@ async def test_unpublish_does_not_report_leftovers_in_a_shared_category_director
         assert remove_files.await_args.args[1] == sorted(f"project/plugins/{name}" for name in ALL_FILES)
 
 
+async def test_unpublish_takes_a_version_directory_with_a_recorded_subdirectory_whole(
+    sqlite_sessionmaker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # An imported release recorded artifacts in its version dir and in a python/ subdir. The
+    # version dir's recursive listing includes python/, whose files are recorded too, so the
+    # version dir comes out whole - alone, as svnmucc fails on a second rm of python/ - with
+    # nothing reported as left behind.
+    monkeypatch.setattr(config.get(), "SVN_PUBLISH_URL", INTERNAL_PUBLISH_URL, raising=False)
+    monkeypatch.setattr(release_writer.attestable, "latest_revision_number", mock.AsyncMock(return_value=None))
+    monkeypatch.setattr(release_writer.svn, "list_files", _nested_python_listing([]))
+    remove_files = mock.AsyncMock(return_value="r19 committed by alice at 2026-09-02T14:23:07Z")
+    monkeypatch.setattr(release_writer.svn, "remove_files", remove_files)
+    async with sqlite_sessionmaker() as data:
+        await _seed_release_with_artifacts(data)
+        await _seed_python_artifact(data)
+        writer = _admin_writer(data)
+
+        result = await writer.unpublish_from_svn_execute(_args())
+
+        assert remove_files.await_args.args[1] == [DIST_DIR]
+        assert result.leftover == []
+
+
+async def test_unpublish_reports_only_unrecorded_leftovers_beside_a_recorded_subdirectory(
+    sqlite_sessionmaker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Unrecorded files keep both dirs, so their recorded files come out one by one. The
+    # recorded python/ file is not a leftover of the version dir, and the unrecorded one in
+    # python/ - found by both listings - is reported once.
+    monkeypatch.setattr(config.get(), "SVN_PUBLISH_URL", INTERNAL_PUBLISH_URL, raising=False)
+    monkeypatch.setattr(release_writer.attestable, "latest_revision_number", mock.AsyncMock(return_value=None))
+    monkeypatch.setattr(release_writer.svn, "list_files", _nested_python_listing(["README.md", "python/NOTES.txt"]))
+    remove_files = mock.AsyncMock(return_value="r20 committed by alice at 2026-09-02T14:23:07Z")
+    monkeypatch.setattr(release_writer.svn, "remove_files", remove_files)
+    async with sqlite_sessionmaker() as data:
+        await _seed_release_with_artifacts(data)
+        await _seed_python_artifact(data)
+        writer = _admin_writer(data)
+
+        result = await writer.unpublish_from_svn_execute(_args())
+
+        assert remove_files.await_args.args[1] == sorted(
+            [*(f"{DIST_DIR}/{name}" for name in ALL_FILES), f"{DIST_DIR}/python/{PYTHON_ARTIFACT}"]
+        )
+        assert result.leftover == [f"{DIST_DIR}/README.md", f"{DIST_DIR}/python/NOTES.txt"]
+
+
+async def test_unpublish_takes_only_own_files_from_a_shared_directory_with_a_recorded_subdirectory(
+    sqlite_sessionmaker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A recorded subdir only lets a version dir come out whole. The committee root holds
+    # other releases' homes, so there the release's own files and its python/ subdir go.
+    monkeypatch.setattr(config.get(), "SVN_PUBLISH_URL", INTERNAL_PUBLISH_URL, raising=False)
+    monkeypatch.setattr(release_writer.attestable, "latest_revision_number", mock.AsyncMock(return_value=None))
+    monkeypatch.setattr(release_writer.svn, "list_files", _nested_python_listing([]))
+    remove_files = mock.AsyncMock(return_value="r21 committed by alice at 2026-09-02T14:23:07Z")
+    monkeypatch.setattr(release_writer.svn, "remove_files", remove_files)
+    async with sqlite_sessionmaker() as data:
+        await _seed_release_with_artifacts(data, directory="project")
+        await _seed_python_artifact(data, directory="project")
+        writer = _admin_writer(data)
+
+        result = await writer.unpublish_from_svn_execute(_args())
+
+        assert remove_files.await_args.args[1] == sorted([*(f"project/{name}" for name in ALL_FILES), "project/python"])
+        assert result.leftover == []
+
+
 async def test_unpublish_reports_absent_when_the_directory_is_gone(
     sqlite_sessionmaker, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -573,6 +642,31 @@ def _admin_writer(data: db.Session) -> release_writer.FoundationAdmin:
     writer._FoundationAdmin__write_as = SimpleNamespace(append_to_audit_log=mock.Mock())
     writer._FoundationAdmin__write = mock.MagicMock()
     return writer
+
+
+def _nested_python_listing(extra: list[str]) -> mock.AsyncMock:
+    # Recursive svn listings of a directory and its python/ subdir, as svn would give them.
+    # extra holds unrecorded paths relative to the directory, some of them under python/.
+    def listing(url: str, revision: int) -> list[str]:
+        if url.endswith("/python"):
+            return [PYTHON_ARTIFACT, *(path.removeprefix("python/") for path in extra if path.startswith("python/"))]
+        return [*ALL_FILES, *extra, f"python/{PYTHON_ARTIFACT}"]
+
+    return mock.AsyncMock(side_effect=listing)
+
+
+async def _seed_python_artifact(data: db.Session, directory: str = DIST_DIR) -> None:
+    data.add(
+        sql.Artifact(
+            project_key="project",
+            version="1.0.0",
+            artifact_path=PYTHON_ARTIFACT,
+            release_key="project-1.0.0",
+            managed=True,
+            download_path_suffix=f"{directory}/python",
+        )
+    )
+    await data.commit()
 
 
 async def _seed_release_with_artifacts(
