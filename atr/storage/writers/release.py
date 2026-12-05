@@ -2269,8 +2269,19 @@ class FoundationAdmin(FoundationCommitter):
             present = await self.__list_present(f"{root_url}/{directory}", base_revision)
             if present is None:
                 continue
+            # Distinct directories can nest (a version dir and its python/ subdir), and the
+            # listing here includes the subdir's files. Those are recorded too, so they neither
+            # keep this directory from coming out whole nor count as its leftovers.
+            covered = set(names)
+            if not alternatives:
+                covered.update(
+                    f"{other[len(directory) + 1 :]}/{name}"
+                    for other, other_names in pairs
+                    if other.startswith(f"{directory}/")
+                    for name in other_names
+                )
             found: list[str] = []
-            if present and (present <= names):
+            if present and (present <= covered):
                 found.append(directory)
             else:
                 found.extend(f"{directory}/{name}" for name in sorted(names) if name in present)
@@ -2278,14 +2289,18 @@ class FoundationAdmin(FoundationCommitter):
                 # directory - one carrying its version. A shared category dir (plugins/, providers/)
                 # holds siblings, not our leftovers, so we say nothing there.
                 if (not exact) and (version in directory):
-                    leftover.extend(f"{directory}/{other}" for other in sorted(present - names))
+                    leftover.extend(f"{directory}/{other}" for other in sorted(present - covered))
             if found:
                 rel_paths.extend(found)
                 # When the directories are candidates for one location the files sit in the first
                 # that has them; stop, so a stale duplicate elsewhere is left alone.
                 if alternatives:
                     break
-        return sorted(rel_paths), sorted(leftover)
+        # A path inside a directory that comes out whole goes with it, and svnmucc fails the
+        # whole commit on an rm of a path an earlier rm already took. A nested directory's
+        # leftovers are also found by its parent, so report each once.
+        kept = [path for path in rel_paths if not any(path.startswith(f"{other}/") for other in rel_paths)]
+        return sorted(kept), sorted(set(leftover))
 
     async def __list_present(self, url: str, revision: int) -> set[str] | None:
         # None means the path simply isn't there - already gone, so nothing to remove. Any
