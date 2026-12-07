@@ -54,6 +54,23 @@ def _data_returning(artifact: object) -> mock.MagicMock:
     return data
 
 
+async def _removed_file(
+    data: mock.MagicMock, directory: str, name: str
+) -> tuple[safe.ProjectKey, safe.VersionKey, str] | None:
+    # Resolve that one file going, with nothing else deleted in the commit
+    return await catalog._resolve_removed_file(data, directory, name, set(), {(directory, name)})
+
+
+def _source(release_record: object, directory: str, name: str) -> SimpleNamespace:
+    # A release's only source row, as the artifacts table holds it
+    return SimpleNamespace(
+        release=release_record,
+        classification=catalog.classify.FileType.SOURCE.value,
+        download_path_suffix=directory,
+        artifact_path=name,
+    )
+
+
 # The structural pass collects deleted artifact files by directory and name, without deciding
 # source from binary - that is the artifacts table's job at resolve time
 
@@ -89,10 +106,16 @@ def test_a_deleted_binary_is_collected_and_filtered_later() -> None:
     assert ("tomcat", "apache-tomcat-1.4.3-bin.zip") in changes.removed_files
 
 
-def test_a_whole_version_directory_deletion_is_a_keyed_removal_not_a_file() -> None:
+def test_a_whole_version_directory_deletion_is_a_removed_directory_not_a_file() -> None:
     changes = catalog._structural_changes(dist_rules.empty(), _changed(**{"release__httpd__2.4.63__": "D "}))
-    assert ("httpd", None, "2.4.63") in changes.removed
+    assert changes.removed_dirs == {"httpd/2.4.63"}
     assert changes.removed_files == []
+
+
+def test_a_deleted_directory_with_no_version_is_not_collected() -> None:
+    # A product's or a podling's whole area going says nothing about any one release
+    changes = catalog._structural_changes(dist_rules.empty(), _changed(**{"release__incubator__asyncband__": "D "}))
+    assert changes.removed_dirs == set()
 
 
 # The resolve pass looks each deleted file up in the artifacts table
@@ -103,8 +126,8 @@ async def test_deleting_a_source_of_a_live_release_resolves_to_that_release() ->
     release_record = SimpleNamespace(
         key="tomcat-1.4.3", project_key="tomcat", version="1.4.3", is_archived=False, phase=_RELEASED
     )
-    data = _data_returning(SimpleNamespace(release=release_record))
-    resolved = await catalog._resolve_removed_file(data, "tomcat", "apache-tomcat-1.4.3.tar.gz")
+    data = _data_returning(_source(release_record, "tomcat", "apache-tomcat-1.4.3.tar.gz"))
+    resolved = await _removed_file(data, "tomcat", "apache-tomcat-1.4.3.tar.gz")
     assert resolved is not None
     project_key, version_key, release_key = resolved
     assert (str(project_key), str(version_key), release_key) == ("tomcat", "1.4.3", "tomcat-1.4.3")
@@ -115,8 +138,8 @@ async def test_deleting_a_source_of_an_already_archived_release_is_a_no_op() -> 
     release_record = SimpleNamespace(
         key="tomcat-1.4.3", project_key="tomcat", version="1.4.3", is_archived=True, phase=_RELEASED
     )
-    data = _data_returning(SimpleNamespace(release=release_record))
-    assert await catalog._resolve_removed_file(data, "tomcat", "apache-tomcat-1.4.3.tar.gz") is None
+    data = _data_returning(_source(release_record, "tomcat", "apache-tomcat-1.4.3.tar.gz"))
+    assert await _removed_file(data, "tomcat", "apache-tomcat-1.4.3.tar.gz") is None
 
 
 @pytest.mark.asyncio
@@ -129,10 +152,10 @@ async def test_deleting_a_source_of_a_release_awaiting_announcement_is_flagged_a
         is_archived=False,
         phase=catalog.sql.ReleasePhase.RELEASE_PREVIEW,
     )
-    data = _data_returning(SimpleNamespace(release=release_record))
+    data = _data_returning(_source(release_record, "storm", "apache-storm-3.2.0-src.tar.gz"))
     warning = mock.MagicMock()
     monkeypatch.setattr(catalog.log, "warning", warning)
-    assert await catalog._resolve_removed_file(data, "storm", "apache-storm-3.2.0-src.tar.gz") is None
+    assert await _removed_file(data, "storm", "apache-storm-3.2.0-src.tar.gz") is None
     assert data.artifact.call_args.kwargs["_unannounced"] is True
     assert "storm-3.2.0" in warning.call_args.args[0]
 
@@ -141,7 +164,7 @@ async def test_deleting_a_source_of_a_release_awaiting_announcement_is_flagged_a
 async def test_deleting_a_file_with_no_catalogued_source_row_is_a_no_op() -> None:
     # No source-classified artifact matches, e.g. a binary deletion or an uncatalogued file
     data = _data_returning(None)
-    assert await catalog._resolve_removed_file(data, "tomcat", "apache-tomcat-1.4.3-bin.zip") is None
+    assert await _removed_file(data, "tomcat", "apache-tomcat-1.4.3-bin.zip") is None
 
 
 @pytest.mark.asyncio
@@ -153,7 +176,11 @@ async def test_a_source_deleted_for_a_release_republished_in_the_same_commit_is_
     )
     monkeypatch.setattr(catalog, "_published_release_keys", mock.AsyncMock(return_value={"foo-1.2.0"}))
     _releases, _supersessions, archives = await catalog._resolve_changes(
-        dist_rules.empty(), mock.MagicMock(), added={}, removed=set(), removed_files=[("foo/1.2.0", "foo-1.2.0.tar.gz")]
+        dist_rules.empty(),
+        mock.MagicMock(),
+        added={},
+        removed_dirs=set(),
+        removed_files=[("foo/1.2.0", "foo-1.2.0.tar.gz")],
     )
     assert archives == []
 
@@ -167,7 +194,11 @@ async def test_a_source_deleted_for_a_release_not_republished_is_archived(monkey
     )
     monkeypatch.setattr(catalog, "_published_release_keys", mock.AsyncMock(return_value=set()))
     _releases, _supersessions, archives = await catalog._resolve_changes(
-        dist_rules.empty(), mock.MagicMock(), added={}, removed=set(), removed_files=[("foo/1.2.0", "foo-1.2.0.tar.gz")]
+        dist_rules.empty(),
+        mock.MagicMock(),
+        added={},
+        removed_dirs=set(),
+        removed_files=[("foo/1.2.0", "foo-1.2.0.tar.gz")],
     )
     assert [(str(p), str(v)) for p, v in archives] == [("foo", "1.2.0")]
 
@@ -184,7 +215,7 @@ async def test_the_same_release_is_only_archived_once_across_several_deleted_sou
         dist_rules.empty(),
         mock.MagicMock(),
         added={},
-        removed=set(),
+        removed_dirs=set(),
         removed_files=[("foo/1.2.0", "foo-1.2.0-src.tar.gz"), ("foo/1.2.0", "foo-1.2.0-src.zip")],
     )
     assert len(archives) == 1

@@ -64,10 +64,9 @@ async def test_a_deleted_directory_archives_the_project_holding_it_not_the_bare_
         await _release(data, "opendal-reqsign", "0.20.2", "opendal/reqsign-0.20.2")
         await _release(data, "reqsign", "0.20.9", "reqsign/reqsign-0.20.9")
         changes = catalog._structural_changes(dist_rules.empty(), {"release/opendal/reqsign-0.20.2/": {"flags": "D "}})
-        ((committee, subproject, version),) = changes.removed
-        resolved = await catalog._resolve_archive(dist_rules.empty(), data, committee, subproject, version)
-    assert resolved is not None
-    assert (str(resolved[0]), str(resolved[1])) == ("opendal-reqsign", "0.20.2")
+        (directory,) = changes.removed_dirs
+        resolved = await catalog._resolve_removed_directory(data, directory, changes.removed_dirs, set())
+    assert [(str(project), str(version)) for project, version, _key in resolved] == [("opendal-reqsign", "0.20.2")]
 
 
 @pytest.mark.asyncio
@@ -103,9 +102,8 @@ async def test_a_project_holding_files_in_another_committees_area_keeps_them(ses
         await _project(data, "lucene-solr", "lucene")
         await _project(data, "solr", "solr")
         await _release(data, "solr", "8.11.4", "lucene/solr/8.11.4")
-        resolved = await catalog._resolve_archive(dist_rules.empty(), data, "lucene", "solr", "8.11.4")
-    assert resolved is not None
-    assert str(resolved[0]) == "solr"
+        resolved = await catalog._resolve_removed_directory(data, "lucene/solr/8.11.4", {"lucene/solr/8.11.4"}, set())
+    assert [str(project) for project, _version, _key in resolved] == ["solr"]
 
 
 def _bundle(committee: str, subproject: str, version: str, directory: str) -> catalog._ReleaseFiles:

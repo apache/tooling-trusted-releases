@@ -22,6 +22,7 @@ Catalogue published dist commits into the database via the storage interface.
 import dataclasses
 import datetime
 import pathlib
+from collections.abc import Sequence
 from typing import Final, NamedTuple
 
 import sqlalchemy
@@ -50,6 +51,8 @@ _CHECKSUM_SUFFIXES: Final[tuple[str, ...]] = (".sha512", ".sha256", ".sha1", ".s
 # A release resolved against ATR's projects, ready to hand to the system actor
 type _ResolvedRelease = tuple[safe.ProjectKey, safe.VersionKey, list[release.ArtifactInput]]
 type _ResolvedArchive = tuple[safe.ProjectKey, safe.VersionKey]
+# A release a removal retires, with its release key
+type _RetiredRelease = tuple[safe.ProjectKey, safe.VersionKey, str]
 
 # How a release is identified while a commit is being read: committee, subproject, version, with
 # the version lowercased so files that spell it differently land in one release
@@ -85,11 +88,12 @@ class _ReleaseFiles:
 
 
 class _StructuralChanges(NamedTuple):
-    # Releases whose files the commit lists, version directories it deleted, artifact files it
-    # deleted on their own (as download-path-suffix and file name, to look up in the artifacts
-    # table), and version directories it added whole, mapped to their path under the release root
+    # Releases whose files the commit lists, version directories it deleted (as their path under
+    # the release root), artifact files it deleted on their own (as download-path-suffix and file
+    # name), and version directories it added whole, mapped to their path under the release root.
+    # Both kinds of deletion are looked up in the artifacts table
     added: dict[_ReleaseKey, _ReleaseFiles]
-    removed: set[_ReleaseKey]
+    removed_dirs: set[str]
     removed_files: list[tuple[str, str]]
     copied: dict[_ReleaseKey, str]
 
@@ -106,10 +110,10 @@ async def catalogue_commit(commit: dict) -> None:
     async with db.session() as data:
         rules = await dist_rules.load(data)
     changes = _structural_changes(rules, changed)
-    added, removed = changes.added, changes.removed
+    added, removed_dirs = changes.added, changes.removed_dirs
     await _expand_copied(rules, changes.copied, added)
     added = _collapse_airflow_providers(rules, added)
-    if not (added or removed or changes.removed_files):
+    if not (added or removed_dirs or changes.removed_files):
         return
     if await _committed_by_atr(commit.get("id")):
         return
@@ -117,7 +121,9 @@ async def catalogue_commit(commit: dict) -> None:
     # Resolve against ATR's projects in a read session first, so decomposition and
     # project lookups stay out of the storage writer
     async with db.session() as data:
-        releases, supersessions, archives = await _resolve_changes(rules, data, added, removed, changes.removed_files)
+        releases, supersessions, archives = await _resolve_changes(
+            rules, data, added, removed_dirs, changes.removed_files
+        )
     # Report mode (the default) just logs the cataloguing it would do; active mode hands
     # the resolved work to the system actor. The releases list is told either way, since
     # that only depends on having seen the release, not on having recorded it
@@ -414,25 +420,11 @@ def _report(
         )
 
 
-async def _resolve_archive(
-    rules: dist.DistRules, data: db.Session, committee: str, subproject: str | None, version: str
-) -> _ResolvedArchive | None:
-    project = await _resolve_project(rules, data, committee, subproject, version)
-    if project is None:
-        return None
-    release_record = await _catalogued_release(data, project.key, version)
-    if (release_record is None) or release_record.is_archived:
-        return None
-    if _awaiting_announce(release_record, f"the {version} directory"):
-        return None
-    return _safe_keys(project.key, release_record.version)
-
-
 async def _resolve_changes(
     rules: dist.DistRules,
     data: db.Session,
     added: dict[_ReleaseKey, _ReleaseFiles],
-    removed: set[_ReleaseKey],
+    removed_dirs: set[str],
     removed_files: list[tuple[str, str]],
 ) -> tuple[list[_ResolvedRelease], list[_SupersededDraft], list[_ResolvedArchive]]:
     releases: list[_ResolvedRelease] = []
@@ -444,26 +436,26 @@ async def _resolve_changes(
         if resolution.supersede is not None:
             supersessions.append(resolution.supersede)
     archives: list[_ResolvedArchive] = []
+    if not (removed_dirs or removed_files):
+        return releases, supersessions, archives
+    # A release getting a source published in this same commit is being replaced or moved, not
+    # retired, so losing files here does not archive it - even one ATR already holds, which
+    # _resolve_release skips
+    published = await _published_release_keys(rules, data, added)
+    retired: list[_RetiredRelease] = []
+    gone_files = set(removed_files)
+    for directory in sorted(removed_dirs):
+        retired += await _resolve_removed_directory(data, directory, removed_dirs, gone_files)
+    for download_path_suffix, artifact_path in sorted(gone_files):
+        resolved_file = await _resolve_removed_file(data, download_path_suffix, artifact_path, removed_dirs, gone_files)
+        if resolved_file is not None:
+            retired.append(resolved_file)
     archived_keys: set[str] = set()
-    for committee, subproject, version in sorted(removed, key=lambda k: (k[0], k[1] or "", k[2])):
-        resolved_archive = await _resolve_archive(rules, data, committee, subproject, version)
-        if resolved_archive is not None:
-            archives.append(resolved_archive)
-            archived_keys.add(f"{resolved_archive[0]!s}-{resolved_archive[1]!s}")
-    if removed_files:
-        # A release getting a source published in this same commit is being replaced, not
-        # retired, so a source deleted here does not archive it - even one ATR already holds,
-        # which _resolve_release skips
-        published = await _published_release_keys(rules, data, added)
-        for download_path_suffix, artifact_path in sorted(set(removed_files)):
-            resolved_file = await _resolve_removed_file(data, download_path_suffix, artifact_path)
-            if resolved_file is None:
-                continue
-            project_key, version_key, release_key = resolved_file
-            if (release_key.lower() in published) or (release_key in archived_keys):
-                continue
-            archives.append((project_key, version_key))
-            archived_keys.add(release_key)
+    for project_key, version_key, release_key in retired:
+        if (release_key.lower() in published) or (release_key in archived_keys):
+            continue
+        archives.append((project_key, version_key))
+        archived_keys.add(release_key)
     return releases, supersessions, archives
 
 
@@ -490,13 +482,53 @@ async def _resolve_project(
     return projects[0] if (len(projects) == 1) else None
 
 
+async def _resolve_removed_directory(
+    data: db.Session, directory: str, removed_dirs: set[str], removed_files: set[tuple[str, str]]
+) -> list[_RetiredRelease]:
+    # The artifacts table names every release with files under the directory, however it was
+    # filed: under a remapped project, at a version only its filenames carry, or beside another
+    # release. The path itself can't say any of that, so it's never used to pick the release
+    via = sql.validate_instrumented_attribute
+    inside = await (
+        data.artifact(_release=True, _unannounced=True)
+        .where(
+            sqlalchemy.or_(
+                via(sql.Artifact.download_path_suffix) == directory,
+                via(sql.Artifact.download_path_suffix).startswith(f"{directory}/", autoescape=True),
+            )
+        )
+        .all()
+    )
+    releases = {artifact.release.key: artifact.release for artifact in inside if artifact.release is not None}
+    if not releases:
+        log.warning(f"dist watcher saw {directory} removed from dist, but no catalogued release has files there")
+        return []
+    retired: list[_RetiredRelease] = []
+    for release_key, release_record in sorted(releases.items()):
+        if release_record.is_archived or _awaiting_announce(release_record, f"the {directory} directory"):
+            continue
+        artifacts = await data.artifact(release_key=release_key, _unannounced=True).all()
+        if _remains_on_dist(artifacts, removed_dirs, removed_files):
+            log.info(f"dist watcher saw {directory} removed, but {release_key} still has a source on dist")
+            continue
+        keys = _safe_keys(release_record.project_key, release_record.version)
+        if keys is not None:
+            retired.append((keys[0], keys[1], release_record.key))
+    return retired
+
+
 async def _resolve_removed_file(
-    data: db.Session, download_path_suffix: str, artifact_path: str
-) -> tuple[safe.ProjectKey, safe.VersionKey, str] | None:
+    data: db.Session,
+    download_path_suffix: str,
+    artifact_path: str,
+    removed_dirs: set[str],
+    removed_files: set[tuple[str, str]],
+) -> _RetiredRelease | None:
     # The artifacts table is authoritative: it names the release the file belongs to, whether
     # ATR classified it as the source, and (via the release) whether it's already archived.
-    # Only a source going retires the release; a companion or a binary leaves it be, and a
-    # file ATR never catalogued has no row to match
+    # Only a source going can retire the release, and only once the commit leaves none of its
+    # sources on dist, so dropping the .zip beside a .tar.gz keeps it current. A companion or a
+    # binary leaves it be, and a file ATR never catalogued has no row to match
     artifact = await data.artifact(
         download_path_suffix=download_path_suffix,
         artifact_path=artifact_path,
@@ -510,6 +542,9 @@ async def _resolve_removed_file(
     if (release_record is None) or release_record.is_archived:
         return None
     if _awaiting_announce(release_record, f"{download_path_suffix}/{artifact_path}"):
+        return None
+    artifacts = await data.artifact(release_key=release_record.key, _unannounced=True).all()
+    if _remains_on_dist(artifacts, removed_dirs, removed_files):
         return None
     keys = _safe_keys(release_record.project_key, release_record.version)
     if keys is None:
@@ -617,11 +652,13 @@ def _record_decomposed(
     flags: str,
     change: tuple[str, dist.Decomposed, bool, str | None],
     added: dict[_ReleaseKey, _ReleaseFiles],
-    removed: set[_ReleaseKey],
+    removed_dirs: set[str],
     copied: dict[_ReleaseKey, str],
 ) -> None:
     # A version directory deleted whole is an archival, one added whole is a copy to expand
-    # later, and an added file joins its release's bundle
+    # later, and an added file joins its release's bundle. Only a directory that carries a
+    # version counts as deleted, so a product's or a podling's whole area going (a move on
+    # graduation, say) doesn't sweep up every release under it
     committee, decomposed, is_dir, filename = change
     if decomposed.version is None:
         # No version means no release to key on
@@ -629,13 +666,32 @@ def _record_decomposed(
     # aries/sling/felix ship each maven module as its own release; collapse to the component
     subproject = dist.module_component(committee, decomposed.subproject) or decomposed.subproject
     key: _ReleaseKey = (committee, subproject, decomposed.version)
+    relpath = path.removeprefix(_RELEASE_PREFIX).rstrip("/")
     if flags.startswith("D") and is_dir:
-        removed.add(key)
+        removed_dirs.add(relpath)
     elif flags.startswith("A") and is_dir:
-        copied[key] = path.removeprefix(_RELEASE_PREFIX).rstrip("/")
+        copied[key] = relpath
     elif flags.startswith("A") and (filename is not None):
         written_version = decomposed.written_version or decomposed.version
         _add_to_bundle(added, key, written_version, path, filename)
+
+
+def _remains_on_dist(
+    artifacts: Sequence[sql.Artifact], removed_dirs: set[str], removed_files: set[tuple[str, str]]
+) -> bool:
+    # Whether the commit leaves any of the release's sources on dist. Binaries left behind don't
+    # keep a release current. A release with no source row is judged on all its files, and a file
+    # with no recorded directory can't be shown to have gone
+    sources = [artifact for artifact in artifacts if artifact.classification == classify.FileType.SOURCE.value]
+    for artifact in sources or artifacts:
+        suffix = artifact.download_path_suffix
+        if suffix is None:
+            return True
+        if (suffix, artifact.artifact_path) in removed_files:
+            continue
+        if not any((suffix == directory) or suffix.startswith(f"{directory}/") for directory in removed_dirs):
+            return True
+    return False
 
 
 def _removed_artifact_file(path: str) -> tuple[str, str] | None:
@@ -651,13 +707,13 @@ def _removed_artifact_file(path: str) -> tuple[str, str] | None:
 
 
 def _structural_changes(rules: dist.DistRules, changed: dict) -> _StructuralChanges:
-    # Group added files by release so we can record their artifacts, collect version-dir
-    # deletions as archivals, and collect individually deleted artifact files to resolve later
-    # against the artifacts table - which knows their release, whether they're the source, and
-    # its archive state, so no decomposition or reclassification is needed for them here. A
-    # version directory added whole is kept aside, since its files are not in the commit
+    # Group added files by release so we can record their artifacts, and collect deleted version
+    # directories and individually deleted artifact files to resolve later against the artifacts
+    # table - which knows their release, whether they're the source, and its archive state, so
+    # no decomposition or reclassification is needed for them here. A version directory added
+    # whole is kept aside, since its files are not in the commit
     added: dict[_ReleaseKey, _ReleaseFiles] = {}
-    removed: set[_ReleaseKey] = set()
+    removed_dirs: set[str] = set()
     removed_files: list[tuple[str, str]] = []
     copied: dict[_ReleaseKey, str] = {}
     for raw_path, info in changed.items():
@@ -673,9 +729,9 @@ def _structural_changes(rules: dist.DistRules, changed: dict) -> _StructuralChan
         change = _decompose_change(rules, path)
         if change is None:
             continue
-        _record_decomposed(path, flags, change, added, removed, copied)
+        _record_decomposed(path, flags, change, added, removed_dirs, copied)
     with_source = {key: bundle for key, bundle in added.items() if bundle.has_source}
-    return _StructuralChanges(added=with_source, removed=removed, removed_files=removed_files, copied=copied)
+    return _StructuralChanges(added=with_source, removed_dirs=removed_dirs, removed_files=removed_files, copied=copied)
 
 
 def _airflow_bundle_area(rules: dist.DistRules, bundle: _ReleaseFiles) -> str | None:

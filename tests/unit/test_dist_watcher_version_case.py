@@ -75,16 +75,6 @@ async def test_a_twin_resolves_to_the_spelling_the_commit_writes(sessionmaker) -
 
 
 @pytest.mark.asyncio
-async def test_deleting_a_version_dir_archives_the_release_under_its_catalogued_spelling(sessionmaker) -> None:
-    # The removal is keyed 9.0.0.m1, but the catalogue holds 9.0.0.M1
-    async with sessionmaker() as data:
-        await _seed(data, "9.0.0.M1")
-        resolved = await catalog._resolve_archive(dist_rules.empty(), data, "tomcat", None, "9.0.0.m1")
-    assert resolved is not None
-    assert str(resolved[1]) == "9.0.0.M1"
-
-
-@pytest.mark.asyncio
 async def test_a_new_release_takes_the_spelling_dist_writes(sessionmaker) -> None:
     async with sessionmaker() as data:
         await _seed(data)
