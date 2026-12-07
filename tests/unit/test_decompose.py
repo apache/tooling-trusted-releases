@@ -15,6 +15,7 @@
 # specific language governing permissions and limitations
 # under the License.
 
+import dataclasses
 import pathlib
 
 import pytest
@@ -34,8 +35,6 @@ _RULES = dist.DistRules(
         ("avro", "rust"): "avro-rs",
         ("apr", None): "apr-portable-runtime",
         ("httpd", None): "httpd-http-server",
-        ("incubator", "incubator-seata-go"): "seata-go",
-        ("incubator", "jcasbin"): "casbin-jcasbin",
         ("sis", None): "sis-spatial-information-system",
         ("trafficcontrol", None): "traffic-control",
         ("trafficserver", None): "trafficserver-traffic-server",
@@ -227,40 +226,40 @@ _CASES: list[tuple[str, tuple[str, ...], str | None, str | None, str | None, cla
     # remap says so: avro/rust splits off to avro-rs, but avro/cpp stays flattened onto the TLP
     ("avro", ("avro-1.11.5", "rust"), "apache-avro.tgz", "rust", "1.11.5", _SOURCE),
     ("avro", ("avro-1.12.2", "cpp"), "avro-cpp-1.12.2.tar.gz", None, "1.12.2", _SOURCE),
-    # A second product shipped inside a podling's area is likewise its own project when a remap
-    # names its dir: seata-go ships under incubator/seata/, but isn't the Java seata release
+    # A podling's area is read like any committee's: the watcher hands incubator/seata/... over as
+    # seata/..., so a second product there is a subproject by its dir, less the podling dressing
     (
-        "incubator",
-        ("seata", "incubator-seata-go", "v2.1.0"),
+        "seata",
+        ("incubator-seata-go", "v2.1.0"),
         "incubator-seata-go-v2.1.0-src.tar.gz",
-        "incubator-seata-go",
+        "seata-go",
         "v2.1.0",
         _SOURCE,
     ),
     (
-        "incubator",
-        ("seata", "incubator-seata-go", "2.0.0"),
+        "seata",
+        ("incubator-seata-go", "2.0.0"),
         "apache-seata-go-2.0.0-incubating-src.tar.gz",
-        "incubator-seata-go",
+        "seata-go",
         "2.0.0-incubating",
         _SOURCE,
     ),
-    ("incubator", ("seata", "2.6.0"), "apache-seata-2.6.0-incubating-src.tar.gz", "seata", "2.6.0-incubating", _SOURCE),
-    # The product's dir may carry the version too (#1949), where the remap is keyed on the name
-    # alone. A product with no remap stays flattened onto the podling
+    ("seata", ("2.6.0",), "apache-seata-2.6.0-incubating-src.tar.gz", None, "2.6.0-incubating", _SOURCE),
+    ("wayang", ("apache-wayang-incubating-1.0.0",), None, None, "1.0.0", None),
+    # The product's dir may carry the version too (#1949)
     (
-        "incubator",
-        ("casbin", "jcasbin-2.0.0-incubating"),
+        "casbin",
+        ("jcasbin-2.0.0-incubating",),
         "apache-casbin-jcasbin-2.0.0-incubating-src.tar.gz",
         "jcasbin",
         "2.0.0-incubating",
         _SOURCE,
     ),
     (
-        "incubator",
-        ("casbin", "govaluate-1.11.0-incubating"),
-        "apache-casbin-govaluate-1.11.0-incubating-src.tar.gz",
         "casbin",
+        ("govaluate-1.11.0-incubating",),
+        "apache-casbin-govaluate-1.11.0-incubating-src.tar.gz",
+        "govaluate",
         "1.11.0-incubating",
         _SOURCE,
     ),
@@ -288,8 +287,8 @@ def test_decompose_known_dist_layouts(
 def test_repos_subtree_is_not_a_release() -> None:
     # A package repository under a release dir holds bundled components, not releases
     result = _RULES.decompose(
-        "incubator",
-        ("bigtop", "bigtop-0.2.0-incubating", "repos", "centos5", "hadoop"),
+        "bigtop",
+        ("bigtop-0.2.0-incubating", "repos", "centos5", "hadoop"),
         "hadoop-0.20.205.0.2-1.x86_64.rpm",
     )
     assert result is None
@@ -339,3 +338,18 @@ def test_module_component_collapses_reverse_domain_modules() -> None:
     assert dist.module_component("commons", "lang") is None
     assert dist.module_component("felix", "org.osgi.core") is None
     assert dist.module_component("aries", None) is None
+
+
+def test_product_name_drops_podling_dressing() -> None:
+    assert dist.product_name("seata", "incubator-seata-go") == "seata-go"
+    assert dist.product_name("casbin", "jcasbin") == "jcasbin"
+    assert dist.product_name("wayang", "apache-wayang-incubating") is None
+    assert dist.product_name("commons", "lang") == "lang"
+    assert dist.product_name("commons", None) is None
+
+
+def test_a_remapped_name_keeps_its_dressing() -> None:
+    # The remap is keyed on the name as dist writes it
+    rules = dataclasses.replace(_RULES, project_remaps={("heron", "incubator-heron"): "incubator-heron"})
+    result = rules.decompose("heron", ("incubator-heron-0.20.0",), None)
+    assert (result is not None) and (result.subproject == "incubator-heron")

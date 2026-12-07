@@ -242,8 +242,8 @@ async def test_a_directory_whose_files_the_commit_names_is_catalogued_once(monke
     changes = catalog._structural_changes(dist_rules.empty(), _changed(**paths))
     await catalog._expand_copied(dist_rules.empty(), changes.copied, changes.added)
     list_files.assert_not_awaited()
-    assert list(changes.added) == [("incubator", "asyncband", "0.7.3-incubating")]
-    assert len(changes.added[("incubator", "asyncband", "0.7.3-incubating")].files) == 3
+    assert list(changes.added) == [("asyncband", None, "0.7.3-incubating")]
+    assert len(changes.added[("asyncband", None, "0.7.3-incubating")].files) == 3
 
 
 @pytest.mark.asyncio
@@ -254,8 +254,8 @@ async def test_a_copied_directory_keys_its_files_like_named_ones(monkeypatch) ->
         dist_rules.empty(), _changed(**{"release__incubator__asyncband__0.7.3__": "A "})
     )
     await catalog._expand_copied(dist_rules.empty(), changes.copied, changes.added)
-    assert list(changes.added) == [("incubator", "asyncband", "0.7.3-incubating")]
-    bundle = changes.added[("incubator", "asyncband", "0.7.3-incubating")]
+    assert list(changes.added) == [("asyncband", None, "0.7.3-incubating")]
+    bundle = changes.added[("asyncband", None, "0.7.3-incubating")]
     assert {(dirpath, name) for dirpath, name, _ in bundle.files} == {
         ("incubator/asyncband/0.7.3", name) for name in _INCUBATOR_FILES
     }

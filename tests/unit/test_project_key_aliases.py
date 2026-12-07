@@ -63,7 +63,7 @@ _RULES = dist.DistRules(
         ("felix", "osgi.core"): "felix-osgi-core",
         ("felix", "shell.tui"): "felix-shell-tui",
         ("httpd", None): "httpd-http-server",
-        ("incubator", "lucene.net"): "lucenenet",
+        ("lucene.net", None): "lucenenet",
         ("lucenenet", "Apache-Lucene.Net"): "lucenenet",
         ("sis", None): "sis-spatial-information-system",
         ("sling", "sling-maven-plugin.parent"): "sling-maven-plugin",

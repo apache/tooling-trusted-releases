@@ -106,6 +106,56 @@ async def test_a_project_holding_files_in_another_committees_area_keeps_them(ses
     assert [str(project) for project, _version, _key in resolved] == ["solr"]
 
 
+@pytest.mark.asyncio
+async def test_a_bare_name_in_another_committee_is_not_taken_without_files_in_the_area(sessionmaker) -> None:
+    # With no camel-karaf project, camel/karaf is an unknown name and not a release of Karaf
+    async with sessionmaker() as data:
+        await _project(data, "karaf", "karaf")
+        await _release(data, "karaf", "4.4.0", "karaf/4.4.0")
+        project = await catalog._resolve_project(dist_rules.empty(), data, "camel", "karaf", "4.5.0")
+    assert project is None
+
+
+@pytest.mark.asyncio
+async def test_a_bare_name_in_another_committee_is_taken_where_it_already_publishes(sessionmaker) -> None:
+    # Ozone's early releases went out under hadoop/ozone/, so a new one there is Ozone's too
+    async with sessionmaker() as data:
+        await _project(data, "ozone", "ozone")
+        await _release(data, "ozone", "0.5.0", "hadoop/ozone/ozone-0.5.0")
+        project = await catalog._resolve_project(dist_rules.empty(), data, "hadoop", "ozone", "0.6.0")
+    assert (project is not None) and (project.key == "ozone")
+
+
+def test_a_podlings_directory_under_the_incubator_is_read_as_its_own_area() -> None:
+    changes = catalog._structural_changes(
+        dist_rules.empty(),
+        {
+            "release/incubator/casbin/3.12.0-incubating/apache-casbin-incubating-3.12.0-src.tar.gz": {"flags": "A "},
+            "release/incubator/casbin/jcasbin-2.0.0-incubating/apache-casbin-jcasbin-2.0.0-incubating-src.zip": {
+                "flags": "A "
+            },
+        },
+    )
+    assert set(changes.added) == {("casbin", None, "3.12.0-incubating"), ("casbin", "jcasbin", "2.0.0-incubating")}
+
+
+def test_a_file_directly_under_the_incubator_has_no_podling_area() -> None:
+    change = catalog._decompose_change(dist_rules.empty(), "release/incubator/asyncband-1.0.0-incubating-src.tar.gz")
+    assert (change is not None) and (change[0] == "incubator")
+
+
+@pytest.mark.asyncio
+async def test_a_second_product_in_a_podlings_area_is_not_filed_on_the_podling(sessionmaker) -> None:
+    # Casbin's jcasbin has no project of its own yet, so it's an unknown name and not Casbin (#1949)
+    async with sessionmaker() as data:
+        await _project(data, "casbin", "casbin")
+        await _release(data, "casbin", "3.12.0-incubating", "incubator/casbin/3.12.0-incubating")
+        main = await catalog._resolve_project(dist_rules.empty(), data, "casbin", None, "3.13.0-incubating")
+        other = await catalog._resolve_project(dist_rules.empty(), data, "casbin", "jcasbin", "2.0.0-incubating")
+    assert (main is not None) and (main.key == "casbin")
+    assert other is None
+
+
 def _bundle(committee: str, subproject: str, version: str, directory: str) -> catalog._ReleaseFiles:
     bundle = catalog._ReleaseFiles(committee, subproject, version)
     bundle.files.append((directory, f"apache-{subproject}-{version}-src.tar.gz", classify.FileType.SOURCE))

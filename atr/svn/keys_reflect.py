@@ -41,7 +41,6 @@ import atr.svn as svn
 import atr.svn.dist as dist
 import atr.util as util
 
-_INCUBATOR_SEGMENT: Final[str] = "incubator"
 _KEYS_FILENAME: Final[str] = "KEYS"
 
 
@@ -95,7 +94,7 @@ def _committees_with_keys_change(changed: dict) -> set[str]:
         parts = path.removeprefix(dist.RELEASE_PREFIX).split("/")
         if (len(parts) == 2) and (parts[1] == _KEYS_FILENAME):
             committees.add(parts[0])
-        elif (len(parts) == 3) and (parts[0] == _INCUBATOR_SEGMENT) and (parts[2] == _KEYS_FILENAME):
+        elif (len(parts) == 3) and (parts[0] == dist.INCUBATOR_AREA) and (parts[2] == _KEYS_FILENAME):
             committees.add(parts[1])
     return committees
 

@@ -338,7 +338,8 @@ async def _expand_copied(
 
 def _decompose_change(rules: dist.DistRules, path: str) -> tuple[str, dist.Decomposed, bool, str | None] | None:
     # release/<committee>/... only; returns committee, decomposition, is_dir and
-    # the filename (None for a directory)
+    # the filename (None for a directory). A podling's directory under the Incubator is its own
+    # area, so incubator/<podling>/... reads as <podling>/... and the podling is the committee
     if not path.startswith(_RELEASE_PREFIX):
         return None
     is_dir = path.endswith("/")
@@ -348,6 +349,9 @@ def _decompose_change(rules: dist.DistRules, path: str) -> tuple[str, dist.Decom
     parts = rel.split("/")
     committee = parts[0]
     rest = parts[1:]
+    # A file directly under incubator/ has no podling directory to read
+    if (committee == dist.INCUBATOR_AREA) and (len(rest) > (0 if is_dir else 1)):
+        committee, rest = rest[0], rest[1:]
     if not rest:
         return None
     if is_dir:
@@ -469,14 +473,17 @@ async def _resolve_project(
     existing: list[sql.Project] = []
     for candidate in candidates:
         project = await data.project(key=candidate).get()
-        if project is not None:
+        if project is None:
+            continue
+        # A remap is a checked decision; a name that just happens to match is not
+        if (remapped is not None) or await _publishes_in_area(data, project, committee):
             existing.append(project)
     if existing:
         return await _best_candidate(data, existing, committee, version)
     # A top-level release under a committee with only one project can only be that project's
     # (trafficserver/ -> trafficserver-traffic-server), as in the backfill. Not the Incubator though,
     # as its top level is a shared area rather than a product's
-    if (subproject is not None) or (remapped is not None) or (committee == "incubator"):
+    if (subproject is not None) or (remapped is not None) or (committee == dist.INCUBATOR_AREA):
         return None
     projects = await data.project(committee_key=committee, _committee=False).all()
     return projects[0] if (len(projects) == 1) else None
@@ -565,6 +572,20 @@ async def _published_release_keys(
         if project is not None:
             keys.add(f"{project.key}-{rel_files.version}".lower())
     return keys
+
+
+async def _publishes_in_area(data: db.Session, project: sql.Project, committee: str) -> bool:
+    # Whether a name under committee/ can mean this project. One of the committee's own always
+    # can. Another committee's only where it already has files here, the way hadoop/ozone/ holds
+    # Ozone's early releases - otherwise camel/karaf, with no camel-karaf to take it, would be
+    # filed as a release of Karaf
+    if project.committee_key == committee:
+        return True
+    via = sql.validate_instrumented_attribute
+    suffix = via(sql.Artifact.download_path_suffix)
+    here = sqlalchemy.or_(suffix == committee, suffix.startswith(f"{committee}/", autoescape=True))
+    held = await data.artifact(project_key=project.key, _unannounced=True).where(here).limit(1).all()
+    return bool(held)
 
 
 async def _draft_author(data: db.Session, release_record: sql.Release) -> str | None:

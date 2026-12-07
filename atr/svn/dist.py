@@ -33,6 +33,13 @@ from typing import Final, Literal
 # to the repo root, so both the cataloguer and the KEYS reflector strip it to read the layout.
 RELEASE_PREFIX: Final[str] = "release/"
 
+# The Incubator's area holds one directory per podling, each read as that podling's own area
+INCUBATOR_AREA: Final[str] = "incubator"
+
+# What a podling puts round a product's name
+_PODLING_PREFIXES: Final[tuple[str, ...]] = ("incubator-", "incubating-")
+_PODLING_SUFFIX: Final[str] = "-incubating"
+
 # A version-ish component
 _VERSION_RE: Final[re.Pattern[str]] = re.compile(r"^v?\d+(?:\.\d+)*(?:[.\-_][A-Za-z0-9]+)*$")
 
@@ -104,9 +111,14 @@ class DistRules:
 
     def decompose(self, committee: str, parts: tuple[str, ...], filename: str | None = None) -> Decomposed | None:
         # The version key is lowercased so a case split (turbine 2.2-RC1 vs 2.2-rc1) is one release,
-        # and the spelling is kept beside it for the catalogue to store
+        # and the spelling is kept beside it for the catalogue to store. A name keeps its podling
+        # dressing only where a remap is keyed on it
         decomposed = self._decompose(committee, parts, filename)
-        if (decomposed is None) or (decomposed.version is None):
+        if decomposed is None:
+            return None
+        if self.project_remap(committee, decomposed.subproject) is None:
+            decomposed = dataclasses.replace(decomposed, subproject=product_name(committee, decomposed.subproject))
+        if decomposed.version is None:
             return decomposed
         return dataclasses.replace(decomposed, version=decomposed.version.lower(), written_version=decomposed.version)
 
@@ -232,6 +244,23 @@ def module_component(committee: str, subproject: str | None) -> str | None:
     if not bare.startswith(f"{committee}."):
         return None
     return bare[len(committee) + 1 :].split(".")[0] or None
+
+
+def product_name(committee: str, subproject: str | None) -> str | None:
+    # A podling dresses its names (incubator-seata-go, apache-wayang-incubating) and none of that
+    # is part of the product's name. What's left may be the area's own name, which is the main
+    # product and not a subproject
+    if subproject is None:
+        return None
+    name = subproject
+    for prefix in _PODLING_PREFIXES:
+        if name.lower().startswith(prefix):
+            name = name[len(prefix) :]
+    if name.lower().endswith(_PODLING_SUFFIX):
+        name = name[: -len(_PODLING_SUFFIX)]
+    if (not name) or (name.lower().removeprefix("apache-") == committee):
+        return None
+    return name
 
 
 def version_from_filename(filename: str) -> str | None:
