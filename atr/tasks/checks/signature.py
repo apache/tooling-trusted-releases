@@ -41,7 +41,7 @@ INPUT_EXTRA_ARGS: Final[list[str]] = [
     "unsuffixed_file_hash",
     "unsuffixed_file_uploaders",
 ]
-CHECK_VERSION: Final[str] = "14"
+CHECK_VERSION: Final[str] = "15"
 
 
 async def check(args: checks.FunctionArguments) -> results.Results | None:
@@ -84,6 +84,8 @@ async def check(args: checks.FunctionArguments) -> results.Results | None:
             await recorder.note("Signature verified successfully", result_data)
             if not result_data["signer_is_uploader"]:
                 await _record_uploader_concern(args, recorder, uploader_uids, result_data)
+            if advice := result_data.get("strength_advice"):
+                await _record_strength_suggestion(args, recorder, advice, result_data)
         case _:
             raise RuntimeError("Signature verification failed for unknown reasons")
 
@@ -275,9 +277,26 @@ def _check_core_logic_verify_signature(
         "fingerprint": status.fingerprint,
         "certificate_fingerprint": matched_key.fingerprint.lower(),
         "signer_is_uploader": matched_key.fingerprint.lower() in uploader_fingerprints,
+        "strength_advice": pgp.signing_strength_advice(status.algorithm, status.length_bits),
         "status": "Valid signature",
         "debug_info": debug_info,
     }
+
+
+async def _companion_recorder(
+    args: checks.FunctionArguments, recorder: checks.Recorder, checker_suffix: str
+) -> checks.Recorder:
+    return await checks.Recorder.create(
+        checker=checks.function_key(check) + checker_suffix,
+        checker_version=CHECK_VERSION,
+        inputs_hash=recorder.input_hash or "",
+        project_key=args.project_key,
+        version_key=args.version_key,
+        revision_number=args.revision_number,
+        primary_rel_path=args.primary_rel_path,
+        afresh=False,
+        embargoed=recorder.embargoed,
+    )
 
 
 def _debug_info(
@@ -471,23 +490,23 @@ def _parse_public_keys(committee_keys: list[tuple[str, str]]) -> list[openpgp.co
     return public_keys
 
 
+async def _record_strength_suggestion(
+    args: checks.FunctionArguments,
+    recorder: checks.Recorder,
+    advice: str,
+    result_data: dict[str, Any],
+) -> None:
+    strength_recorder = await _companion_recorder(args, recorder, "_key_strength")
+    await strength_recorder.suggestion(advice, result_data)
+
+
 async def _record_uploader_concern(
     args: checks.FunctionArguments,
     recorder: checks.Recorder,
     uploader_uids: set[str],
     result_data: dict[str, Any],
 ) -> None:
-    uploader_recorder = await checks.Recorder.create(
-        checker=checks.function_key(check) + "_uploader_mismatch",
-        checker_version=CHECK_VERSION,
-        inputs_hash=recorder.input_hash or "",
-        project_key=args.project_key,
-        version_key=args.version_key,
-        revision_number=args.revision_number,
-        primary_rel_path=args.primary_rel_path,
-        afresh=False,
-        embargoed=recorder.embargoed,
-    )
+    uploader_recorder = await _companion_recorder(args, recorder, "_uploader_mismatch")
     await uploader_recorder.concern(
         "The artifact was not uploaded by the owner of the signing key",
         {**result_data, "uploader_uids": sorted(uploader_uids)},

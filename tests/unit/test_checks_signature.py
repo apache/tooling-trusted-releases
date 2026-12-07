@@ -397,6 +397,7 @@ def test_check_core_logic_verifies_signature_signed_by_signing_subkey(tmp_path: 
     assert result["status"] == "Valid signature"
     assert result["key_id"] == _SIGNING_SUBKEY_ID
     assert result["signer_is_uploader"] is True
+    assert result["strength_advice"].startswith("Signing key uses a 256 bit elliptic curve")
 
 
 async def test_check_records_a_concern_when_the_signer_did_not_upload(
@@ -436,6 +437,38 @@ async def test_check_records_a_concern_when_the_signer_did_not_upload(
         )
     ]
     assert len(recorded_concerns) == 1
+
+
+async def test_check_records_a_suggestion_when_the_signing_key_is_weak(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    signature_path = tmp_path / "artifact.tar.gz.asc"
+    signature_path.write_text("not a signature", encoding="utf-8")
+    recorder = SignatureRecorderStub(signature_path, tmp_path, "atr.tasks.checks.signature.check")
+    recorded_advice = []
+
+    async def check_core_logic(**kwargs: object) -> dict[str, object]:
+        del kwargs
+        return {"verified": True, "signer_is_uploader": True, "strength_advice": "Use a stronger key"}
+
+    async def record_strength_suggestion(*called_with: object) -> None:
+        recorded_advice.append(called_with[2])
+
+    monkeypatch.setattr(signature_check, "_check_core_logic", check_core_logic)
+    monkeypatch.setattr(signature_check, "_record_strength_suggestion", record_strength_suggestion)
+    args = checks.FunctionArguments(
+        recorder=recorders.get_recorder(recorder),
+        asf_uid="tester",
+        project_key=safe.ProjectKey("test"),
+        version_key=safe.VersionKey("1.0"),
+        revision_number=safe.RevisionNumber("00001"),
+        primary_rel_path=safe.RelPath(signature_path.name),
+        extra_args={"committee_key": "test", "unsuffixed_file_uploaders": ["alice"]},
+    )
+
+    await signature_check.check(args)
+
+    assert recorded_advice == ["Use a stronger key"]
 
 
 def test_key_matches_signature_accepts_subkey_issuer_metadata() -> None:

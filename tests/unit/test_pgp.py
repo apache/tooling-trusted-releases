@@ -332,6 +332,25 @@ def test_signing_strength_shortfall_refuses_dsa_and_short_rsa_keys(
     assert (pgp.signing_strength_shortfall(algorithm, length_bits) is not None) is refused
 
 
+@pytest.mark.parametrize(
+    ("algorithm", "length_bits", "advised"),
+    [
+        ("rsa", 2048, True),
+        ("rsa", 3072, False),
+        ("eddsa-legacy", 256, True),
+        ("ecdsa", 256, True),
+        ("ecdsa", 384, False),
+        ("ed448", 448, False),
+        ("dsa", 1024, False),
+        ("rsa", None, False),
+    ],
+)
+def test_signing_strength_advice_suggests_stronger_rsa_and_curves(
+    algorithm: str, length_bits: int | None, advised: bool
+) -> None:
+    assert (pgp.signing_strength_advice(algorithm, length_bits) is not None) is advised
+
+
 def test_merge_certificate_blocks_drops_local_certifications() -> None:
     merged = pgp.merge_certificate_blocks([pgp_fixtures.LOCAL_CERTIFICATION_PUBLIC_KEY_ASC])
 

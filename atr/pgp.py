@@ -40,6 +40,9 @@ _SUBKEY_REVOCATION_SIGNATURE_TYPE: Final[str] = "subkey-revocation"
 
 _ARMOR_BEGIN: Final[str] = "-----BEGIN PGP PUBLIC KEY BLOCK-----"
 _ARMOR_END: Final[str] = "-----END PGP PUBLIC KEY BLOCK-----"
+_EC_SIGNING_ALGORITHMS: Final[frozenset[str]] = frozenset({"ecdsa", "ed25519", "ed448", "eddsa-legacy"})
+_RECOMMENDED_CURVE_BITS: Final[int] = 384
+_RECOMMENDED_RSA_BITS: Final[int] = 3072
 # Elliptic curve sizes aren't comparable to RSA ones, so the signing floor only applies here
 _RSA_SIGNING_ALGORITHMS: Final[frozenset[str]] = frozenset({"rsa", "rsa-sign"})
 _PRIMARY_KEY_TAG: Final[int] = 6
@@ -479,6 +482,19 @@ def signing_key_status(
         algorithm=None,
         length_bits=None,
     )
+
+
+def signing_strength_advice(algorithm: str | None, length_bits: int | None) -> str | None:
+    if (algorithm is None) or (length_bits is None):
+        return None
+    if (algorithm in _RSA_SIGNING_ALGORITHMS) and (length_bits < _RECOMMENDED_RSA_BITS):
+        return f"Signing key is {length_bits} bit RSA, but {_RECOMMENDED_RSA_BITS} bits or more is recommended"
+    if (algorithm in _EC_SIGNING_ALGORITHMS) and (length_bits < _RECOMMENDED_CURVE_BITS):
+        return (
+            f"Signing key uses a {length_bits} bit elliptic curve, but a curve of {_RECOMMENDED_CURVE_BITS} bits"
+            " or more, such as P-384, is recommended"
+        )
+    return None
 
 
 def signing_strength_shortfall(algorithm: str, length_bits: int | None) -> str | None:

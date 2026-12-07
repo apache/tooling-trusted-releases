@@ -98,6 +98,8 @@ signing releases. ATR records a blocker when a signature was made by a DSA key o
 RSA key shorter than 2048 bits, even if the signature itself verifies. See
 [Required key settings](release-manager-setup#required-key-settings) for the full list.
 
+ATR records a suggestion when a signature verifies but was made by an RSA key shorter than 3072 bits, or by an elliptic curve key smaller than 384 bits, such as Ed25519. These keys are still accepted, but stronger ones are recommended.
+
 ATR also raises a concern when the ASF UID of the signing key is not one of the ASF UIDs recorded as
 having uploaded the artifact, because an artifact is expected to be signed by the person who
 uploaded it. The automated release signing key is exempt. The concern does not block a vote, but it

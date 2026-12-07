@@ -869,7 +869,7 @@ def test_checks_05_signature(page: Page, credentials: Credentials) -> None:
     ensure_note_results_are_visible(page, "primary")
 
     logging.info("Verifying Signature Check status")
-    check_row_locator = page.locator("tr.atr-result-primary:has(th:has-text('Signature Check'))")
+    check_row_locator = page.locator("tr.atr-result-primary:has(th a:text-is('Signature Check'))")
     expect(check_row_locator).to_be_visible()
     logging.info("Located Signature Check row")
 
