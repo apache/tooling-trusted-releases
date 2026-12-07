@@ -135,7 +135,7 @@ class DistRules:
         # a podling's area (incubator/seata/incubator-seata-go). Otherwise it stays flattened onto
         # the first dir's project, the way avro's cpp/java/py bindings do, so this can't split a
         # binding off from its release
-        nested = next((part for part in parts[1:] if self.project_remap(committee, part) is not None), None)
+        nested = self._nested_remap(committee, parts)
         if nested is not None:
             subproject = nested
         version, source = _choose_version(dir_version, dir_source, filename)
@@ -169,6 +169,18 @@ class DistRules:
             return False
         return self._filename_only(committee, filename) is not None
 
+    def _nested_remap(self, committee: str, parts: tuple[str, ...]) -> str | None:
+        # The name of a dir below the first that a remap gives its own project. The dir may carry
+        # the version as well (incubator/casbin/jcasbin-2.0.0-incubating), where the remap is keyed
+        # on the name alone
+        for part in parts[1:]:
+            if self.project_remap(committee, part) is not None:
+                return part
+            combined = _split_combined(part)
+            if (combined is not None) and (self.project_remap(committee, combined[0]) is not None):
+                return combined[0]
+        return None
+
     def _strip_name_suffixes(self, name: str) -> str:
         # Drop trailing build/status tokens (chukwa-incubating-src -> chukwa); keep at least one
         # token so a name that is only a suffix word survives
@@ -191,12 +203,14 @@ def candidate_keys(committee: str, subproject: str | None) -> list[str]:
     # Dist layout and project keys don't always line up (commons/lang -> commons-lang, but
     # accumulo/accumulo-access is already its key), so try the obvious shapes. apache-/apache_ come
     # off and underscores become hyphens, so an underscored dist name lines up with the registry's
-    # hyphenated key instead of seeding an underscore duplicate
+    # hyphenated key instead of seeding an underscore duplicate. Project keys are lowercase, so
+    # the dist name is lowercased too (pekko/HTTP -> pekko-http)
     if not subproject:
         return [committee]
-    bare = subproject.removeprefix("apache-").removeprefix("apache_").replace("_", "-")
+    lowered = subproject.lower()
+    bare = lowered.removeprefix("apache-").removeprefix("apache_").replace("_", "-")
     keys: list[str] = []
-    for name in dict.fromkeys([bare, subproject]):
+    for name in dict.fromkeys([bare, lowered]):
         keys += [name, f"{committee}-{name}"]
     return keys
 

@@ -35,6 +35,7 @@ _RULES = dist.DistRules(
         ("apr", None): "apr-portable-runtime",
         ("httpd", None): "httpd-http-server",
         ("incubator", "incubator-seata-go"): "seata-go",
+        ("incubator", "jcasbin"): "casbin-jcasbin",
         ("sis", None): "sis-spatial-information-system",
         ("trafficcontrol", None): "traffic-control",
         ("trafficserver", None): "trafficserver-traffic-server",
@@ -245,6 +246,24 @@ _CASES: list[tuple[str, tuple[str, ...], str | None, str | None, str | None, cla
         _SOURCE,
     ),
     ("incubator", ("seata", "2.6.0"), "apache-seata-2.6.0-incubating-src.tar.gz", "seata", "2.6.0-incubating", _SOURCE),
+    # The product's dir may carry the version too (#1949), where the remap is keyed on the name
+    # alone. A product with no remap stays flattened onto the podling
+    (
+        "incubator",
+        ("casbin", "jcasbin-2.0.0-incubating"),
+        "apache-casbin-jcasbin-2.0.0-incubating-src.tar.gz",
+        "jcasbin",
+        "2.0.0-incubating",
+        _SOURCE,
+    ),
+    (
+        "incubator",
+        ("casbin", "govaluate-1.11.0-incubating"),
+        "apache-casbin-govaluate-1.11.0-incubating-src.tar.gz",
+        "casbin",
+        "1.11.0-incubating",
+        _SOURCE,
+    ),
 ]
 
 
@@ -301,6 +320,12 @@ def test_candidate_keys_bridge_underscore_package_names() -> None:
     assert "airflow-providers" in dist.candidate_keys("airflow", "apache_airflow_providers")
     # An apache- prefixed name still strips to the bare key, as before
     assert dist.candidate_keys("cassandra", "apache-cassandra")[0] == "cassandra"
+
+
+def test_candidate_keys_are_lowercase() -> None:
+    # Project keys are lowercase, so a dist dir written in capitals still finds its project
+    assert dist.candidate_keys("pekko", "HTTP") == ["http", "pekko-http"]
+    assert "pekko-persistence-jdbc" in dist.candidate_keys("pekko", "PERSISTENCE-JDBC")
 
 
 def test_module_component_collapses_reverse_domain_modules() -> None:
