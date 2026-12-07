@@ -411,11 +411,8 @@ def _update_mail_addresses(committee: sql.Committee, domain: str, mailing_lists:
     committee.mail_domain = domain
     if mailing_lists is None:
         return
-    committee.mail_addresses = sorted(
-        f"{name}@{domain}"
-        for name in mailing_lists.lists.get(domain, {})
-        if name in {"announce", "dev", "user", "users"}
-    )
+    names = sorted(name for name in mailing_lists.lists.get(domain, {}) if util.receives_release_mail(name))
+    committee.mail_addresses = [f"{name}@{domain}" for name in names]
 
 
 async def _update_mailing_lists(data: db.Session, mailing_lists: MailingListsData | None) -> None:

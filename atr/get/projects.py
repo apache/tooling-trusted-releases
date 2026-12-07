@@ -1167,12 +1167,15 @@ def _recipient_grid_widget(
     committee = project.committee
     list_domain = committee.list_domain if (committee is not None) else f"{project.key}.apache.org"
     is_podling = bool(committee is not None and committee.is_podling)
+    committee_key = committee.key if (committee is not None) else str(project.key)
+    mail_addresses = committee.mail_addresses if (committee is not None) else []
+    # Only what the form offers is narrowed to the project. Any list the committee has is accepted when saved
     options = util.configurable_recipients(
         action,
         list_domain,
         is_podling=is_podling,
-        mail_addresses=committee.mail_addresses if (committee is not None) else [],
-        dev_lists=dev_lists,
+        mail_addresses=util.project_mailing_lists(str(project.key), committee_key, mail_addresses),
+        dev_lists=util.project_mailing_lists(str(project.key), committee_key, dev_lists),
     )
     stored_to, stored_cc, stored_bcc = settings.policy_recipients(action)
     # Include any already-stored recipients (eg set via .asf.yaml) so a saved

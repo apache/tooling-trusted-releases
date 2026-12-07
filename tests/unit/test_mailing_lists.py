@@ -72,14 +72,15 @@ def test_announce_recipients_keep_fixed_and_project_choices(monkeypatch):
 @pytest.mark.parametrize(
     "key, domain, names, expected",
     [
-        ("httpcomponents", "hc.apache.org", ["dev", "httpclient-users", "commits"], ["dev"]),
-        ("db", "db.apache.org", ["derby-user", "httpclient-users", "commits"], []),
-        ("maven", "maven.apache.org", ["users", "commits", "doxia-users"], ["users"]),
+        ("httpcomponents", "hc.apache.org", ["dev", "httpclient-users", "commits"], ["dev", "httpclient-users"]),
+        ("db", "db.apache.org", ["derby-user", "jdo-dev", "commits", "notifications"], ["derby-user", "jdo-dev"]),
+        ("flink", "flink.apache.org", ["user", "user-zh", "news", "community", "builds"], ["user", "user-zh"]),
+        ("hadoop", "hadoop.apache.org", ["general", "hdfs-dev", "developers"], ["general", "hdfs-dev"]),
         (
             "example",
             "example.apache.org",
-            ["announce", "dev", "user", "users", "issues"],
-            ["announce", "dev", "user", "users"],
+            ["announce", "announcements", "dev", "user", "users", "issues"],
+            ["announce", "announcements", "dev", "user", "users"],
         ),
         ("httpcomponents", "hc.apache.org", ["commits"], []),
     ],
@@ -151,7 +152,8 @@ async def test_metadata_refresh_updates_roster_and_lists(data, monkeypatch, avai
     await apache.update_metadata()
     await data.refresh(committee)
     assert committee.committee_members == ["wave", "sbp", "tn"]
-    assert committee.mail_addresses == (["dev@hc.apache.org"] if available else ["dev@old.apache.org"])
+    current = ["dev@hc.apache.org", "httpclient-users@hc.apache.org"]
+    assert committee.mail_addresses == (current if available else ["dev@old.apache.org"])
     for key in ["amoro", "tooling"]:
         updated = await data.committee(key=key).get()
         assert updated is not None
@@ -188,6 +190,43 @@ async def test_recipients_have_to_be_lists_that_exist(data, action, addresses, p
         assert found is None
     else:
         assert (found is not None) and (problem in found)
+
+
+_DB_LISTS = [
+    f"{label}@db.apache.org"
+    for label in ["derby-dev", "derby-user", "general", "jdo-dev", "jdo-user", "torque-dev", "torque-user"]
+]
+_HADOOP_LISTS = [
+    f"{label}@hadoop.apache.org"
+    for label in ["common-dev", "dev", "general", "hdfs-dev", "hdfs-user", "user", "user-zh", "yarn-dev"]
+]
+
+
+_FLINK_LISTS = [f"{label}@flink.apache.org" for label in ["dev", "user", "user-zh"]]
+
+
+@pytest.mark.parametrize(
+    ("project_key", "committee_key", "addresses", "labels"),
+    [
+        # The project is one of the committee's products, so it is offered that product's lists
+        ("db-jdo", "db", _DB_LISTS, ["general", "jdo-dev", "jdo-user"]),
+        ("hadoop-common", "hadoop", _HADOOP_LISTS, ["common-dev", "dev", "general", "user", "user-zh"]),
+        # A project that is none of the products is offered the committee-wide lists
+        ("hadoop-ozone", "hadoop", _HADOOP_LISTS, ["dev", "general", "user", "user-zh"]),
+        # DB has no committee-wide dev or user list, so a project that is none of its products is offered them all
+        (
+            "db-other",
+            "db",
+            _DB_LISTS,
+            ["derby-dev", "derby-user", "general", "jdo-dev", "jdo-user", "torque-dev", "torque-user"],
+        ),
+        ("flink-cdc", "flink", _FLINK_LISTS, ["dev", "user", "user-zh"]),
+    ],
+)
+def test_project_is_offered_the_lists_for_its_own_product(project_key, committee_key, addresses, labels):
+    offered = util.project_mailing_lists(project_key, committee_key, addresses)
+
+    assert offered == [f"{label}@{committee_key}.apache.org" for label in labels]
 
 
 async def test_recipients_are_not_checked_against_lists_before_any_are_stored(data):

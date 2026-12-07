@@ -221,6 +221,11 @@ _DOWNLOAD_PAGE_OVERALL_TIMEOUT: Final[int] = 30
 _DOWNLOAD_PAGE_REDIRECT_LIMIT: Final[int] = 3
 _DOWNLOAD_PAGE_REDIRECT_STATUSES: Final[frozenset[int]] = frozenset({301, 302, 303, 307, 308})
 _DOWNLOAD_PAGE_TIMEOUT: Final[aiohttp.ClientTimeout] = aiohttp.ClientTimeout(total=10, connect=5)
+# A dev, user or announce list. It can have the product it is for in front and a language after,
+# as java-user-ja has
+_MAILING_LIST_LABEL: Final[re.Pattern[str]] = re.compile(
+    r"(?:(?P<product>.+)-)?(?P<kind>dev|users?|announce\w*)(?:-.+)?"
+)
 # We have to do this interpolation because of our private key detection lint
 _PEM_PRIVATE: Final[str] = "PRIVATE"
 _PRIVATE_KEY_MARKERS: Final[tuple[str, ...]] = (
@@ -1557,6 +1562,32 @@ def process_tree_rss(process: psutil.Process) -> int:
     return total
 
 
+def project_mailing_lists(project_key: str, committee_key: str, addresses: Sequence[str]) -> list[str]:
+    """The lists to offer one project, out of its committee's dev, user and announce lists.
+
+    A committee can have lists for each product, such as jdo-dev and derby-dev at db.apache.org. The
+    db-jdo project is the jdo product, so it is offered the jdo lists and the committee-wide ones. A
+    project that is none of the products is offered the committee-wide ones only. Where that leaves
+    no list of a kind, such as no dev list, the project is offered every list of that kind.
+    """
+    product = project_key.removeprefix(f"{committee_key}-") if project_key.startswith(f"{committee_key}-") else None
+    kinds: dict[str, list[tuple[str, str | None]]] = {}
+    for address in addresses:
+        label = address.partition("@")[0]
+        match = _MAILING_LIST_LABEL.fullmatch(label)
+        if match is None:
+            # A list such as general, which is committee-wide
+            kinds.setdefault(label, []).append((address, None))
+            continue
+        kind = "announce" if match["kind"].startswith("announce") else match["kind"].removesuffix("s")
+        kinds.setdefault(kind, []).append((address, match["product"]))
+    offered: set[str] = set()
+    for lists in kinds.values():
+        kept = [address for address, list_product in lists if list_product in (None, product)]
+        offered.update(kept or [address for address, _ in lists])
+    return [address for address in addresses if address in offered]
+
+
 def publication_check_url(
     committee: sql.Committee,
     suffix: safe.RelPath | None,
@@ -1617,6 +1648,11 @@ async def read_file_for_viewer(full_path: safe.StatePath, max_size: int) -> tupl
         error_message = "An error occurred reading the file"
 
     return content, is_text, is_truncated, error_message
+
+
+def receives_release_mail(label: str) -> bool:
+    """Whether a committee's list is one that releases are voted on or announced on."""
+    return (label == "general") or (_MAILING_LIST_LABEL.fullmatch(label) is not None)
 
 
 async def session_cache_read() -> dict[str, dict]:

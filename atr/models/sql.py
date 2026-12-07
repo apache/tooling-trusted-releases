@@ -1155,6 +1155,8 @@ class Committee(sqlmodel.SQLModel, table=True):
     is_podling: bool = sqlmodel.Field(default=False)
     keys_mode: KeysMode = sqlmodel.Field(default=KeysMode.REFLECT)
     vote_mode: VoteMode | None = sqlmodel.Field(default=None)
+    # The committee's public lists that a release can be announced on: its dev, user, announce
+    # and general lists. The metadata update keeps them current
     mail_addresses: list[str] = sqlmodel.Field(
         default_factory=list, sa_column=sqlalchemy.Column(sqlalchemy.JSON, nullable=False)
     )
