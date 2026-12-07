@@ -32,7 +32,7 @@ asfpy==0.61
     # via asfquart
 asfquart==0.2.0
     # via tooling-trusted-releases
-asyncssh==2.24.1
+asyncssh==2.24.2
     # via tooling-trusted-releases
 attrs==26.1.0
     # via
@@ -74,7 +74,7 @@ cssbeautifier==2.0.3
     # via djlint
 cvss==3.6
     # via tooling-trusted-releases
-cyclonedx-python-lib==11.13.0
+cyclonedx-python-lib==11.14.0
     # via tooling-trusted-releases
 decouple-types==1.0.2
 defusedxml==0.7.1
@@ -206,7 +206,7 @@ packaging==26.4
     #   tooling-trusted-releases
 pathspec==1.1.1
     # via djlint
-prek==0.5.12
+prek==0.6.0
 priority==2.0.0
     # via hypercorn
 propcache==0.5.4
@@ -276,7 +276,7 @@ referencing==0.37.0
     #   cyclonedx-python-lib
     #   jsonschema
     #   jsonschema-specifications
-regex==2026.11.25
+regex==2026.11.30
     # via djlint
 requests==2.34.2
     # via
