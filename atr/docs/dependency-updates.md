@@ -105,7 +105,7 @@ to a specific version in [`Dockerfile.alpine`](/ref/Dockerfile.alpine):
   sha256.
 * **cyclonedx-cli** (`0.33.1`) - downloaded as a per-architecture release asset and verified against
   a per-architecture sha256.
-* **sbomqs** (`2.1.3`) - built with `go install` at a pinned version, which resolves and verifies
+* **sbomqs** (`2.1.4`) - built with `go install` at a pinned version, which resolves and verifies
   each module against the Go checksum database.
 
 Updating a tool means editing its version and its checksum in the Dockerfile and rebuilding the
