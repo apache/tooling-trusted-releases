@@ -16,7 +16,9 @@
 # under the License.
 
 import datetime
-from typing import Literal
+from typing import Final, Literal
+
+import htpy
 
 import atr.blueprints.post as post
 import atr.config as config
@@ -29,10 +31,15 @@ import atr.log as log
 import atr.models.safe as safe
 import atr.models.sql as sql
 import atr.shared as shared
+import atr.shared.uncatalogued as uncatalogued
 import atr.storage as storage
 import atr.strings as strings
 import atr.util as util
 import atr.web as web
+
+_CATALOG_ISSUE_URL: Final[str] = (
+    "https://github.com/apache/tooling-trusted-releases/issues/new?template=catalog-data.yml"
+)
 
 
 @post.typed
@@ -43,8 +50,9 @@ async def view(
     committees_form: shared.committees.CommitteesForm,
 ) -> web.WerkzeugResponse:
     """
-    URL: /committees/<name>
-    Handle the release manager and GitHub Actions upload forms on the committee page.
+    URL: POST /committees/<name>
+    Handle the release manager, vote mode, GitHub Actions upload and uncatalogued release forms on
+    the committee page.
     """
     if committees_form.committee_key != str(name):
         raise RuntimeError("Committee key mismatch")
@@ -52,6 +60,12 @@ async def view(
     match committees_form:
         case shared.committees.AddReleaseManagerForm() as add_form:
             return await _release_manager_add(session, name, add_form)
+
+        case shared.committees.DisownUncataloguedForm() as disown_form:
+            return await _uncatalogued_disown(session, name, disown_form)
+
+        case shared.committees.FileUncataloguedForm() as file_form:
+            return await _uncatalogued_file(session, name, file_form)
 
         case shared.committees.RemoveReleaseManagerForm() as remove_form:
             return await _release_manager_remove(session, name, remove_form)
@@ -108,6 +122,48 @@ async def _release_manager_remove(
             get.committees.view, success=f"Removed {asf_uid} as a release manager.", name=str(name)
         )
     return await session.redirect(get.committees.view, error=f"{asf_uid} is not a release manager.", name=str(name))
+
+
+async def _uncatalogued_disown(
+    session: web.Committer, name: safe.CommitteeKey, disown_form: shared.committees.DisownUncataloguedForm
+) -> web.WerkzeugResponse:
+    try:
+        async with storage.write_as_committee_member(str(name), session) as wacm:
+            outcome = await uncatalogued.disown(wacm, disown_form.area, disown_form.subproject.strip() or None)
+    except storage.AccessError as e:
+        return await session.redirect(get.committees.view, error=str(e), name=str(name))
+    if not outcome.done:
+        return await session.redirect(get.committees.view, error=outcome.message, name=str(name))
+    return await session.redirect(get.committees.view, success=outcome.message, name=str(name))
+
+
+async def _uncatalogued_file(
+    session: web.Committer, name: safe.CommitteeKey, file_form: shared.committees.FileUncataloguedForm
+) -> web.WerkzeugResponse:
+    try:
+        async with storage.write_as_committee_member(str(name), session) as wacm:
+            outcome = await uncatalogued.file(
+                uncatalogued.MemberFiler(wacm),
+                file_form.area,
+                file_form.subproject.strip() or None,
+                file_form.project_key.strip() or None,
+                file_form.display_name.strip() or None,
+            )
+    except storage.AccessError as e:
+        return await session.redirect(get.committees.view, error=str(e), name=str(name))
+    if outcome.needs_issue:
+        await web.flash_error(
+            htpy.span[
+                outcome.message,
+                " If this is definitely correct, please ",
+                htpy.a(href=f"{_CATALOG_ISSUE_URL}&committee={name!s}")["raise an issue on GitHub"],
+                " for the ATR team.",
+            ]
+        )
+        return await session.redirect(get.committees.view, name=str(name))
+    if not outcome.done:
+        return await session.redirect(get.committees.view, error=outcome.message, name=str(name))
+    return await session.redirect(get.committees.view, success=outcome.message, name=str(name))
 
 
 async def _vote_mode_request(

@@ -60,15 +60,7 @@ _EXPECTED_VERSION_HELP: Final = (
 )
 
 
-def _strip_whitespace(value: object) -> object:
-    return value.strip() if isinstance(value, str) else value
-
-
-def _stripped_lines(text: str) -> list[str]:
-    return [line.strip() for line in text.splitlines() if line.strip()]
-
-
-def _validate_display_name(val: str) -> str:
+def validate_display_name(val: str) -> str:
     """Apply the Apache project display name rules. Returns the normalised value.
 
     The form's "Apache" prefix is added automatically, so callers may submit
@@ -129,6 +121,14 @@ def _validate_display_name(val: str) -> str:
     return display_name
 
 
+def _strip_whitespace(value: object) -> object:
+    return value.strip() if isinstance(value, str) else value
+
+
+def _stripped_lines(text: str) -> list[str]:
+    return [line.strip() for line in text.splitlines() if line.strip()]
+
+
 def _validate_template_variables(value: str, names: frozenset[str]) -> str:
     return construct.validate_template_variables(value, names)
 
@@ -152,7 +152,7 @@ class AddProjectForm(form.Form):
     @pydantic.field_validator("display_name", mode="before")
     @classmethod
     def validate_display_name(cls, val: str) -> str:
-        return _validate_display_name(val)
+        return validate_display_name(val)
 
     @pydantic.field_validator("key", mode="after")
     @classmethod
@@ -394,7 +394,7 @@ class EditMetadataForm(form.Form):
     @pydantic.field_validator("display_name", mode="before")
     @classmethod
     def validate_display_name(cls, val: str) -> str:
-        return _validate_display_name(val)
+        return validate_display_name(val)
 
     @pydantic.field_validator("description", mode="after")
     @classmethod

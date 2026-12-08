@@ -23,6 +23,7 @@ import atr.storage.writers.cache as cache
 import atr.storage.writers.catalogue as catalogue
 import atr.storage.writers.checks as checks
 import atr.storage.writers.committee as committee
+import atr.storage.writers.dist_held as dist_held
 import atr.storage.writers.dist_rule as dist_rule
 import atr.storage.writers.distributions as distributions
 import atr.storage.writers.gates as gates
@@ -47,6 +48,7 @@ __all__ = [
     "catalogue",
     "checks",
     "committee",
+    "dist_held",
     "dist_rule",
     "distributions",
     "gates",

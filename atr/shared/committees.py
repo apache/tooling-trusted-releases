@@ -22,6 +22,8 @@ import atr.form as form
 import atr.models.sql as sql
 
 type ADD_RELEASE_MANAGER = Literal["add_release_manager"]
+type DISOWN_UNCATALOGUED = Literal["disown_uncatalogued"]
+type FILE_UNCATALOGUED = Literal["file_uncatalogued"]
 type REMOVE_RELEASE_MANAGER = Literal["remove_release_manager"]
 type REQUEST_VOTE_MODE = Literal["request_vote_mode"]
 type SET_GITHUB_UPLOADS = Literal["set_github_uploads"]
@@ -31,6 +33,22 @@ class AddReleaseManagerForm(form.Form):
     variant: ADD_RELEASE_MANAGER = form.value(ADD_RELEASE_MANAGER)
     committee_key: str = form.label("Committee name", widget=form.Widget.HIDDEN)
     asf_uid: str = form.label("ASF UID", widget=form.Widget.HIDDEN)
+
+
+class DisownUncataloguedForm(form.Form):
+    variant: DISOWN_UNCATALOGUED = form.value(DISOWN_UNCATALOGUED)
+    committee_key: str = form.label("Committee name", widget=form.Widget.HIDDEN)
+    area: str = form.label("Dist area", widget=form.Widget.HIDDEN)
+    subproject: str = form.label("Name", default="", widget=form.Widget.HIDDEN)
+
+
+class FileUncataloguedForm(form.Form):
+    variant: FILE_UNCATALOGUED = form.value(FILE_UNCATALOGUED)
+    committee_key: str = form.label("Committee name", widget=form.Widget.HIDDEN)
+    area: str = form.label("Dist area", widget=form.Widget.HIDDEN)
+    subproject: str = form.label("Name", default="", widget=form.Widget.HIDDEN)
+    project_key: str = form.label("Project", "An existing project's key, or empty for a new project.", default="")
+    display_name: str = form.label("New project name", "Used only when no existing project is chosen.", default="")
 
 
 class RemoveReleaseManagerForm(form.Form):
@@ -66,6 +84,11 @@ class SetGithubUploadsForm(form.Form):
 
 
 type CommitteesForm = Annotated[
-    AddReleaseManagerForm | RemoveReleaseManagerForm | RequestVoteModeForm | SetGithubUploadsForm,
+    AddReleaseManagerForm
+    | DisownUncataloguedForm
+    | FileUncataloguedForm
+    | RemoveReleaseManagerForm
+    | RequestVoteModeForm
+    | SetGithubUploadsForm,
     form.DISCRIMINATOR,
 ]

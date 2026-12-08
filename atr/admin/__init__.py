@@ -78,6 +78,7 @@ import atr.shared.catalog as catalog
 import atr.shared.catalogue_diff as catalogue_diff
 import atr.shared.catalogue_import as catalogue_import
 import atr.shared.catalogue_rows as catalogue_rows
+import atr.shared.uncatalogued as uncatalogued
 import atr.storage as storage
 import atr.strings as strings
 import atr.svn as svn
@@ -107,6 +108,7 @@ _BROWSABLE_MODELS: Final[tuple[type[sqlmodel.SQLModel], ...]] = (
     sql.CheckResultIgnore,
     sql.Committee,
     sql.CycleOverrides,
+    sql.DistHeldRelease,
     sql.Distribution,
     sql.DistRule,
     sql.ExpectedDistribution,
@@ -399,6 +401,13 @@ class RotateJwtKeyForm(form.Form):
 
 class SendTestMessageForm(form.Form):
     variant: TEST_MESSAGE = form.value(TEST_MESSAGE)
+
+
+class UncataloguedFileForm(form.Form):
+    area: str = form.label("Dist area", widget=form.Widget.HIDDEN)
+    subproject: str = form.label("Name", default="", widget=form.Widget.HIDDEN)
+    project_key: str = form.label("Project", "An existing project's key, or empty for a new project.", default="")
+    display_name: str = form.label("New project name", "Used only when no existing project is chosen.", default="")
 
 
 class UpdateKeysForm(form.Form):
@@ -2960,6 +2969,34 @@ async def toggle_view_post(
 
 
 @admin.typed
+async def uncatalogued_file_post(
+    session: web.Committer,
+    _uncatalogued: Literal["uncatalogued"],
+    _file: Literal["file"],
+    file_form: UncataloguedFileForm,
+) -> web.WerkzeugResponse:
+    """
+    URL: POST /uncatalogued/file
+
+    File a name's uncatalogued releases under a project.
+    """
+    try:
+        async with storage.write(session) as write:
+            outcome = await uncatalogued.file(
+                uncatalogued.AdminFiler(write.as_foundation_admin()),
+                file_form.area,
+                _blank_to_none(file_form.subproject),
+                _blank_to_none(file_form.project_key),
+                _blank_to_none(file_form.display_name),
+            )
+    except storage.AccessError as exc:
+        await quart.flash(str(exc), "error")
+        return await session.redirect(catalog_get, tab="uncatalogued")
+    await quart.flash(outcome.message, "success" if outcome.done else "error")
+    return await session.redirect(catalog_get, tab="uncatalogued")
+
+
+@admin.typed
 async def users_get(session: web.Committer, _users: Literal["users"], query_args: SessionsQuery) -> str:
     try:
         validation.pagination_args_validate(query_args)
@@ -3058,13 +3095,19 @@ async def _catalog_page(active_tab: str, query_args: web.PageQuery, release_filt
         htm.Tab("releases", "Current releases", lambda: _catalog_releases_tab(query_args, release_filter)),
         htm.Tab("admin", "Catalog admin", _catalog_admin_tab),
         htm.Tab("dist-rules", "Dist watcher rules", _catalog_dist_rules_tab),
+        htm.Tab("uncatalogued", "Uncatalogued releases", _catalog_uncatalogued_tab),
         htm.Tab("reproducible-builds", "Reproducible builds", _catalog_reproducible_builds_tab),
         htm.Tab("rebuild", "Rebuild catalog", _catalog_rebuild_tab),
     ]
     page = htm.Block()
     page.h1["Catalog"]
     page.append(await htm.tabs(tab_items, active_key=active_tab, base_url=util.as_url(catalog_get)))
-    return await template.render("admin-blank.html", title="Catalog", content=page.collect())
+    return await template.render(
+        "admin-blank.html",
+        title="Catalog",
+        content=page.collect(),
+        javascripts=[util.static_url("js/src/uncatalogued-new-project.js")],
+    )
 
 
 async def _catalog_committees_update(session: web.Committer) -> web.WerkzeugResponse:
@@ -3432,6 +3475,18 @@ async def _catalog_dist_rules_tab() -> htm.Element:
     block.h3(".mt-4")["Add a rule"]
     block.append(_dist_rule_kinds_reference())
     block.append(add_form)
+    return block.collect()
+
+
+async def _catalog_uncatalogued_tab() -> htm.Element:
+    block = htm.Block()
+    block.h2["Uncatalogued releases"]
+    block.p["Releases published to dist that match no project. File a name's releases under a project."]
+    groups = await uncatalogued.groups()
+    if not groups:
+        block.p(".text-muted")["None waiting."]
+        return block.collect()
+    block.append(uncatalogued.table(groups, util.as_url(uncatalogued_file_post), {}, {}))
     return block.collect()
 
 

@@ -33,6 +33,7 @@ import atr.models.sql as sql
 import atr.post as post
 import atr.render as render
 import atr.shared as shared
+import atr.shared.uncatalogued as uncatalogued
 import atr.strings as strings
 import atr.template as template
 import atr.util as util
@@ -67,7 +68,7 @@ async def directory(_session: web.Committer, _committees: Literal["committees"])
 @get.typed
 async def view(session: web.Committer, _committees: Literal["committees"], name: safe.CommitteeKey) -> str:
     """
-    URL: /committees/<name>
+    URL: GET /committees/<name>
     """
     async with db.session() as data:
         committee = await data.committee(
@@ -159,6 +160,8 @@ async def view(session: web.Committer, _committees: Literal["committees"], name:
             defaults={"committee_key": committee.key, "enabled": committee.github_oidc_enabled},
         )
 
+    uncatalogued_table = await _uncatalogued_table(committee.key) if committee_member else None
+
     keys_mode = committee.keys_mode
     keys_mode_form = await form.render(
         model_cls=shared.keys.SetKeysModeForm,
@@ -206,6 +209,7 @@ async def view(session: web.Committer, _committees: Literal["committees"], name:
         vote_mode_error=vote_mode_error,
         vote_mode_form=vote_mode_form,
         cap_link=render.cap_link(),
+        uncatalogued_table=uncatalogued_table,
     )
 
 
@@ -238,6 +242,28 @@ def _keys_processing_radios(current: sql.KeysMode) -> htm.Element:
             ]
         )
     return htm.div(".mb-3")[*checks]
+
+
+async def _uncatalogued_table(committee_key: str) -> htm.Element | None:
+    # The table of names with releases waiting on this committee, or None when there are none
+    waiting = await uncatalogued.groups(committee_key)
+    if not waiting:
+        return None
+    action = util.as_url(post.committees.view, name=committee_key)
+    not_ours: dict[uncatalogued.GroupKey, htm.Element] = {}
+    for group in waiting:
+        not_ours[group.key] = await form.render(
+            model_cls=shared.committees.DisownUncataloguedForm,
+            action=action,
+            form_classes=".mb-0.d-inline.ms-1",
+            submit_classes="btn-sm btn-outline-secondary",
+            submit_label="Not ours",
+            defaults={"committee_key": committee_key, "area": group.area, "subproject": group.subproject or ""},
+            empty=True,
+            confirm=f"Mark the releases of {group.label} as not yours? ATR will re-review them.",
+        )
+    hidden = {"variant": "file_uncatalogued", "committee_key": committee_key}
+    return uncatalogued.table(waiting, action, hidden, not_ours)
 
 
 async def _vote_mode_form(committee: sql.Committee, action: str, vote_mode_error: str | None) -> htm.Element | None:

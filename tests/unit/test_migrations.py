@@ -140,6 +140,11 @@ _ROWS = {
         "INSERT INTO cycleoverrides (project_key, cycle, settings, update_type) VALUES ('p', '1', '{}', 'MANUAL')",
     ),
     "0154": ("INSERT INTO mailinglist (domain, label) VALUES ('p.apache.org', 'dev')",),
+    "0156": (
+        "INSERT INTO distheldrelease (area, subproject, version, files, released, created)"
+        " VALUES ('p', 'tools', '1.0.0', '[\"p/tools-1.0.0/tools-1.0.0-src.zip\"]',"
+        " '2026-12-01 00:00:00.000000', '2026-12-01 00:00:00.000000')",
+    ),
 }
 
 _INSERT_COMMITTEE = (

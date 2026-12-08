@@ -126,6 +126,27 @@ async def test_a_bare_name_in_another_committee_is_taken_where_it_already_publis
     assert (project is not None) and (project.key == "ozone")
 
 
+@pytest.mark.asyncio
+async def test_a_bare_name_in_a_podlings_area_is_taken_where_it_already_publishes(sessionmaker) -> None:
+    # A podling's files sit under incubator/, so that's where another committee's project is
+    # looked for
+    async with sessionmaker() as data:
+        await _project(data, "bar", "bar")
+        await _release(data, "bar", "1.0.0", "incubator/foo/bar/1.0.0")
+        project = await catalog._resolve_project(dist_rules.empty(), data, "foo", "bar", "1.1.0")
+    assert (project is not None) and (project.key == "bar")
+
+
+@pytest.mark.asyncio
+async def test_a_version_catalogued_in_a_podlings_area_decides_between_candidates(sessionmaker) -> None:
+    async with sessionmaker() as data:
+        await _project(data, "foo-bar", "foo")
+        await _project(data, "bar", "bar")
+        await _release(data, "bar", "1.0.0", "incubator/foo/bar/1.0.0")
+        project = await catalog._resolve_project(dist_rules.empty(), data, "foo", "bar", "1.0.0")
+    assert (project is not None) and (project.key == "bar")
+
+
 def test_a_podlings_directory_under_the_incubator_is_read_as_its_own_area() -> None:
     changes = catalog._structural_changes(
         dist_rules.empty(),

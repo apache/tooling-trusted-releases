@@ -499,6 +499,39 @@ class Session(sqlalchemy.ext.asyncio.AsyncSession):
 
         return Query(self, query)
 
+    def dist_held_release(
+        self,
+        id: Opt[int] = NOT_SET,
+        area: Opt[str] = NOT_SET,
+        committee_key: Opt[str | None] = NOT_SET,
+        subproject: Opt[str | None] = NOT_SET,
+        version: Opt[str] = NOT_SET,
+        released: Opt[datetime.datetime] = NOT_SET,
+        archived: Opt[datetime.datetime | None] = NOT_SET,
+        created: Opt[datetime.datetime] = NOT_SET,
+    ) -> Query[sql.DistHeldRelease]:
+        # files is a JSON list, so it has no filter
+        query = sqlmodel.select(sql.DistHeldRelease)
+
+        if is_defined(id):
+            query = query.where(sql.DistHeldRelease.id == id)
+        if is_defined(area):
+            query = query.where(sql.DistHeldRelease.area == area)
+        if is_defined(committee_key):
+            query = query.where(sql.DistHeldRelease.committee_key == committee_key)
+        if is_defined(subproject):
+            query = query.where(sql.DistHeldRelease.subproject == subproject)
+        if is_defined(version):
+            query = query.where(sql.DistHeldRelease.version == version)
+        if is_defined(released):
+            query = query.where(sql.DistHeldRelease.released == released)
+        if is_defined(archived):
+            query = query.where(sql.DistHeldRelease.archived == archived)
+        if is_defined(created):
+            query = query.where(sql.DistHeldRelease.created == created)
+
+        return Query(self, query)
+
     def dist_rule(
         self,
         id: Opt[int] = NOT_SET,

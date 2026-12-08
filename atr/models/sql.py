@@ -727,6 +727,39 @@ class Banner(sqlmodel.SQLModel, table=True):
     )
 
 
+# DistHeldRelease: Committee
+class DistHeldRelease(sqlmodel.SQLModel, table=True):
+    # A release the dist watcher saw published and couldn't place in a project, kept until a
+    # person says where it belongs. It holds what the watcher read from the commits that published
+    # it, which is all that cataloguing it later needs. The row goes once the release is catalogued
+    id: int | None = sqlmodel.Field(default=None, primary_key=True)
+    # Where it was published, as the watcher reads it: the top-level dist directory, or a
+    # podling's own under the Incubator
+    area: str = sqlmodel.Field()
+    # The committee asked to say where it belongs, which starts as the area's own. Null leaves it
+    # to the admins: no committee has that key, or the committee said it isn't theirs
+    committee_key: str | None = sqlmodel.Field(default=None, foreign_key="committee.key")
+    # The product name the path gave; null for a release of the area's main product
+    subproject: str | None = sqlmodel.Field(default=None)
+    # The version as dist writes it
+    version: str = sqlmodel.Field()
+    # The release's files as paths under the release root
+    files: list[str] = sqlmodel.Field(
+        default_factory=list, sa_column=sqlalchemy.Column(sqlalchemy.JSON, nullable=False)
+    )
+    # When the commit that published it was made
+    released: datetime.datetime = sqlmodel.Field(sa_column=sqlalchemy.Column(UTCDateTime, nullable=False))
+    # When it left dist, by the rule that archives a catalogued release; null while it is on
+    # dist. A release that has left keeps waiting, and is filed as an archived one
+    archived: datetime.datetime | None = sqlmodel.Field(
+        default=None, sa_column=sqlalchemy.Column(UTCDateTime, nullable=True)
+    )
+    created: datetime.datetime = sqlmodel.Field(
+        default_factory=lambda: datetime.datetime.now(datetime.UTC),
+        sa_column=sqlalchemy.Column(UTCDateTime, nullable=False),
+    )
+
+
 # DistRule:
 class DistRule(sqlmodel.SQLModel, table=True):
     # One tunable the dist watcher's decomposer reads. The kind says how to read the row;

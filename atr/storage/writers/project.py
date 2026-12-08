@@ -573,6 +573,18 @@ class FoundationAdmin(FoundationCommitter):
             raise storage.AccessError("Not authorized", status=403)
         self.__asf_uid = asf_uid
 
+    async def create(self, committee_key: safe.CommitteeKey, display_name: str, project_key: safe.ProjectKey) -> None:
+        # A project for a committee the admin needn't belong to, built the way a member's own is
+        if await self.__data.committee(key=str(committee_key)).get() is None:
+            raise storage.AccessError(f"Committee {committee_key} not found", status=404)
+        await _build_and_add_project(self.__data, self.__asf_uid, committee_key, display_name, project_key)
+        await self.__data.commit()
+        self.__write_as.append_to_audit_log(
+            asf_uid=self.__asf_uid,
+            committee_key=str(committee_key),
+            project_key=str(project_key),
+        )
+
     async def quota_limits_set(self, project_key: safe.ProjectKey, limits: quota.Limits) -> None:
         project = await self.__data.project(key=str(project_key)).demand(
             storage.AccessError(f"Project {project_key} not found", status=404)

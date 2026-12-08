@@ -112,6 +112,35 @@ async def test_archive_succeeds_and_writes_lifecycle_event():
 
 
 @pytest.mark.asyncio
+async def test_a_system_archive_is_dated_when_the_files_left_dist_where_that_is_known():
+    # A release filed after its files left dist is archived as of then, and the event is
+    # published now
+    left = datetime.datetime(2026, 12, 5, tzinfo=datetime.UTC)
+    mock_data = mock.MagicMock()
+    mock_data.release = mock.MagicMock(return_value=ReleaseQuery(_archive_candidate(version="1.0.0")))
+    mock_data.task = mock.MagicMock(return_value=ReleaseQuery(None))
+    update_result = mock.MagicMock()
+    update_result.rowcount = 1
+    mock_data.execute_query = mock.AsyncMock(return_value=update_result)
+    mock_data.commit = mock.AsyncMock()
+    mock_write = mock.MagicMock()
+    mock_write.authorisation.asf_uid = "system"
+    admin = release.FoundationAdmin(mock_write, mock.MagicMock(), mock_data)
+
+    error = await admin.archive(safe.ProjectKey("example"), safe.VersionKey("1.0.0"), left)
+
+    assert error is None
+    statement = mock_data.execute_query.await_args.args[0]
+    assert statement.compile().params["archived"] == left
+    added_args = [call.args[0] for call in mock_data.add.call_args_list]
+    (event,) = [a for a in added_args if isinstance(a, sql.LifecycleEvent)]
+    assert event.effective == left
+    assert event.published > left
+    # A dist watcher archive queues no removal, the files having already left dist
+    assert not [a for a in added_args if isinstance(a, sql.Task) and a.task_type is sql.TaskType.SVN_UNPUBLISH]
+
+
+@pytest.mark.asyncio
 async def test_archive_enqueues_svn_unpublish_when_published(monkeypatch):
     # Archiving a release that ATR published should queue its removal from dist
     monkeypatch.setattr(config.get(), "SVN_PUBLISH_URL", _PUBLISH_URL, raising=False)

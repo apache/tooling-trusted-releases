@@ -250,6 +250,7 @@ class WriteAsCommitteeMember(WriteAsReleaseManager):
         self.cache = writers.cache.CommitteeMember(write, self, data, committee_key)
         self.checks = writers.checks.CommitteeMember(write, self, data, committee_key)
         self.committee = writers.committee.CommitteeMember(write, self, data, committee_key)
+        self.dist_held = writers.dist_held.CommitteeMember(write, self, data, committee_key)
         self.distributions = writers.distributions.CommitteeMember(write, self, data, committee_key)
         self.keys = writers.keys.CommitteeMember(write, self, data, committee_key)
         self.mail = writers.mail.CommitteeMember(write, self, data, committee_key)
@@ -285,6 +286,7 @@ class WriteAsFoundationAdmin(WriteAsFoundationCommitter):
         super().__init__(write, data)
         self.banner = writers.banner.FoundationAdmin(write, self, data)
         self.catalogue = writers.catalogue.FoundationAdmin(write, self, data)
+        self.dist_held = writers.dist_held.FoundationAdmin(write, self, data)
         self.dist_rule = writers.dist_rule.FoundationAdmin(write, self, data)
         self.distributions = writers.distributions.FoundationAdmin(write, self, data)
         self.policy = writers.policy.FoundationAdmin(write, self, data)
@@ -353,6 +355,10 @@ class WriteAsDistCatalogService(WriteAsSystemService):
     def __init__(self, write: Write, data: db.Session):
         super().__init__(write, data)
         admin = WriteAsFoundationAdmin(write, data)
+        self.dist_held_catalogued = admin.dist_held.catalogued
+        self.dist_held_hold = admin.dist_held.hold
+        self.dist_held_join = admin.dist_held.join
+        self.dist_held_left_dist = admin.dist_held.left_dist
         self.release_archive = admin.release.archive
         self.release_catalogue_release = admin.release.catalogue_release
         self.release_notify_archived = admin.release.notify_archived

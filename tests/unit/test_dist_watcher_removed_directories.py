@@ -191,6 +191,33 @@ async def test_one_of_two_sources_deleted_as_a_file_keeps_the_release_current(se
 
 
 @pytest.mark.asyncio
+async def test_the_last_source_deleted_after_an_earlier_one_retires_the_release(sessionmaker, monkeypatch) -> None:
+    # The .zip went in an earlier commit, which left its row as it was, so dist is asked as of
+    # this one. A commit with no revision to ask at, or a failed read, keeps the release current
+    on_dist = mock.AsyncMock(return_value=False)
+    monkeypatch.setattr(catalog.svn, "path_exists", on_dist)
+    async with sessionmaker() as data:
+        await _project(data, "roller", "roller")
+        await _release(
+            data,
+            "roller",
+            "6.1.8",
+            ("roller/roller-6.1/v6.1.8", "source.tar.gz", _SOURCE),
+            ("roller/roller-6.1/v6.1.8", "source.zip", _SOURCE),
+        )
+        tar_file = ("roller/roller-6.1/v6.1.8", "roller-6.1.8-source.tar.gz")
+        unasked = await catalog._resolve_removed_file(data, *tar_file, set(), {tar_file})
+        last = await catalog._resolve_removed_file(data, *tar_file, set(), {tar_file}, 42)
+        on_dist.side_effect = RuntimeError("svn unreachable")
+        unread = await catalog._resolve_removed_file(data, *tar_file, set(), {tar_file}, 42)
+    assert (last is not None) and (last[2] == "roller-6.1.8")
+    url, revision = on_dist.await_args.args
+    assert url.endswith("/release/roller/roller-6.1/v6.1.8/roller-6.1.8-source.zip")
+    assert revision == 42
+    assert (unasked, unread) == (None, None)
+
+
+@pytest.mark.asyncio
 async def test_an_already_archived_release_is_left(sessionmaker) -> None:
     async with sessionmaker() as data:
         await _project(data, "httpd", "httpd")
@@ -235,7 +262,7 @@ async def test_a_version_directory_moved_in_one_commit_is_not_archived(sessionma
         moved = catalog._ReleaseFiles("asyncband", None, "1.0.0")
         moved.files.append(("asyncband/1.0.0", "src.tar.gz", classify.FileType.SOURCE))
         moved.has_source = True
-        _releases, _supersessions, archives = await catalog._resolve_changes(
+        _releases, _supersessions, archives, _held = await catalog._resolve_changes(
             dist_rules.empty(),
             data,
             added={("asyncband", None, "1.0.0"): moved},
@@ -251,7 +278,7 @@ async def test_a_deleted_version_directory_archives_through_the_resolve_pass(ses
         await _project(data, "httpd", "httpd")
         await _release(data, "httpd", "2.4.6", ("httpd/2.4.6", "src.tar.gz", _SOURCE))
         changes = catalog._structural_changes(dist_rules.empty(), {"release/httpd/2.4.6/": {"flags": "D "}})
-        _releases, _supersessions, archives = await catalog._resolve_changes(
+        _releases, _supersessions, archives, _held = await catalog._resolve_changes(
             dist_rules.empty(), data, changes.added, changes.removed_dirs, changes.removed_files
         )
     assert [(str(project_key), str(version)) for project_key, version in archives] == [("httpd", "2.4.6")]

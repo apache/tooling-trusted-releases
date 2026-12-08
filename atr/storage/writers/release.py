@@ -118,13 +118,15 @@ async def archive_release_core(
     version_key: safe.VersionKey,
     release: sql.Release,
     source: sql.ArchiveSource,
+    when: datetime.datetime | None = None,
 ) -> str | None:
     # Only an announced release can be archived. The source is recorded so the removal
     # from SVN can be gated on it and a restore can refuse a release whose files have left dist.
+    # The archive date is now, unless the files are known to have left dist earlier
     if release.phase != sql.ReleasePhase.RELEASE:
         return f"Release {project_key!s} {version_key!s} is not in the release phase"
 
-    archive_date = datetime.datetime.now(datetime.UTC)
+    archive_date = when or datetime.datetime.now(datetime.UTC)
     via = sql.validate_instrumented_attribute
     update_stmt = (
         sqlmodel.update(sql.Release)
@@ -149,7 +151,7 @@ async def archive_release_core(
             version_key=release.key,
             event=sql.LifecycleEventType.ARCHIVE,
             effective=archive_date,
-            published=archive_date,
+            published=datetime.datetime.now(datetime.UTC),
         )
     )
     # Archiving flips a release from current to archived, so the catalog site
@@ -1829,10 +1831,12 @@ class FoundationAdmin(FoundationCommitter):
         self,
         project_key: safe.ProjectKey,
         version_key: safe.VersionKey,
+        when: datetime.datetime | None = None,
     ) -> str | None:
         """Archive an announced release as the system.
 
-        Used by the dist watcher when a release directory leaves the dist area.
+        Used by the dist watcher when a release directory leaves the dist area, and when
+        filing a release whose files had already left, which passes the date they left.
         """
         release = await self.__data.release(
             project_key=str(project_key),
@@ -1849,6 +1853,7 @@ class FoundationAdmin(FoundationCommitter):
             version_key,
             release,
             sql.ArchiveSource.DIST_WATCHER,
+            when,
         )
 
     async def catalogue_release(

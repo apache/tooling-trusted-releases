@@ -60,16 +60,16 @@ async def sessionmaker() -> AsyncIterator[sqlalchemy.ext.asyncio.async_sessionma
 async def test_a_release_is_found_under_another_spelling(sessionmaker) -> None:
     async with sessionmaker() as data:
         await _seed(data, "3.0.0-M3")
-        found = await catalog._catalogued_release(data, "tomcat", "3.0.0-m3")
+        found = await catalog.catalogued_release(data, "tomcat", "3.0.0-m3")
     assert (found is not None) and (found.version == "3.0.0-M3")
 
 
 @pytest.mark.asyncio
-async def test_a_twin_resolves_to_the_spelling_the_commit_writes(sessionmaker) -> None:
+async def test_a_twin_resolves_to_the_spelling_asked_for(sessionmaker) -> None:
     async with sessionmaker() as data:
         await _seed(data, "2.0.0-M1", "2.0.0-m1")
-        upper = await catalog._catalogued_release(data, "tomcat", "2.0.0-M1")
-        lower = await catalog._catalogued_release(data, "tomcat", "2.0.0-m1")
+        upper = await catalog.catalogued_release(data, "tomcat", "2.0.0-M1")
+        lower = await catalog.catalogued_release(data, "tomcat", "2.0.0-m1")
     assert (upper is not None) and (upper.version == "2.0.0-M1")
     assert (lower is not None) and (lower.version == "2.0.0-m1")
 
