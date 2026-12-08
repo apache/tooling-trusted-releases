@@ -793,23 +793,24 @@ async def jwt_create(
     The payload must include a valid PAT.
     """
     # Expects {"asfuid": "uid", "pat": "pat-token"}
-    # Returns {"asfuid": "uid", "jwt": "jwt-token"}
+    # Returns {"asfuid": "uid", "jwt": "jwt-token", "expires": 1713547200}
     asf_uid = data.asfuid
     log.set_asf_uid(asf_uid)
     client_ip = quart.request.remote_addr
     # System tokens take a service-identity context, not the LDAP-backed write().
     if await storage.pat_is_system(data.pat):
         async with storage.write_as_system(storage.WriteAsJwtMintService) as wajms:
-            jwt = await wajms.tokens_issue_system_jwt(data.pat, client_ip)
+            token = await wajms.tokens_issue_system_jwt(data.pat, client_ip)
     else:
         async with storage.write(asf_uid) as write:
             wafc = write.as_foundation_committer()
-            jwt = await wafc.tokens.issue_jwt(data.pat, client_ip)
+            token = await wafc.tokens.issue_jwt(data.pat, client_ip)
 
     return models.api.JwtCreateResults(
         endpoint="/jwt/create",
         asfuid=data.asfuid,
-        jwt=jwt,
+        jwt=token.jwt,
+        expires=token.expires,
     ).model_dump(mode="json"), 200
 
 

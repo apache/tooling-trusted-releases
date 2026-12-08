@@ -209,10 +209,10 @@ Content-Type: application/json
 {"asfuid": "username", "pat": "pat_token_value"}
 ```
 
-On success, the response contains a JWT:
+On success, the response contains a JWT and the time it expires, in seconds since the Unix epoch:
 
 ```json
-{"asfuid": "username", "jwt": "jwt_token_value"}
+{"asfuid": "username", "jwt": "jwt_token_value", "expires": 1713547200}
 ```
 
 JWTs have the following properties:

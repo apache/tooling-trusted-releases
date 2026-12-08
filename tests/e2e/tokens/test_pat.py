@@ -17,6 +17,7 @@
 
 import json
 import os
+import time
 from typing import Final
 
 from playwright.sync_api import Page
@@ -36,4 +37,6 @@ def test_test_pat_mints_pat_accepted_by_jwt_create(page: Page) -> None:
         data=json.dumps({"asfuid": "test", "pat": plaintext}),
     )
     assert jwt_response.ok
-    assert jwt_response.json()["jwt"]
+    results = jwt_response.json()
+    assert results["jwt"]
+    assert results["expires"] > time.time()
