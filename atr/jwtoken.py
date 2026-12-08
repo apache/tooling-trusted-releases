@@ -77,6 +77,12 @@ class GitHubEventError(errors.ASFQuartException):
 
 
 @dataclasses.dataclass(frozen=True)
+class IssuedToken:
+    jwt: str
+    expires: int
+
+
+@dataclasses.dataclass(frozen=True)
 class ProjectToken:
     jwt: str
     jti: str
@@ -129,7 +135,7 @@ def bearer_subject(request: quart.Request) -> str | None:
     return subject if isinstance(subject, str) else None
 
 
-def issue(uid: str, *, ttl: int = _ATR_JWT_TTL, pat_hash: str | None = None, system: bool = False) -> str:
+def issue(uid: str, *, ttl: int = _ATR_JWT_TTL, pat_hash: str | None = None, system: bool = False) -> IssuedToken:
     # audit_guidance no explicit typ header or token_type claim is added: the aud claim (_ATR_JWT_AUDIENCE)
     # already acts as an explicit token type discriminator, and every ATR JWT is verified by a single
     # internal verifier — the RFC 9068 typ header is relevant to multi-issuer OAuth2 RS deployments,
@@ -141,7 +147,10 @@ def issue(uid: str, *, ttl: int = _ATR_JWT_TTL, pat_hash: str | None = None, sys
     if system:
         payload["atr_sys"] = True
     log.auth_event("jwt_issuance", uid, pat_hash=pat_hash if pat_hash else None)
-    return jwt.encode(payload, _signing_key(), algorithm=_ALGORITHM)
+    return IssuedToken(
+        jwt=jwt.encode(payload, _signing_key(), algorithm=_ALGORITHM),
+        expires=int(payload["exp"].timestamp()),
+    )
 
 
 def issue_for_project(uid: str, project_key: safe.ProjectKey) -> ProjectToken:

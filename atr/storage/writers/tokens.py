@@ -117,7 +117,7 @@ class FoundationCommitter(GeneralPublic):
             )
             await self.__write_as.mail.send(message, mail.MailFooterCategory.AUTO)
 
-    async def issue_jwt(self, pat_text: str, client_ip: str | None) -> str:
+    async def issue_jwt(self, pat_text: str, client_ip: str | None) -> jwtoken.IssuedToken:
         pat_hash = hash_pat(pat_text)
         pat = await self.__data.personal_access_token(pat_hash, asfuid=self.__asf_uid).get()
         if (pat is None) or pat.is_expired or (not pat.allows_ip(client_ip)):
@@ -135,7 +135,7 @@ class FoundationCommitter(GeneralPublic):
             log.auth_failure("jwt_issuance", "account_deleted_or_banned", self.__asf_uid)
             raise storage.AccessError("Authentication failed", status=401)
 
-        issued_jwt = jwtoken.issue(self.__asf_uid, pat_hash=pat_hash)
+        token = jwtoken.issue(self.__asf_uid, pat_hash=pat_hash)
         log.auth_event("jwt_issued", self.__asf_uid, pat_hash=pat_hash)
         pat.last_used = datetime.datetime.now(datetime.UTC)
         await self.__data.commit()
@@ -143,7 +143,7 @@ class FoundationCommitter(GeneralPublic):
             asf_uid=self.__asf_uid,
             pat_hash=pat_hash,
         )
-        return issued_jwt
+        return token
 
 
 class CommitteeParticipant(FoundationCommitter):
@@ -307,7 +307,7 @@ class FoundationAdmin(FoundationCommitter):
         log.auth_event("system_pat_issuance", self.__asf_uid, pat_hash=token_hash, name=label)
         return datatypes.PersonalAccessTokenSafe.from_sql(pat)
 
-    async def issue_system_jwt(self, pat_text: str, client_ip: str | None) -> str:
+    async def issue_system_jwt(self, pat_text: str, client_ip: str | None) -> jwtoken.IssuedToken:
         # No asfuid filter; a system PAT has no owning user.
         pat_hash = hash_pat(pat_text)
         pat = await self.__data.personal_access_token(pat_hash, is_system=True).get()
@@ -320,7 +320,7 @@ class FoundationAdmin(FoundationCommitter):
             )
             raise storage.AccessError("Authentication failed", status=401)
 
-        issued_jwt = jwtoken.issue(constants.SYSTEM_SERVICE_UID, pat_hash=pat_hash, system=True)
+        token = jwtoken.issue(constants.SYSTEM_SERVICE_UID, pat_hash=pat_hash, system=True)
         log.auth_event(
             "jwt_issued",
             constants.SYSTEM_SERVICE_UID,
@@ -337,7 +337,7 @@ class FoundationAdmin(FoundationCommitter):
             pat_owner=pat.created_by,
             name=pat.label,
         )
-        return issued_jwt
+        return token
 
     async def list_system_tokens(self) -> list[datatypes.PersonalAccessTokenSafe]:
         tokens = await (

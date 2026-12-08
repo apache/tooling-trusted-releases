@@ -25,6 +25,7 @@ import quart
 import atr.blueprints.common as common
 import atr.config as config
 import atr.get.tokens
+import atr.jwtoken as jwtoken
 import atr.models.sql as sql
 import atr.post.tokens
 import atr.sessions as sessions
@@ -45,7 +46,7 @@ def token_routes(monkeypatch):
     reader.tokens.most_recent_jwt_pat = mock.AsyncMock(return_value=None)
     monkeypatch.setattr(storage, "read_as_foundation_committer", lambda: contextlib.nullcontext(reader))
     writer = mock.MagicMock()
-    issue_jwt = mock.AsyncMock(return_value="issued-jwt")
+    issue_jwt = mock.AsyncMock(return_value=jwtoken.IssuedToken(jwt="issued-jwt", expires=99))
     writer.as_foundation_committer.return_value.tokens.issue_jwt = issue_jwt
     monkeypatch.setattr(storage, "write", lambda _: contextlib.nullcontext(writer))
     render = mock.AsyncMock(return_value="tokens page")

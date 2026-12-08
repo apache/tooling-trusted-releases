@@ -32,18 +32,18 @@ def _fixed_signing_key(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def test_bearer_subject_returns_sub_of_valid_token() -> None:
-    token = jwtoken.issue("alice")
+    token = jwtoken.issue("alice").jwt
     assert await _bearer_subject(f"Bearer {token}") == "alice"
 
 
 async def test_bearer_subject_rejects_token_with_wrong_signature() -> None:
-    claims = jwt.decode(jwtoken.issue("alice"), options={"verify_signature": False})
+    claims = jwt.decode(jwtoken.issue("alice").jwt, options={"verify_signature": False})
     forged = jwt.encode(claims, "b" * 64, algorithm="HS256")
     assert await _bearer_subject(f"Bearer {forged}") is None
 
 
 async def test_bearer_subject_rejects_expired_token() -> None:
-    token = jwtoken.issue("alice", ttl=-3600)
+    token = jwtoken.issue("alice", ttl=-3600).jwt
     assert await _bearer_subject(f"Bearer {token}") is None
 
 

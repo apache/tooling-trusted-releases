@@ -50,8 +50,8 @@ async def jwt_post(session: web.Committer, _tokens_jwt: Literal["tokens/jwt"]) -
 
     async with storage.write(session) as write:
         wafc = write.as_foundation_committer()
-        jwt_token = await wafc.tokens.issue_jwt(form.pat, quart.request.remote_addr)
-    response = web.TextResponse(jwt_token)
+        token = await wafc.tokens.issue_jwt(form.pat, quart.request.remote_addr)
+    response = web.TextResponse(token.jwt)
     response.headers["Cache-Control"] = "no-store"
     return response
 

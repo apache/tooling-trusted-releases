@@ -62,7 +62,7 @@ PATs can’t call the API directly. A PAT can optionally be bound to one IP addr
 curl -sS https://releases.apache.org/api/jwt/create \
   -H 'Content-Type: application/json' \
   -d '{"asfuid": "alice", "pat": "YOUR_PAT"}'
-# {"asfuid": "alice", "jwt": "eyJ..."}
+# {"asfuid": "alice", "jwt": "eyJ...", "expires": 1713547200}
 ```
 
 ### Get a JWT with Python
@@ -92,7 +92,7 @@ atr jwt refresh         # the client renews the JWT itself afterwards
 ### JWT details
 
 * Algorithm HS256, 30-minute lifetime, stateless. Verification allows two minutes of clock skew.
-* In long-running scripts, re-exchange your PAT every 30 minutes.
+* In long-running scripts, re-exchange your PAT before `expires`, which is in seconds since the Unix epoch.
 * If the account is banned or removed in LDAP, its PATs are rejected.
 
 ### Auth labels used in the endpoint tables

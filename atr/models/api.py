@@ -436,6 +436,7 @@ class JwtCreateResults(schema.Strict):
     endpoint: Literal["/jwt/create"] = schema.alias("endpoint")
     asfuid: str = schema.example("user")
     jwt: str = schema.example("eyJhbGciOiJIUzI1[...]mMjLiuyu5CSpyHI=")
+    expires: int = schema.example(1713547200)
 
 
 class KeyAddArgs(schema.Strict):
