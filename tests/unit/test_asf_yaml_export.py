@@ -124,7 +124,10 @@ def test_export_gives_each_cycle_the_settings_it_has_of_its_own() -> None:
             settings={
                 "min_hours": 120,
                 "source_excludes_rat": ["docs/**"],
-                "recipient_defaults": {"vote": {"to": "dev@tooling.apache.org", "cc": [], "bcc": []}},
+                "recipient_defaults": {
+                    "vote": {"to": "dev@tooling.apache.org", "cc": [], "bcc": []},
+                    "vote_result": {"to": "", "cc": ["users@tooling.apache.org"], "bcc": []},
+                },
             },
         ),
     ]
@@ -136,6 +139,7 @@ def test_export_gives_each_cycle_the_settings_it_has_of_its_own() -> None:
             "min_hours": "120",
             "source_excludes_rat": ["docs/**"],
             "vote_recipients": {"to": "dev@tooling.apache.org"},
+            "vote_result_recipients": {"cc": ["users@tooling.apache.org"]},
         },
         "9.0": {"auto_archive_prior_release": "false"},
     }
@@ -371,6 +375,7 @@ def test_export_reproduces_every_field() -> None:
         recipients={
             sql.RecipientAction.VOTE: {"to": "private@tooling.apache.org", "cc": ["dev@tooling.apache.org"]},
             sql.RecipientAction.ANNOUNCE: {"to": "announce@apache.org"},
+            sql.RecipientAction.VOTE_RESULT: {"bcc": ["private@tooling.apache.org"]},
         },
         release_policy=_FakePolicy(),
     )
@@ -404,6 +409,7 @@ def test_export_reproduces_every_field() -> None:
             "policy": {
                 "vote_recipients": {"to": "private@tooling.apache.org", "cc": ["dev@tooling.apache.org"]},
                 "announce_recipients": {"to": "announce@apache.org"},
+                "vote_result_recipients": {"bcc": ["private@tooling.apache.org"]},
             },
             "features": {"atr_sync": "true"},
         }

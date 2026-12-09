@@ -19,9 +19,10 @@
 
 document.addEventListener("change", (event) => {
 	const box = event.target;
-	if (!box.matches("input[name='email_cc'], input[name='email_bcc']")) return;
+	if (!box.matches("table[data-cc-bcc-grid] input[type='checkbox']")) return;
 	if (!box.checked) return;
-	const name = box.name === "email_cc" ? "email_bcc" : "email_cc";
-	const partner = box.closest("tr").querySelector(`input[name='${name}']`);
+	// Each row has two boxes, the cc and the bcc
+	const boxes = box.closest("tr").querySelectorAll("input[type='checkbox']");
+	const partner = [...boxes].find((other) => other !== box);
 	(partner.disabled ? box : partner).checked = false;
 });

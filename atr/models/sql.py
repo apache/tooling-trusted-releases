@@ -471,6 +471,8 @@ class RecipientAction(enum.StrEnum):
     # Keys under ReleasePolicy.recipient_defaults
     VOTE = "vote"
     ANNOUNCE = "announce"
+    # The result replies to the vote thread, so only its cc and bcc are used
+    VOTE_RESULT = "vote_result"
 
 
 class LifecycleEventType(enum.StrEnum):
@@ -2697,7 +2699,7 @@ class Artifact(sqlmodel.SQLModel, table=True):
 # ReleasePolicy: Project
 class ReleasePolicy(sqlmodel.SQLModel, table=True):
     id: int = sqlmodel.Field(default=None, primary_key=True)
-    # Default email recipients per action, keyed by action ("vote", "announce").
+    # Default email recipients per action, keyed by action ("vote", "announce", "vote_result").
     # Each entry is {"to": str, "cc": list[str], "bcc": list[str]}. Stored values
     # are advisory: any address that isn't permitted at send time is dropped.
     recipient_defaults: dict[str, Any] = sqlmodel.Field(

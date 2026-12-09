@@ -344,6 +344,18 @@ project:
         to: dev@example.apache.org
 ```
 
+The recipient blocks are `vote_recipients`, `announce_recipients` and `vote_result_recipients`. The
+first two take `to`, `cc` and `bcc`. A vote result always goes to the recipients of the vote, so
+`vote_result_recipients` takes only the `cc` and `bcc` to add:
+
+```yaml
+project:
+  policy:
+    vote_result_recipients:
+      cc:
+        - users@example.apache.org
+```
+
 A `cycles` block is always complete, whichever sync mode the file uses. A cycle it leaves out loses
 its settings, and a key left out of a cycle uses the project's value. A cycle has to be one that a
 release is in, or one that the version scheme allows. Without a `cycles` block, the settings that

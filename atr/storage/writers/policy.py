@@ -41,6 +41,7 @@ _NULLABLE_POLICY_FIELDS: Final = frozenset({"min_hours"})
 _RECIPIENT_API_FIELDS: Final[dict[str, models.sql.RecipientAction]] = {
     "vote_recipients": models.sql.RecipientAction.VOTE,
     "announce_recipients": models.sql.RecipientAction.ANNOUNCE,
+    "vote_result_recipients": models.sql.RecipientAction.VOTE_RESULT,
 }
 # The release policy fields each form edits, which are the ones it can override for a cycle
 _COMPOSE_FIELDS: Final = frozenset(
@@ -172,11 +173,9 @@ class ReleaseManager(CommitteeParticipant):
         # The form is applied to a copy of what the cycle uses, and what then differs from the project is kept
         effective = overrides.applied_to(release_policy)
         before = dict(effective.recipient_defaults)
-        fields, action = self.__apply_form(form, project, effective)
-        if (action is not None) and (form.variant != "compose"):
-            await _check_recipients(
-                self.__data, project, action, [form.email_to, *form.email_cc, *form.email_bcc], before, self.__asf_uid
-            )
+        fields, recipients = self.__apply_form(form, project, effective)
+        for action, addresses in recipients.items():
+            await _check_recipients(self.__data, project, action, addresses, before, self.__asf_uid)
         settings = dict(overrides.settings)
         for field in fields:
             value = getattr(effective, field)
@@ -184,7 +183,7 @@ class ReleaseManager(CommitteeParticipant):
                 settings.pop(field, None)
             else:
                 settings[field] = value.value if isinstance(value, models.sql.LicenseCheckMode) else value
-        if action is not None:
+        for action in recipients:
             _recipient_override(settings, release_policy, effective, action)
         await self.__cycle_overrides_store(overrides, settings, operation="edit", field=None)
 
@@ -380,14 +379,8 @@ class ReleaseManager(CommitteeParticipant):
         project, release_policy = await self.__get_or_create_policy(project_key)
         before = dict(release_policy.recipient_defaults)
         self.__apply_vote(form, project, release_policy)
-        await _check_recipients(
-            self.__data,
-            project,
-            models.sql.RecipientAction.VOTE,
-            [form.email_to, *form.email_cc, *form.email_bcc],
-            before,
-            self.__asf_uid,
-        )
+        for action, addresses in _vote_form_recipients(form).items():
+            await _check_recipients(self.__data, project, action, addresses, before, self.__asf_uid)
         await self.__commit_and_log(str(str(project_key)))
 
     def __apply_compose(
@@ -421,17 +414,18 @@ class ReleaseManager(CommitteeParticipant):
         form: shared.projects.CyclePolicyForm,
         project: models.sql.Project,
         release_policy: models.sql.ReleasePolicy,
-    ) -> tuple[frozenset[str], models.sql.RecipientAction | None]:
-        # Returns the policy fields the form covers, and the action whose recipients it sets.
+    ) -> tuple[frozenset[str], dict[models.sql.RecipientAction, list[str]]]:
+        # Returns the policy fields the form covers, and the recipients it sets, by action.
         # The forms can't be imported here, so the variant tells them apart
         if form.variant == "compose":
             self.__apply_compose(form, release_policy)
-            return _COMPOSE_FIELDS, None
+            return _COMPOSE_FIELDS, {}
         if form.variant == "finish":
             self.__apply_finish(form, project, release_policy)
-            return _FINISH_FIELDS, models.sql.RecipientAction.ANNOUNCE
+            announce = [form.email_to, *form.email_cc, *form.email_bcc]
+            return _FINISH_FIELDS, {models.sql.RecipientAction.ANNOUNCE: announce}
         self.__apply_vote(form, project, release_policy)
-        return _VOTE_FIELDS, models.sql.RecipientAction.VOTE
+        return _VOTE_FIELDS, _vote_form_recipients(form)
 
     def __apply_vote(
         self,
@@ -441,6 +435,9 @@ class ReleaseManager(CommitteeParticipant):
     ) -> None:
         _set_recipient_defaults(
             release_policy, models.sql.RecipientAction.VOTE, form.email_to, form.email_cc, form.email_bcc
+        )
+        _set_recipient_defaults(
+            release_policy, models.sql.RecipientAction.VOTE_RESULT, "", form.result_cc, form.result_bcc
         )
         self.__set_min_hours(form.min_hours, project, release_policy)
         release_policy.release_checklist = form.release_checklist or ""
@@ -662,7 +659,7 @@ def _apply_policy_update(release_policy: models.sql.ReleasePolicy, update: model
                 _set_recipient_defaults(
                     release_policy,
                     action,
-                    str(recipients.to) if recipients.to else "",
+                    recipients.to_address(),
                     [str(address) for address in recipients.cc],
                     [str(address) for address in recipients.bcc],
                 )
@@ -810,13 +807,23 @@ def _recipient_override(
     empty = {"to": "", "cc": [], "bcc": []}
     entry = effective.recipient_defaults.get(action.value) or empty
     recipients = dict(settings.get("recipient_defaults") or {})
-    if entry == (release_policy.recipient_defaults.get(action.value) or empty):
+    if _same_recipients(entry, release_policy.recipient_defaults.get(action.value) or empty):
         recipients.pop(action.value, None)
     else:
         recipients[action.value] = entry
     settings.pop("recipient_defaults", None)
     if recipients:
         settings["recipient_defaults"] = recipients
+
+
+def _same_recipients(entry: dict[str, Any], other: dict[str, Any]) -> bool:
+    # Neither the order nor the case of the addresses makes them different recipients
+    if (entry.get("to") or "").lower() != (other.get("to") or "").lower():
+        return False
+    return all(
+        {address.lower() for address in entry.get(part) or []} == {address.lower() for address in other.get(part) or []}
+        for part in ("cc", "bcc")
+    )
 
 
 def _set_recipient_defaults(
@@ -860,3 +867,11 @@ def _validate_template_fields(update: models.api.PolicyUpdateArgs, fields_to_upd
             value = getattr(update, template_field)
             if value is not None:
                 construct.validate_template_variables(value, names)
+
+
+def _vote_form_recipients(form: shared.projects.VotePolicyForm) -> dict[models.sql.RecipientAction, list[str]]:
+    # Recipients from the vote settings form, by action
+    return {
+        models.sql.RecipientAction.VOTE: [form.email_to, *form.email_cc, *form.email_bcc],
+        models.sql.RecipientAction.VOTE_RESULT: [*form.result_cc, *form.result_bcc],
+    }

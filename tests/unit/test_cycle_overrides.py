@@ -129,6 +129,16 @@ async def test_edit_keeps_only_what_differs_from_the_project(data: db.Session) -
     assert await _stored(data, "10.1") == {"start_vote_template": "Ten one template"}
 
 
+async def test_edit_does_not_override_recipients_that_differ_only_in_order(data: db.Session) -> None:
+    await _sync_policy(data, {"cc": ["users@alpha.apache.org", "Private@alpha.apache.org"]})
+
+    await _writer(data).cycle_overrides_edit(
+        _vote_form("10.1", min_hours=120, result_cc=["private@alpha.apache.org", "users@alpha.apache.org"])
+    )
+
+    assert await _stored(data, "10.1") == {"min_hours": 120}
+
+
 async def test_edit_of_a_cycle_no_release_is_in_yet_is_stored(data: db.Session) -> None:
     await _writer(data).cycle_overrides_edit(_vote_form("11.0", min_hours=120))
 
@@ -168,6 +178,19 @@ async def test_edit_stores_recipients_for_the_one_action(data: db.Session) -> No
     assert await _stored(data, "10.1") == {
         "recipient_defaults": {"vote": {"to": "dev-10@alpha.apache.org", "cc": [], "bcc": []}}
     }
+
+
+async def test_edit_stores_result_recipients_apart_from_the_vote_recipients(data: db.Session) -> None:
+    await _writer(data).cycle_overrides_edit(_vote_form("10.1", result_cc=["users@alpha.apache.org"]))
+
+    assert await _stored(data, "10.1") == {
+        "recipient_defaults": {"vote_result": {"to": "", "cc": ["users@alpha.apache.org"], "bcc": []}}
+    }
+    settings = await interaction.release_settings(await _release_row(data, "10.1.5"), data)
+    assert settings.policy_recipients(sql.RecipientAction.VOTE_RESULT) == ("", ["users@alpha.apache.org"], [])
+    assert "users@alpha.apache.org" in util.permitted_vote_result_recipients(
+        "alice", "alpha.apache.org", settings=settings
+    )
 
 
 async def test_move_hands_the_overrides_to_another_cycle(data: db.Session) -> None:
@@ -312,6 +335,20 @@ async def test_sync_gives_a_cycle_a_blank_value_where_the_project_has_one(data: 
     }
 
 
+async def test_sync_gives_a_cycle_result_recipients(data: db.Session) -> None:
+    changed = await _sync(data, {"10.1": {"vote_result_recipients": {"bcc": ["private@alpha.apache.org"]}}})
+
+    assert changed == ["10.1"]
+    assert await _stored(data, "10.1") == {
+        "recipient_defaults": {"vote_result": {"to": "", "cc": [], "bcc": ["private@alpha.apache.org"]}}
+    }
+
+
+async def test_sync_refuses_result_recipients_on_another_domain(data: db.Session) -> None:
+    with pytest.raises(storage.AccessError, match="must be on 'alpha"):
+        await _sync(data, {"10.1": {"vote_result_recipients": {"cc": ["dev@beta.apache.org"]}}})
+
+
 async def test_sync_makes_the_given_cycles_the_only_ones(data: db.Session) -> None:
     await _sync(data, {"10.1": {"min_hours": 120, "start_vote_template": "Ten one"}, "9.0": {"min_hours": 100}})
 
@@ -392,18 +429,29 @@ async def _sync(data: db.Session, given: dict[str, dict]) -> list[str]:
     return changed
 
 
+async def _sync_policy(data: db.Session, vote_result_recipients: dict) -> None:
+    writer = policy_writer.FoundationAdmin(mock.MagicMock(), mock.MagicMock(), data)
+    update = api.PolicyUpdateArgs.model_validate(
+        {"project": "example", "vote_result_recipients": vote_result_recipients}
+    )
+    await writer.edit_no_commit(_PROJECT, update)
+    await data.commit()
+
+
 def _vote_form(
     cycle: str,
     *,
     start_vote_template: str = _VOTE_TEMPLATE,
     min_hours: int = 96,
     email_to: str = "dev@alpha.apache.org",
+    result_cc: list[str] | None = None,
 ) -> shared_projects.VotePolicyForm:
     return shared_projects.VotePolicyForm(
         csrf_token="test",
         project_key=_PROJECT,
         cycle=cycle,
         email_to=email_to,
+        result_cc=result_cc or [],
         min_hours=min_hours,
         release_checklist="",
         vote_comment_template="",

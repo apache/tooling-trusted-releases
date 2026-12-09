@@ -682,22 +682,7 @@ class ReleaseManager(CommitteeParticipant):
                 raise storage.AccessError("The vote has not been announced, so it cannot be forced", status=409)
         else:
             self.__write.ensure_release_writable(release)
-        if release.expedited:
-            additional_cc = []
-            additional_bcc = []
-        additions = (additional_cc or []) + (additional_bcc or [])
-        if (release.committee is not None) and additions:
-            permitted = set(
-                util.permitted_voting_recipients(
-                    self.__asf_uid,
-                    release.committee.list_domain,
-                    settings=await interaction.release_settings(release, self.__data),
-                    dev_lists=await interaction.committee_dev_lists(release.committee, self.__data),
-                )
-            )
-            for address in additions:
-                if address not in permitted:
-                    raise storage.AccessError(f"Invalid recipient selection: {address}", status=400)
+        additional_cc, additional_bcc = await self.__result_additions(release, additional_cc, additional_bcc)
         if (expected_vote_mode is not None) and (release.effective_vote_mode != expected_vote_mode):
             raise storage.AccessError("The resolve form is stale, please refresh and try again", status=409)
         # Template fetched now and passed in to avoid fetches while holding the write lock
@@ -982,6 +967,31 @@ class ReleaseManager(CommitteeParticipant):
             project_key=release.project_key,
             version_key=release.version,
         )
+
+    async def __result_additions(
+        self, release: sql.Release, additional_cc: list[str] | None, additional_bcc: list[str] | None
+    ) -> tuple[list[str], list[str]]:
+        """The cc and bcc to add to the result, beyond the recipients of the vote."""
+        if release.expedited:
+            return [], []
+        settings = await interaction.release_settings(release, self.__data)
+        if (additional_cc is None) and (additional_bcc is None):
+            # None means nobody picked (auto-resolve, API), so the stored defaults are used
+            additional_cc, additional_bcc = interaction.vote_result_default_recipients(release, settings)
+        cc = additional_cc or []
+        bcc = additional_bcc or []
+        if (release.committee is None) or (not (cc or bcc)):
+            return cc, bcc
+        permitted = util.permitted_vote_result_recipients(
+            self.__asf_uid,
+            release.committee.list_domain,
+            settings=settings,
+            dev_lists=await interaction.committee_dev_lists(release.committee, self.__data),
+        )
+        for address in (*cc, *bcc):
+            if address not in permitted:
+                raise storage.AccessError(f"Invalid recipient selection: {address}", status=400)
+        return cc, bcc
 
     async def __send_resolution(
         self,

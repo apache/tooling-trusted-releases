@@ -169,6 +169,8 @@ async def test_metadata_refresh_updates_roster_and_lists(data, monkeypatch, avai
         (sql.RecipientAction.VOTE, ["Dev@DB.apache.org", ""], None),
         (sql.RecipientAction.VOTE, ["jdo-devel@db.apache.org"], "jdo-devel@db.apache.org is not a mailing list"),
         (sql.RecipientAction.VOTE, ["dev@maven.apache.org"], "must be on 'db.apache.org'"),
+        (sql.RecipientAction.VOTE_RESULT, ["jdo-dev@db.apache.org", "private@db.apache.org"], None),
+        (sql.RecipientAction.VOTE_RESULT, ["dev@maven.apache.org"], "must be on 'db.apache.org'"),
         (sql.RecipientAction.ANNOUNCE, ["announce@apache.org", "dev@maven.apache.org"], None),
         (sql.RecipientAction.ANNOUNCE, ["private@maven.apache.org"], "private@maven.apache.org is not a mailing list"),
         (sql.RecipientAction.ANNOUNCE, ["someone@example.org"], "someone@example.org"),

@@ -32,6 +32,7 @@ type TrustedWorkflowPhase = Literal["compose", "vote", "finish"]
 _CYCLE_FIELDS: Final[frozenset[str]] = (sql.CYCLE_OVERRIDE_FIELDS - {"recipient_defaults"}) | {
     "announce_recipients",
     "vote_recipients",
+    "vote_result_recipients",
 }
 # The policy fields that no route writes, refused by name so the error can say why
 _TRUSTED_PUBLISHING_FIELDS: Final[frozenset[str]] = frozenset(
@@ -508,15 +509,41 @@ class ProjectGetResults(schema.Strict):
     project: sql.Project
 
 
-class RecipientDefaults(schema.Strict):
-    # Default email recipients for one action. A whole block replaces the
-    # stored defaults for that action, so an absent cc/bcc clears them.
-    to: pydantic.EmailStr | None = None
+class RecipientLists(schema.Strict):
+    # The cc and bcc of a block of default recipients. A whole block replaces the
+    # stored defaults for its action, so an absent cc/bcc clears them
     cc: list[pydantic.EmailStr] = schema.factory(list)
     bcc: list[pydantic.EmailStr] = schema.factory(list)
 
     def addresses(self) -> list[str]:
+        return [str(address) for address in (*self.cc, *self.bcc)]
+
+    def to_address(self) -> str:
+        return ""
+
+
+class RecipientDefaults(RecipientLists):
+    # Default email recipients for a vote or an announcement, which also have a "to"
+    to: pydantic.EmailStr | None = None
+
+    def addresses(self) -> list[str]:
         return [str(address) for address in (self.to, *self.cc, *self.bcc) if address]
+
+    def to_address(self) -> str:
+        return str(self.to) if self.to else ""
+
+
+class ResultRecipientDefaults(RecipientLists):
+    # The default cc and bcc for a vote result, which has no "to" of its own
+    @pydantic.model_validator(mode="after")
+    def _refuse_repeated_addresses(self) -> Self:
+        # An address is a cc or a bcc, never both, as in the settings form
+        seen: set[str] = set()
+        for address in (*self.cc, *self.bcc):
+            if address.lower() in seen:
+                raise ValueError(f"Duplicate recipient: {address}")
+            seen.add(address.lower())
+        return self
 
 
 class PolicyGetResults(schema.Strict):
@@ -546,6 +573,7 @@ class PolicyGetResults(schema.Strict):
     policy_license_check_mode: sql.LicenseCheckMode
     policy_vote_recipients: RecipientDefaults
     policy_announce_recipients: RecipientDefaults
+    policy_vote_result_recipients: ResultRecipientDefaults
     policy_min_hours: int
     policy_vote_mode: sql.VoteMode = schema.example(sql.VoteMode.EMAIL)
     policy_release_checklist: str
@@ -576,6 +604,7 @@ class PolicyArgsBase(schema.Strict):
     license_check_mode: sql.LicenseCheckMode | None = None
     vote_recipients: RecipientDefaults | None = None
     announce_recipients: RecipientDefaults | None = None
+    vote_result_recipients: ResultRecipientDefaults | None = None
     download_path_suffix: str | None = None
     min_hours: int | None = None
     release_checklist: str | None = None

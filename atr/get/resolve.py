@@ -27,6 +27,7 @@ import atr.construct as construct
 import atr.cycles as cycles
 import atr.db.interaction as interaction
 import atr.form
+import atr.get.projects as projects
 import atr.htm as htm
 import atr.log as log
 import atr.models as models
@@ -328,34 +329,7 @@ async def selected(  # noqa: C901
             " and additional recipients cannot be added.",
         ]
     else:
-        permitted_recipients = (
-            util.permitted_voting_recipients(
-                session.uid,
-                release.committee.list_domain,
-                settings=await interaction.release_settings(release),
-                dev_lists=await interaction.committee_dev_lists(release.committee),
-            )
-            if (release.committee is not None)
-            else []
-        )
-        original_cc = list(latest_vote_task.task_args.get("email_cc", [])) if (latest_vote_task is not None) else []
-        original_bcc = list(latest_vote_task.task_args.get("email_bcc", [])) if (latest_vote_task is not None) else []
-        # The To is shown separately and always included, so don't offer it as an
-        # addable cc/bcc - that keeps the grid free of duplicate choices.
-        grid_options = [address for address in permitted_recipients if (address != vote_recipient)]
-        for address in [*original_cc, *original_bcc]:
-            if address not in grid_options:
-                grid_options.append(address)
-        custom["email_cc"] = htm.div[
-            render.html_recipients_cc_bcc_table(
-                grid_options,
-                locked_cc=set(original_cc),
-                locked_bcc=set(original_bcc),
-            ),
-            htm.div(".form-text.text-muted.mt-1")[
-                "The original recipients are included and cannot be removed. Tick others to add them.",
-            ],
-        ]
+        custom["email_cc"] = await _result_recipients_grid(release, session.uid, vote_recipient, latest_vote_task)
     skip.append("email_bcc")
     if not early_completion:
         skip.append("early_reason")
@@ -528,6 +502,50 @@ def _email_context_vote_label(vote: models.tabulate.Vote) -> str:
             return "0"
         case models.tabulate.Vote.UNKNOWN:
             return "?"
+
+
+async def _result_recipients_grid(
+    release: sql.Release, asf_uid: str, vote_recipient: str | None, latest_vote_task: sql.Task | None
+) -> htm.Element:
+    settings = await interaction.release_settings(release)
+    permitted_recipients = (
+        util.permitted_vote_result_recipients(
+            asf_uid,
+            release.committee.list_domain,
+            settings=settings,
+            dev_lists=await interaction.committee_dev_lists(release.committee),
+        )
+        if (release.committee is not None)
+        else []
+    )
+    original_cc = list(latest_vote_task.task_args.get("email_cc", [])) if (latest_vote_task is not None) else []
+    original_bcc = list(latest_vote_task.task_args.get("email_bcc", [])) if (latest_vote_task is not None) else []
+    sent = {address.lower(): address for address in (*original_cc, *original_bcc)}
+    # The To is shown separately and always included, so don't offer it as an
+    # addable cc/bcc - that keeps the grid free of duplicate choices.
+    offered = [address for address in permitted_recipients if (address != vote_recipient)]
+    grid_options: list[str] = []
+    for address in (*offered, *sent.values()):
+        # An address the vote went to is shown once, as the vote spelt it
+        spelling = sent.get(address.lower(), address)
+        if spelling not in grid_options:
+            grid_options.append(spelling)
+    # The stored defaults start ticked, unless the vote already went to them
+    default_cc, default_bcc = interaction.vote_result_default_recipients(release, settings)
+    settings_url = util.as_url(projects.view, project_key=str(release.project.key)) + "?tab=vote#result_cc"
+    return htm.div[
+        render.html_recipients_cc_bcc_table(
+            grid_options,
+            selected_cc={address for address in default_cc if address.lower() not in sent},
+            selected_bcc={address for address in default_bcc if address.lower() not in sent},
+            locked_cc=set(original_cc),
+            locked_bcc=set(original_bcc),
+        ),
+        htm.div(".form-text.text-muted.mt-1")[
+            "The original recipients are included and cannot be removed. Tick others to add them.",
+        ],
+        render.html_recipients_defaults_note(settings_url),
+    ]
 
 
 def _tabulation_error(error: util.FetchError | ValueError) -> str:

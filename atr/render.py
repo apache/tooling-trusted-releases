@@ -280,6 +280,9 @@ def html_recipients_cc_bcc_table(
     selected_bcc: set[str] | None = None,
     locked_cc: set[str] | None = None,
     locked_bcc: set[str] | None = None,
+    *,
+    cc_name: str = "email_cc",
+    bcc_name: str = "email_bcc",
 ) -> htm.Element:
     # Locked entries render checked and disabled; disabled checkboxes don't
     # submit, so callers reconstruct those recipients server-side.
@@ -298,7 +301,7 @@ def html_recipients_cc_bcc_table(
     for recipient in recipients:
         cc_attrs: dict[str, str] = {
             "type": "checkbox",
-            "name": "email_cc",
+            "name": cc_name,
             "value": recipient,
             "class_": "form-check-input",
         }
@@ -308,7 +311,7 @@ def html_recipients_cc_bcc_table(
             cc_attrs["disabled"] = ""
         bcc_attrs: dict[str, str] = {
             "type": "checkbox",
-            "name": "email_bcc",
+            "name": bcc_name,
             "value": recipient,
             "class_": "form-check-input",
         }
@@ -323,7 +326,8 @@ def html_recipients_cc_bcc_table(
                 htpy.td[recipient],
             ]
         )
-    return htpy.table(".table.table-bordered.mb-0")[header, htpy.tbody[rows]]
+    # The page script finds the grid by this attribute, to keep each row to one of cc or bcc
+    return htpy.table(".table.table-bordered.mb-0", data_cc_bcc_grid="")[header, htpy.tbody[rows]]
 
 
 def html_recipients_defaults_note(settings_url: str) -> htm.Element:

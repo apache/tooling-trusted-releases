@@ -595,7 +595,7 @@ def project_recipient_defaults(p: sql.Project) -> Divergences:
         return
     for action, entry in defaults.items():
         if (action not in _RECIPIENT_ACTIONS) or (not _recipients_shaped(entry)):
-            yield Divergence("vote or announce recipients with to, cc, and bcc", repr({action: entry}))
+            yield Divergence("vote, announce or vote_result recipients with to, cc and bcc", repr({action: entry}))
             continue
         addresses = [address for address in (entry["to"], *entry["cc"], *entry["bcc"]) if address]
         try:

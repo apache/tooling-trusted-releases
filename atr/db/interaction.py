@@ -932,10 +932,11 @@ async def recipients_problem(
     """Why these can't be a project's or cycle's recipients for an action, if so."""
     addresses = [address.strip().lower() for address in addresses if address and address.strip()]
     try:
-        if action == sql.RecipientAction.VOTE:
-            validation.validate_vote_recipients(list_domain, addresses)
-        else:
-            validation.validate_announce_recipients(addresses)
+        match action:
+            case sql.RecipientAction.VOTE | sql.RecipientAction.VOTE_RESULT:
+                validation.validate_vote_recipients(list_domain, addresses)
+            case sql.RecipientAction.ANNOUNCE:
+                validation.validate_announce_recipients(addresses)
     except ValueError as e:
         return str(e)
     async with db.ensure_session(caller_data) as data:
@@ -1637,6 +1638,17 @@ def vote_resolution_bypass(release: sql.Release, asf_uid: str | None) -> bool:
     return (not config.is_production_mode()) or (
         (release.project_key == "tooling-presentations") and conf.PRESENTATIONS_VOTE_RESOLUTION_BYPASS
     )
+
+
+def vote_result_default_recipients(
+    release: sql.Release, settings: cycles.ReleaseSettings
+) -> tuple[list[str], list[str]]:
+    """The cc and bcc a vote result gets when nobody picks them."""
+    # A podling's second round runs on the Incubator's list, so the podling's own defaults aren't added
+    if trusted_vote_round(release) == 2:
+        return [], []
+    _, cc, bcc = settings.policy_recipients(sql.RecipientAction.VOTE_RESULT)
+    return cc, bcc
 
 
 async def wait_for_task(

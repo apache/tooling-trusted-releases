@@ -71,6 +71,9 @@ project:
       - dev@test.apache.org
     announce_recipients:
       to: announce@test.apache.org
+    vote_result_recipients:
+      cc:
+      - private@test.apache.org
   features:
     atr_sync: true
 """

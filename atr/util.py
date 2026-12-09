@@ -795,7 +795,8 @@ def configurable_recipients(
             f"private@{list_domain}",
         ]
     vote_lists = _vote_lists(list_domain, dev_lists)
-    if is_podling:
+    # A podling's vote can't go to its private list, but the result can be copied there
+    if is_podling and (action == sql.RecipientAction.VOTE):
         return vote_lists
     return [*vote_lists, f"private@{list_domain}"]
 
@@ -1529,6 +1530,19 @@ def permitted_podling_first_round_recipients(
 
 def permitted_podling_second_round_recipients(asf_uid: str) -> list[str]:
     return [INCUBATOR_GENERAL_ADDRESS, *test_recipients(asf_uid)]
+
+
+def permitted_vote_result_recipients(
+    asf_uid: str,
+    list_domain: str,
+    *,
+    settings: sql.PolicySettings | None = None,
+    dev_lists: Sequence[str] = (),
+) -> list[str]:
+    """Who can be added to a vote result email, beyond the recipients of the vote itself."""
+    recipients = permitted_voting_recipients(asf_uid, list_domain, settings=settings, dev_lists=dev_lists)
+    _add_policy_recipients(recipients, settings, sql.RecipientAction.VOTE_RESULT)
+    return recipients
 
 
 def permitted_voting_recipients(

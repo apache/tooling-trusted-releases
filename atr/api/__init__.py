@@ -1043,6 +1043,7 @@ async def policy_get(
         security_options = await data.project_security_options(project_key=str(project_key)).get()
     vote_to, vote_cc, vote_bcc = project.policy_recipients(models.sql.RecipientAction.VOTE)
     announce_to, announce_cc, announce_bcc = project.policy_recipients(models.sql.RecipientAction.ANNOUNCE)
+    _, result_cc, result_bcc = project.policy_recipients(models.sql.RecipientAction.VOTE_RESULT)
     return models.api.PolicyGetResults(
         endpoint="/policy/get",
         project_key=project.safe_key,
@@ -1062,6 +1063,7 @@ async def policy_get(
         policy_announce_recipients=models.api.RecipientDefaults(
             to=announce_to or None, cc=announce_cc, bcc=announce_bcc
         ),
+        policy_vote_result_recipients=models.api.ResultRecipientDefaults(cc=result_cc, bcc=result_bcc),
         policy_min_hours=project.policy_min_hours,
         policy_vote_mode=project.policy_vote_mode,
         policy_release_checklist=project.policy_release_checklist,

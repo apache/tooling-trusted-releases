@@ -36,7 +36,7 @@ CANDIDATE = sql.ReleasePhase.RELEASE_CANDIDATE
 PREVIEW = sql.ReleasePhase.RELEASE_PREVIEW
 RELEASE = sql.ReleasePhase.RELEASE
 EMAIL = sql.VoteMode.EMAIL
-SHAPE = "vote or announce recipients with to, cc, and bcc"
+SHAPE = "vote, announce or vote_result recipients with to, cc and bcc"
 
 
 def release(phase: sql.ReleasePhase, version: str = "1.0", project_key: str = "proj", **fields: Any) -> sql.Release:

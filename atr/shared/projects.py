@@ -217,6 +217,8 @@ class VotePolicyForm(form.Form):
     )
     email_cc: form.StrList = form.label("Default CC")
     email_bcc: form.StrList = form.label("Default BCC")
+    result_cc: form.StrList = form.label("Default result recipients", widget=form.Widget.CUSTOM)
+    result_bcc: form.StrList = form.label("Default result BCC")
     min_hours: form.Int = form.label(
         "Minimum voting period",
         "The minimum time to run the vote, in hours. Must be between 72 and 168 inclusive.",
@@ -299,6 +301,7 @@ class VotePolicyForm(form.Form):
         validation.validate_policy_min_hours(self.min_hours)
         if (self.min_hours == 0) and config.is_production_mode():
             raise ValueError("Minimum voting period must be between 72 and 168 hours inclusive.")
+        util.validate_no_duplicate_recipients([*self.result_cc, *self.result_bcc])
         return self
 
 

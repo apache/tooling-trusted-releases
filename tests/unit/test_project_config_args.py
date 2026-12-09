@@ -42,6 +42,26 @@ def test_project_config_accepts_vote_recipients_on_committee_domain() -> None:
     assert args.policy.vote_recipients.to == "private@tooling.apache.org"
 
 
+def test_project_config_accepts_vote_result_recipients() -> None:
+    args = _project_config(vote_result_recipients={"cc": ["users@tooling.apache.org"]})
+
+    assert args.policy is not None
+    assert args.policy.vote_result_recipients is not None
+    assert args.policy.vote_result_recipients.addresses() == ["users@tooling.apache.org"]
+
+
+def test_project_config_refuses_vote_result_to() -> None:
+    with pytest.raises(pydantic.ValidationError, match=r"vote_result_recipients\.to"):
+        _project_config(vote_result_recipients={"to": "users@tooling.apache.org"})
+
+
+def test_project_config_refuses_vote_result_recipient_in_cc_and_bcc() -> None:
+    with pytest.raises(pydantic.ValidationError, match="Duplicate recipient"):
+        _project_config(
+            vote_result_recipients={"cc": ["users@tooling.apache.org"], "bcc": ["Users@tooling.apache.org"]}
+        )
+
+
 def test_project_config_accepts_foundation_security_contact() -> None:
     args = _project_config_project(security_contact="security@apache.org")
 

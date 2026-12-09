@@ -88,6 +88,7 @@ _VOTE_OVERRIDES: Final[dict[str, tuple[str, sql.RecipientAction | None]]] = {
     "start_vote_template_url": ("start_vote_template_url", None),
     "finish_vote_template": ("finish_vote_template", None),
     "finish_vote_template_url": ("finish_vote_template_url", None),
+    "result_cc": ("recipient_defaults", sql.RecipientAction.VOTE_RESULT),
 }
 # The release settings tabs that a cycle can have its own values on
 _CYCLE_TABS: Final[frozenset[str]] = frozenset({"compose", "finish", "vote"})
@@ -643,7 +644,11 @@ async def _approval_request_element(approval: sql.ApprovalRequest, *, define_cap
 
 def _asf_yaml_cycles(project: sql.Project, overrides: Sequence[sql.CycleOverrides]) -> dict[str, object]:
     """Each cycle's settings, keyed by cycle. strictyaml serialises only strings, so the rest go out as text."""
-    recipient_keys = {"vote": "vote_recipients", "announce": "announce_recipients"}
+    recipient_keys = {
+        "vote": "vote_recipients",
+        "announce": "announce_recipients",
+        "vote_result": "vote_result_recipients",
+    }
     block: dict[str, object] = {}
     for row in sorted(overrides, key=lambda row: row.cycle):
         settings: dict[str, object] = {}
@@ -813,6 +818,7 @@ def _asf_yaml_recipient_blocks(project: sql.Project) -> dict[str, object]:
     for key, action in (
         ("vote_recipients", sql.RecipientAction.VOTE),
         ("announce_recipients", sql.RecipientAction.ANNOUNCE),
+        ("vote_result_recipients", sql.RecipientAction.VOTE_RESULT),
     ):
         to, cc, bcc = project.policy_recipients(action)
         recipients: dict[str, object] = {}
@@ -954,6 +960,17 @@ def _embargoed_button_badges(release: sql.Release) -> list[htm.Element]:
     if not release.is_embargoed:
         return []
     return [htm.span(".badge.text-bg-danger.ms-2")["Embargoed"]]
+
+
+def _flash_ticked(flash_error_data: dict[str, Any], field_name: str) -> set[str]:
+    """The boxes ticked for a field in a rejected form, which submits nothing for a field with none ticked."""
+    for key in (field_name, f"!{field_name}"):
+        datum = flash_error_data.get(key)
+        if datum is not None:
+            original = datum.get("original")
+            # One ticked box arrives as a string, and several as a list
+            return {original} if isinstance(original, str) else {str(value) for value in (original or [])}
+    return set()
 
 
 def _flash_or_stored(flash_error_data: dict[str, Any], field_name: str, stored: str) -> str:
@@ -1164,27 +1181,12 @@ def _recipient_grid_widget(
     readonly: bool,
     dev_lists: Sequence[str] = (),
 ) -> htm.Element:
-    committee = project.committee
-    list_domain = committee.list_domain if (committee is not None) else f"{project.key}.apache.org"
-    is_podling = bool(committee is not None and committee.is_podling)
-    committee_key = committee.key if (committee is not None) else str(project.key)
-    mail_addresses = committee.mail_addresses if (committee is not None) else []
-    # Only what the form offers is narrowed to the project. Any list the committee has is accepted when saved
-    options = util.configurable_recipients(
-        action,
-        list_domain,
-        is_podling=is_podling,
-        mail_addresses=util.project_mailing_lists(str(project.key), committee_key, mail_addresses),
-        dev_lists=util.project_mailing_lists(str(project.key), committee_key, dev_lists),
-    )
     stored_to, stored_cc, stored_bcc = settings.policy_recipients(action)
     # Include any already-stored recipients (eg set via .asf.yaml) so a saved
     # value remains a selectable option even when it's outside the committee
     # defaults.
     stored = (stored_to,) if readonly else (stored_to, *stored_cc, *stored_bcc)
-    for address in stored:
-        if address and (address not in options):
-            options.append(address)
+    options = _recipient_options(project, action, dev_lists, stored)
     default_to = stored_to if (stored_to in options) else (options[0] if options else None)
     to_radios = render.html_recipients_to_radios(options, default_to=default_to)
     if readonly:
@@ -1199,6 +1201,29 @@ def _recipient_grid_widget(
             render.html_recipients_cc_bcc_table(options, selected_cc=set(stored_cc), selected_bcc=set(stored_bcc)),
         ],
     ]
+
+
+def _recipient_options(
+    project: sql.Project, action: sql.RecipientAction, dev_lists: Sequence[str], stored: Sequence[str]
+) -> list[str]:
+    """The addresses a settings form offers for an action, with the stored ones it would not otherwise offer."""
+    committee = project.committee
+    list_domain = committee.list_domain if (committee is not None) else f"{project.key}.apache.org"
+    is_podling = bool(committee is not None and committee.is_podling)
+    committee_key = committee.key if (committee is not None) else str(project.key)
+    mail_addresses = committee.mail_addresses if (committee is not None) else []
+    # Only what the form offers is narrowed to the project. Any list the committee has is accepted when saved
+    options = util.configurable_recipients(
+        action,
+        list_domain,
+        is_podling=is_podling,
+        mail_addresses=util.project_mailing_lists(str(project.key), committee_key, mail_addresses),
+        dev_lists=util.project_mailing_lists(str(project.key), committee_key, dev_lists),
+    )
+    for address in stored:
+        if address and (address not in options):
+            options.append(address)
+    return options
 
 
 def _release_url(project: sql.Project, release: sql.Release) -> str:
@@ -2270,8 +2295,11 @@ async def _render_vote_form(project: sql.Project, scope: _SettingsScope, *, read
                 "start_vote_subject": start_vote_subject_widget,
                 "start_vote_template": start_vote_template_widget,
                 "finish_vote_template": finish_vote_template_widget,
+                "result_cc": _result_recipients_widget(
+                    project, settings, flash_error_data, readonly=readonly, dev_lists=dev_lists
+                ),
             },
-            skip=["email_cc", "email_bcc"],
+            skip=["email_cc", "email_bcc", "result_bcc"],
             notes=_cycle_notes(scope, _VOTE_OVERRIDES, readonly=readonly),
             flash_error_data=flash_error_data,
             readonly=readonly,
@@ -2325,6 +2353,41 @@ async def _request_approval_page(
         defaults={"vote": util.cap_approval_title(action, project_key)},
     )
     return await template.blank(title=title, description=_approval_notice(action), content=page.collect())
+
+
+def _result_recipients_widget(
+    project: sql.Project,
+    settings: sql.PolicySettings,
+    flash_error_data: dict[str, Any],
+    *,
+    readonly: bool,
+    dev_lists: Sequence[str] = (),
+) -> htm.Element:
+    _, stored_cc, stored_bcc = settings.policy_recipients(sql.RecipientAction.VOTE_RESULT)
+    selected_cc, selected_bcc = set(stored_cc), set(stored_bcc)
+    # A rejected save comes back with what was ticked, not what is stored. The settings forms
+    # share one page, so the errors can be another form's
+    if _flash_or_stored(flash_error_data, "variant", "") == "vote":
+        selected_cc = _flash_ticked(flash_error_data, "result_cc")
+        selected_bcc = _flash_ticked(flash_error_data, "result_bcc")
+    documentation = htm.div(".text-muted.mt-1.form-text")[
+        "Selected recipients receive the vote result in addition to the vote recipients."
+        " Release managers can still change these when resolving a vote."
+    ]
+    if readonly:
+        count = htm.p(".text-muted.mb-0")[f"{len(stored_cc)} CC, {len(stored_bcc)} BCC"]
+        return htm.div("#result_cc")[count, documentation]
+    options = _recipient_options(project, sql.RecipientAction.VOTE_RESULT, dev_lists, (*stored_cc, *stored_bcc))
+    return htm.div("#result_cc")[
+        render.html_recipients_cc_bcc_table(
+            options,
+            selected_cc=selected_cc,
+            selected_bcc=selected_bcc,
+            cc_name="result_cc",
+            bcc_name="result_bcc",
+        ),
+        documentation,
+    ]
 
 
 def _security_contact_radios(project: sql.Project) -> htm.Element:

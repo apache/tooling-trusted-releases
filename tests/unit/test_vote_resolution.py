@@ -286,6 +286,47 @@ async def test_failed_resolve_release_clears_podling_thread_id() -> None:
     assert release.vote_resolved is None
 
 
+@pytest.mark.parametrize(
+    ("chosen", "podling_thread_id", "expected_cc", "expected_bcc"),
+    [
+        # Nobody picked, so the stored defaults are used
+        (None, None, ["users@project.apache.org"], ["private@project.apache.org"]),
+        # A release manager's pick is used as it is, even when empty
+        ([], None, [], []),
+        # A podling's second round is on the Incubator's list, so the podling's defaults aren't added
+        (None, "round-one-thread", [], []),
+    ],
+)
+async def test_resolve_default_result_recipients(
+    monkeypatch, chosen, podling_thread_id, expected_cc, expected_bcc
+) -> None:
+    data = _mock_data()
+    writer = _writer_with_mocks(data, _mock_write_as())
+    release = _candidate_release(podling_thread_id)
+    release.committee.is_podling = podling_thread_id is not None
+    stored = {sql.RecipientAction.VOTE_RESULT: ("", ["users@project.apache.org"], ["private@project.apache.org"])}
+    release.project.policy_recipients = lambda action: stored.get(action, ("", [], []))
+    data.release.return_value.demand = mock.AsyncMock(return_value=release)
+    vote_task = _latest_vote_task_with_end(-24)
+    monkeypatch.setattr(interaction, "release_current_vote_task", mock.AsyncMock(return_value=vote_task))
+    monkeypatch.setattr(interaction, "committee_dev_lists", mock.AsyncMock(return_value=[]))
+    resolve_release = mock.AsyncMock(return_value=(release, None, "Vote marked as failed", None))
+    writer._ReleaseManager__resolve_release = resolve_release
+
+    await writer.resolve(
+        _project_key(),
+        _version_key(),
+        "failed",
+        "Chair",
+        "The vote has failed.",
+        additional_cc=chosen,
+        additional_bcc=chosen,
+    )
+
+    assert resolve_release.await_args.kwargs["additional_cc"] == expected_cc
+    assert resolve_release.await_args.kwargs["additional_bcc"] == expected_bcc
+
+
 def test_format_utc_returns_utc_minute_string() -> None:
     assert resolve.format_utc(datetime.datetime(2026, 1, 2, 3, 4)) == "2026-01-02 03:04 UTC"
     offset = datetime.timezone(datetime.timedelta(hours=1))
@@ -1038,6 +1079,27 @@ async def test_send_resolution_appends_early_reason() -> None:
         "The vote passed.\n\nThis vote was completed before the end of its voting period,"
         " for the following reason:\n\nSecurity fix\n"
     )
+
+
+async def test_send_resolution_adds_to_the_recipients_of_the_vote() -> None:
+    data = _mock_data()
+    writer = _writer_with_data(data)
+
+    await writer._ReleaseManager__send_resolution(
+        _candidate_release(),
+        "passed",
+        "The vote passed.",
+        _latest_vote_task(),
+        # One is new, and the other two already had the vote
+        additional_cc=["users@project.apache.org", "Dev@project.apache.org"],
+        additional_bcc=["private@project.apache.org"],
+    )
+
+    # The vote's own to, cc and bcc are unchanged
+    queued_task = data.add_all.call_args.args[0][0]
+    assert queued_task.task_args["email_to"] == "dev@project.apache.org"
+    assert queued_task.task_args["email_cc"] == ["private@project.apache.org", "users@project.apache.org"]
+    assert queued_task.task_args["email_bcc"] == ["secretary@project.apache.org"]
 
 
 @pytest.mark.asyncio
