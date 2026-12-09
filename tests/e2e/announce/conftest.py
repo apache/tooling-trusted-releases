@@ -92,7 +92,8 @@ def announce_context(browser: Browser) -> Generator[BrowserContext]:
     helpers.visit(page, f"/vote/{PROJECT_KEY}/{VERSION_KEY}")
     _poll_for_vote_thread_link(page)
 
-    page.get_by_role("link", name="Review vote results").click()
+    # The step list links to this button under the same name, so the button is found by where it goes
+    page.locator(f'a[href="/resolve/{PROJECT_KEY}/{VERSION_KEY}"]').click()
     page.wait_for_url(f"**/resolve/{PROJECT_KEY}/{VERSION_KEY}")
 
     page.locator('input[name="vote_result"][value="Passed"]').check()
@@ -237,7 +238,7 @@ def _run_release_to_finish(context: BrowserContext, page: Page, version: str, op
     helpers.visit(page, f"/vote/{PROJECT_KEY}/{version}")
     _poll_for_vote_thread_link(page)
 
-    page.get_by_role("link", name="Review vote results").click()
+    page.locator(f'a[href="/resolve/{PROJECT_KEY}/{version}"]').click()
     page.wait_for_url(f"**/resolve/{PROJECT_KEY}/{version}")
 
     page.locator('input[name="vote_result"][value="Passed"]').check()
