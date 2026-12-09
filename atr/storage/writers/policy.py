@@ -817,11 +817,12 @@ def _recipient_override(
 
 
 def _same_recipients(entry: dict[str, Any], other: dict[str, Any]) -> bool:
-    # Neither the order nor the case of the addresses makes them different recipients
+    # Neither the order nor the case of the addresses makes them different recipients.
+    # Entries stored before addresses were lower-cased can still have capitals
     if (entry.get("to") or "").lower() != (other.get("to") or "").lower():
         return False
     return all(
-        {address.lower() for address in entry.get(part) or []} == {address.lower() for address in other.get(part) or []}
+        set(util.lower_addresses(entry.get(part) or [])) == set(util.lower_addresses(other.get(part) or []))
         for part in ("cc", "bcc")
     )
 
@@ -834,10 +835,14 @@ def _set_recipient_defaults(
     bcc: list[str],
 ) -> None:
     defaults = dict(release_policy.recipient_defaults)
+    # Stored in lower case, so one address is never held under two spellings
+    to = to.strip().lower()
+    cc = util.lower_addresses(cc)
+    bcc = util.lower_addresses(bcc)
     if (not to) and (not cc) and (not bcc):
         defaults.pop(action.value, None)
     else:
-        defaults[action.value] = {"to": to, "cc": list(cc), "bcc": list(bcc)}
+        defaults[action.value] = {"to": to, "cc": cc, "bcc": bcc}
     release_policy.recipient_defaults = defaults
 
 

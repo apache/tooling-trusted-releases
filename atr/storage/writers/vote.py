@@ -982,14 +982,16 @@ class ReleaseManager(CommitteeParticipant):
         bcc = additional_bcc or []
         if (release.committee is None) or (not (cc or bcc)):
             return cc, bcc
-        permitted = util.permitted_vote_result_recipients(
-            self.__asf_uid,
-            release.committee.list_domain,
-            settings=settings,
-            dev_lists=await interaction.committee_dev_lists(release.committee, self.__data),
+        permitted = util.lower_addresses(
+            util.permitted_vote_result_recipients(
+                self.__asf_uid,
+                release.committee.list_domain,
+                settings=settings,
+                dev_lists=await interaction.committee_dev_lists(release.committee, self.__data),
+            )
         )
         for address in (*cc, *bcc):
-            if address not in permitted:
+            if address.lower() not in permitted:
                 raise storage.AccessError(f"Invalid recipient selection: {address}", status=400)
         return cc, bcc
 

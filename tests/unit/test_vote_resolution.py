@@ -1993,6 +1993,7 @@ async def _render_standard_resolve_page(
     monkeypatch.setattr(
         resolve.interaction, "release_current_vote_task", mock.AsyncMock(return_value=_latest_vote_task())
     )
+    monkeypatch.setattr(resolve.interaction, "release_cycle_overrides_recipients", mock.AsyncMock(return_value=False))
     monkeypatch.setattr(resolve.interaction, "vote_resolution_bypass", resolution_bypass_check)
     monkeypatch.setattr(resolve.interaction, "vote_end_get", lambda _task: vote_end)
     monkeypatch.setattr(resolve.interaction, "vote_interpretations", mock.AsyncMock(return_value=[]))

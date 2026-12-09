@@ -962,6 +962,15 @@ def _embargoed_button_badges(release: sql.Release) -> list[htm.Element]:
     return [htm.span(".badge.text-bg-danger.ms-2")["Embargoed"]]
 
 
+def _flash_or_stored(flash_error_data: dict[str, Any], field_name: str, stored: str) -> str:
+    for key in (field_name, f"!{field_name}"):
+        datum = flash_error_data.get(key)
+        if datum is not None:
+            original = datum.get("original")
+            return original if isinstance(original, str) else stored
+    return stored
+
+
 def _flash_ticked(flash_error_data: dict[str, Any], field_name: str) -> set[str]:
     """The boxes ticked for a field in a rejected form, which submits nothing for a field with none ticked."""
     for key in (field_name, f"!{field_name}"):
@@ -971,15 +980,6 @@ def _flash_ticked(flash_error_data: dict[str, Any], field_name: str) -> set[str]
             # One ticked box arrives as a string, and several as a list
             return {original} if isinstance(original, str) else {str(value) for value in (original or [])}
     return set()
-
-
-def _flash_or_stored(flash_error_data: dict[str, Any], field_name: str, stored: str) -> str:
-    for key in (field_name, f"!{field_name}"):
-        datum = flash_error_data.get(key)
-        if datum is not None:
-            original = datum.get("original")
-            return original if isinstance(original, str) else stored
-    return stored
 
 
 async def _generate_tabs(
@@ -1179,6 +1179,7 @@ def _recipient_grid_widget(
     action: sql.RecipientAction,
     *,
     readonly: bool,
+    documentation: str | None = None,
     dev_lists: Sequence[str] = (),
 ) -> htm.Element:
     stored_to, stored_cc, stored_bcc = settings.policy_recipients(action)
@@ -1188,7 +1189,7 @@ def _recipient_grid_widget(
     stored = (stored_to,) if readonly else (stored_to, *stored_cc, *stored_bcc)
     options = _recipient_options(project, action, dev_lists, stored)
     default_to = stored_to if (stored_to in options) else (options[0] if options else None)
-    to_radios = render.html_recipients_to_radios(options, default_to=default_to)
+    to_radios = render.html_recipients_to_radios(options, default_to=default_to, documentation=documentation)
     if readonly:
         return htm.div("#email_to")[
             to_radios,
@@ -1220,10 +1221,8 @@ def _recipient_options(
         mail_addresses=util.project_mailing_lists(str(project.key), committee_key, mail_addresses),
         dev_lists=util.project_mailing_lists(str(project.key), committee_key, dev_lists),
     )
-    for address in stored:
-        if address and (address not in options):
-            options.append(address)
-    return options
+    # Shown in lower case, as they are stored, so a stored address matches the option it came from
+    return util.lower_addresses([*options, *stored])
 
 
 def _release_url(project: sql.Project, release: sql.Release) -> str:
@@ -1764,7 +1763,13 @@ async def _render_finish_form(project: sql.Project, scope: _SettingsScope, *, re
             custom={
                 "announce_release_subject": announce_release_subject_widget,
                 "announce_release_template": announce_release_template_widget,
-                "email_to": _recipient_grid_widget(project, settings, sql.RecipientAction.ANNOUNCE, readonly=readonly),
+                "email_to": _recipient_grid_widget(
+                    project,
+                    settings,
+                    sql.RecipientAction.ANNOUNCE,
+                    readonly=readonly,
+                    documentation=form.field_documentation(shared.projects.FinishPolicyForm, "email_to"),
+                ),
             },
             notes=notes,
             prefixes={"download_path_suffix": directory},
@@ -2289,7 +2294,12 @@ async def _render_vote_form(project: sql.Project, scope: _SettingsScope, *, read
             textarea_rows=10,
             custom={
                 "email_to": _recipient_grid_widget(
-                    project, settings, sql.RecipientAction.VOTE, readonly=readonly, dev_lists=dev_lists
+                    project,
+                    settings,
+                    sql.RecipientAction.VOTE,
+                    readonly=readonly,
+                    documentation=form.field_documentation(shared.projects.VotePolicyForm, "email_to"),
+                    dev_lists=dev_lists,
                 ),
                 "release_checklist": release_checklist_widget,
                 "start_vote_subject": start_vote_subject_widget,
@@ -2371,8 +2381,7 @@ def _result_recipients_widget(
         selected_cc = _flash_ticked(flash_error_data, "result_cc")
         selected_bcc = _flash_ticked(flash_error_data, "result_bcc")
     documentation = htm.div(".text-muted.mt-1.form-text")[
-        "Selected recipients receive the vote result in addition to the vote recipients."
-        " Release managers can still change these when resolving a vote."
+        form.field_documentation(shared.projects.VotePolicyForm, "result_cc")
     ]
     if readonly:
         count = htm.p(".text-muted.mb-0")[f"{len(stored_cc)} CC, {len(stored_bcc)} BCC"]

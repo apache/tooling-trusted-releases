@@ -1412,9 +1412,10 @@ Sincerely,
         entry: dict[str, Any] = {}
         if policy is not None:
             entry = policy.recipient_defaults.get(action.value) or {}
-        to = entry.get("to") or ""
-        cc = [str(address) for address in (entry.get("cc") or [])]
-        bcc = [str(address) for address in (entry.get("bcc") or [])]
+        # Read in lower case, as they are stored now, so an older entry with capitals reads the same
+        to = str(entry.get("to") or "").lower()
+        cc = [str(address).lower() for address in (entry.get("cc") or [])]
+        bcc = [str(address).lower() for address in (entry.get("bcc") or [])]
         return to, cc, bcc
 
     @property

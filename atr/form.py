@@ -82,6 +82,13 @@ def csrf_input() -> htm.VoidElement:
     return htpy.input(type="hidden", name="csrf_token", value=csrf_token)
 
 
+def field_documentation(form_cls: type[Form], field_name: str) -> str | None:
+    """The help text of a form field, for a custom widget to show, as render leaves theirs out."""
+    extra = form_cls.model_fields[field_name].json_schema_extra
+    documentation = extra.get("documentation") if isinstance(extra, dict) else None
+    return documentation if isinstance(documentation, str) else None
+
+
 def flash_error_data(
     form_cls: type[Form] | TypeAliasType, errors: list[pydantic_core.ErrorDetails], form_data: dict[str, Any]
 ) -> dict[str, Any]:

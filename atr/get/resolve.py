@@ -17,6 +17,7 @@
 
 import dataclasses
 import datetime
+import urllib.parse
 from typing import Literal
 
 import htpy
@@ -518,26 +519,30 @@ async def _result_recipients_grid(
         if (release.committee is not None)
         else []
     )
-    original_cc = list(latest_vote_task.task_args.get("email_cc", [])) if (latest_vote_task is not None) else []
-    original_bcc = list(latest_vote_task.task_args.get("email_bcc", [])) if (latest_vote_task is not None) else []
-    sent = {address.lower(): address for address in (*original_cc, *original_bcc)}
+    # Every address is shown in lower case, so one that differs only in case is not listed twice
+    task_args = latest_vote_task.task_args if (latest_vote_task is not None) else {}
+    original_cc = util.lower_addresses(task_args.get("email_cc", []))
+    original_bcc = util.lower_addresses(task_args.get("email_bcc", []))
     # The To is shown separately and always included, so don't offer it as an
     # addable cc/bcc - that keeps the grid free of duplicate choices.
-    offered = [address for address in permitted_recipients if (address != vote_recipient)]
-    grid_options: list[str] = []
-    for address in (*offered, *sent.values()):
-        # An address the vote went to is shown once, as the vote spelt it
-        spelling = sent.get(address.lower(), address)
-        if spelling not in grid_options:
-            grid_options.append(spelling)
+    grid_options = util.lower_addresses([*permitted_recipients, *original_cc, *original_bcc])
+    if vote_recipient and (vote_recipient.lower() in grid_options):
+        grid_options.remove(vote_recipient.lower())
     # The stored defaults start ticked, unless the vote already went to them
     default_cc, default_bcc = interaction.vote_result_default_recipients(release, settings)
-    settings_url = util.as_url(projects.view, project_key=str(release.project.key)) + "?tab=vote#result_cc"
+    sent = {*original_cc, *original_bcc}
+    # The link goes to the settings these defaults came from, which are the cycle's if it has its own
+    query = {"tab": "vote"}
+    if await interaction.release_cycle_overrides_recipients(release, sql.RecipientAction.VOTE_RESULT):
+        query["cycle"] = cycles.release_cycle(release)
+    settings_url = (
+        util.as_url(projects.view, project_key=str(release.project.key)) + f"?{urllib.parse.urlencode(query)}#result_cc"
+    )
     return htm.div[
         render.html_recipients_cc_bcc_table(
             grid_options,
-            selected_cc={address for address in default_cc if address.lower() not in sent},
-            selected_bcc={address for address in default_bcc if address.lower() not in sent},
+            selected_cc=set(default_cc) - sent,
+            selected_bcc=set(default_bcc) - sent,
             locked_cc=set(original_cc),
             locked_bcc=set(original_bcc),
         ),

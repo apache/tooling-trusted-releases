@@ -1022,6 +1022,17 @@ async def release_current_vote_task(release: sql.Release, caller_data: db.Sessio
         return task
 
 
+async def release_cycle_overrides_recipients(
+    release: sql.Release, action: sql.RecipientAction, caller_data: db.Session | None = None
+) -> bool:
+    """Whether the cycle a release is in has recipients of its own for an action."""
+    async with db.ensure_session(caller_data) as data:
+        overrides = await data.cycle_overrides(
+            project_key=release.project_key, cycle=cycles.release_cycle(release)
+        ).get()
+    return (overrides is not None) and (action.value in (overrides.settings.get("recipient_defaults") or {}))
+
+
 async def release_distribution_checks_held(release: sql.Release, caller_data: db.Session | None = None) -> bool:
     """Whether looking for the release's distributions would reveal an embargoed version."""
     if not release.is_embargoed:

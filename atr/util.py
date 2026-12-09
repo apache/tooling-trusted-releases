@@ -1305,6 +1305,11 @@ def key_ssh_fingerprint_core(ssh_key_string: str) -> str:
     raise ValueError("Invalid SSH key format")
 
 
+def lower_addresses(addresses: Iterable[str]) -> list[str]:
+    """Email addresses in lower case, each one once and in the order given, with blanks dropped."""
+    return list(dict.fromkeys(address.strip().lower() for address in addresses if address.strip()))
+
+
 def match_ignore_pattern(pattern: str | None, value: str | None) -> bool:
 
     if pattern == "!":

@@ -217,7 +217,12 @@ class VotePolicyForm(form.Form):
     )
     email_cc: form.StrList = form.label("Default CC")
     email_bcc: form.StrList = form.label("Default BCC")
-    result_cc: form.StrList = form.label("Default result recipients", widget=form.Widget.CUSTOM)
+    result_cc: form.StrList = form.label(
+        "Default result recipients",
+        "Selected recipients receive the vote result in addition to the vote recipients."
+        " Release managers can still change these when resolving a vote.",
+        widget=form.Widget.CUSTOM,
+    )
     result_bcc: form.StrList = form.label("Default result BCC")
     min_hours: form.Int = form.label(
         "Minimum voting period",

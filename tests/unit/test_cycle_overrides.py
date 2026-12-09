@@ -344,6 +344,22 @@ async def test_sync_gives_a_cycle_result_recipients(data: db.Session) -> None:
     }
 
 
+async def test_sync_stores_recipients_in_lower_case(data: db.Session) -> None:
+    await _sync(data, {"10.1": {"vote_result_recipients": {"cc": ["Users@Alpha.apache.org"]}}})
+
+    assert await _stored(data, "10.1") == {
+        "recipient_defaults": {"vote_result": {"to": "", "cc": ["users@alpha.apache.org"], "bcc": []}}
+    }
+
+
+async def test_release_cycle_overrides_recipients_only_for_the_action_it_sets(data: db.Session) -> None:
+    await _writer(data).cycle_overrides_edit(_vote_form("10.1", result_cc=["users@alpha.apache.org"]))
+    release = await _release_row(data, "10.1.5")
+
+    assert await interaction.release_cycle_overrides_recipients(release, sql.RecipientAction.VOTE_RESULT, data)
+    assert not await interaction.release_cycle_overrides_recipients(release, sql.RecipientAction.VOTE, data)
+
+
 async def test_sync_refuses_result_recipients_on_another_domain(data: db.Session) -> None:
     with pytest.raises(storage.AccessError, match="must be on 'alpha"):
         await _sync(data, {"10.1": {"vote_result_recipients": {"cc": ["dev@beta.apache.org"]}}})
