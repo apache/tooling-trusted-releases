@@ -94,9 +94,14 @@ async def selected(
         version_key=version_key,
         revision_number=release.safe_latest_revision_number,
     )
+    # Someone reads this email before it is sent, so the page says which variables have no value
+    missing: list[str] = []
     default_subject, default_body = await construct.announce_release_subject_and_body(
-        default_subject_template, body_template.body, options
+        default_subject_template, body_template.body, options, missing
     )
+    template_warning = body_template.warning
+    if missing:
+        template_warning = " ".join(filter(None, [template_warning, construct.no_value_warning(missing)]))
 
     permitted_recipients = util.permitted_announce_recipients(
         session.uid, committee=committee, settings=await interaction.release_settings(release)
@@ -112,7 +117,7 @@ async def selected(
         default_subject=default_subject,
         subject_template_hash=subject_template_hash,
         default_body=default_body,
-        template_warning=body_template.warning,
+        template_warning=template_warning,
         embargo_message=embargo_message,
         queued=await interaction.release_queued_announcement(project_key, version_key),
         blocked_message=await shared.announce.blocked_message(release),

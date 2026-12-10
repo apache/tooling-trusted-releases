@@ -78,7 +78,8 @@ async def body_preview(
         revision_number=preview_form.rendered_revision,
         vote_duration=preview_form.vote_duration,
     )
-    _, body = await construct.start_vote_subject_and_body(default_subject_template, default_body_template, options)
+    # The page that asks for this preview says which variables have no value
+    _, body = await construct.start_vote_subject_and_body(default_subject_template, default_body_template, options, [])
 
     return web.TextResponse(body)
 
@@ -184,7 +185,8 @@ async def selected(  # noqa: C901
             revision_number=release.safe_latest_revision_number,
             vote_duration=start_voting_form.vote_duration,
         )
-        subject, _ = await construct.start_vote_subject_and_body(subject_template, "", options)
+        # The page that this form is on has said which variables have no value
+        subject, _ = await construct.start_vote_subject_and_body(subject_template, "", options, [])
 
         try:
             async with storage.write_as_project_release_manager(project_key) as warm:
@@ -284,7 +286,8 @@ async def _start_expedited(
         revision_number=release.safe_latest_revision_number,
         vote_duration=0,
     )
-    subject, _ = await construct.start_vote_subject_and_body(subject_template, "", options)
+    # The page that this form is on has said which variables have no value
+    subject, _ = await construct.start_vote_subject_and_body(subject_template, "", options, [])
 
     try:
         async with storage.write_as_project_release_manager(project_key) as warm:

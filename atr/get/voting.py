@@ -103,9 +103,13 @@ async def selected(
             revision_number=release.safe_latest_revision_number,
             vote_duration=(0 if release.expedited else min_hours),
         )
+        # Someone reads this email before it is sent, so the page says which variables have no value
+        missing: list[str] = []
         default_subject, default_body = await construct.start_vote_subject_and_body(
-            default_subject_template, default_body_template, options
+            default_subject_template, default_body_template, options, missing
         )
+        if missing:
+            template_warning = " ".join(filter(None, [template_warning, construct.no_value_warning(missing)]))
 
         async with storage.read(session) as read:
             concern_groups = await shared.voting.concern_groups_for_release(read.as_general_public(), release)

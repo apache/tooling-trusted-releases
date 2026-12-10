@@ -115,7 +115,7 @@ This uses the latest revision if you created it. If another account created it, 
 
 To choose a revision explicitly, put its number after the version, for example `atr vote start example 1.0.0 00004 -m dev@example.apache.org --auto-publish`. ATR refuses that request if a newer revision has appeared. Once the vote starts, the revision stays fixed so every voter reviews the same files. ATR also refuses while checks are still running.
 
-ATR takes the subject, body, and voting duration from your project's settings, and sends the email only to lists that your project allows. To write your own body, add `--body-file vote.txt`. ATR sends that text exactly as written, without filling in template variables. Check that the vote email reaches the list before you ask people to vote.
+ATR takes the subject, body, and voting duration from your project's settings, and sends the email only to lists that your project allows. To write your own body, add `--body-file vote.txt`. ATR sends that text exactly as written, without filling in template variables. Without a body of your own, ATR refuses to start the vote if your project's template uses `{{COMMIT}}`, `{{TAG}}`, or `{{STAGING_REPOSITORIES}}` and the release has no value for it. Check that the vote email reaches the list before you ask people to vote.
 
 If your project uses streamlined voting, the same command starts a streamlined vote and voters cast ballots in ATR. When the vote ends, ATR resolves it and publishes the release automatically if the vote passed and every vote is +1.
 

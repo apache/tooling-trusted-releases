@@ -258,4 +258,6 @@ and you stage a new candidate. Packages you recorded one at a time are kept.
 
 When you start the vote, ATR reads the repository again and refuses to start if it has been dropped,
 released, or no longer holds what was recorded. A vote email template can include the addresses with
-the `{{STAGING_REPOSITORIES}}` variable.
+the `{{STAGING_REPOSITORIES}}` variable. It is one of the
+[variables that need a value](project-configuration#vote), so record the repository before you start
+the vote.

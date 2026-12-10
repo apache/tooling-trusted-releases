@@ -450,6 +450,7 @@ class ReleaseManager(CommitteeParticipant):
         if promote:
             # Read before the write lock is taken, as it asks the staging repository what it holds
             await self.__write_as.distributions.staging_repositories_ensure_unchanged(safe.ReleaseKey(release.key))
+            await self.__ensure_second_round_values(release, asf_fullname, vote_duration_choice)
             await self.__data.begin_immediate()
         try:
             release_key = safe.ReleaseKey(release.key)
@@ -1473,6 +1474,32 @@ class ReleaseManager(CommitteeParticipant):
             return f"Automatic SVN publish was not queued: {exc}"
         return None
 
+    async def __ensure_second_round_values(self, release: sql.Release, asf_fullname: str, vote_duration: int) -> None:
+        """Refuse a podling's first round if its second round email couldn't be built.
+
+        The second round email comes from the template, and nobody sees it before it is sent.
+        """
+        committee = release.committee
+        if (committee is None) or (not committee.is_podling) or (release.podling_thread_id is not None):
+            return
+        subject_template = await construct.start_vote_subject_default(
+            release.safe_project_key, release.safe_version_key
+        )
+        body_template = (await construct.resolve_template(release, "start_vote")).body
+        options = construct.StartVoteOptions(
+            asfuid=self.__asf_uid,
+            fullname=asf_fullname,
+            project_key=release.safe_project_key,
+            version_key=release.safe_version_key,
+            revision_number=release.safe_latest_revision_number,
+            vote_duration=vote_duration,
+        )
+        try:
+            await construct.start_vote_subject_and_body(subject_template, body_template, options)
+        except construct.NoValueError as e:
+            message = f"The second round vote email is built from the project's templates. {e}"
+            raise storage.AccessError(message, status=409) from e
+
     async def __pass_first_round(
         self,
         release: sql.Release,
@@ -1556,7 +1583,17 @@ class ReleaseManager(CommitteeParticipant):
             vote_duration=vote_duration,
             first_round_thread_id=thread_id,
         )
-        subject_data, body_data = await construct.start_vote_subject_and_body(subject_template, body_template, options)
+        # A first round that has passed isn't held up by a variable with no value
+        missing: list[str] = []
+        subject_data, body_data = await construct.start_vote_subject_and_body(
+            subject_template, body_template, options, missing
+        )
+        if missing:
+            message = (
+                f"The second round vote email for {release.project_key} {release.version} will be sent"
+                f" with nothing in place of: {', '.join(missing)}"
+            )
+            await self.__data.execute(sql.notification_insert(self.__asf_uid, message, sql.NotificationLevel.WARNING))
         carried_publish_when_resolved = (not security_override) and bool(
             latest_vote_task.task_args.get("automatic_publish_when_resolved", False)
         )

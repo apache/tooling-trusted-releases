@@ -181,6 +181,18 @@ replaces when it uses the text. Each template field on the tab lists the variabl
 `{{CYCLE}}` is the cycle that the version is in, such as `10.1`, and is empty for a project with a
 single cycle.
 
+Three variables need the release to have a value: `{{COMMIT}}`, `{{TAG}}`, and
+`{{STAGING_REPOSITORIES}}`. If a template uses one and the release has no source commit, tag, or
+staging repository, then:
+
+* the start vote and announce pages say so above the email, which has nothing where the variable
+  was, so that whoever is sending it can correct it first
+* the API refuses to start the vote or announce the release, unless the request gives its own body
+* a podling's first round vote is refused, from the page as well as the API, because nobody sees
+  the second round email before ATR sends it
+
+A variable in the release checklist is left empty in the same situation.
+
 ## Finish
 
 The Finish tab sets the defaults for publishing and announcing a release:

@@ -27,6 +27,7 @@ import atr.cycles as cycles
 import atr.db as db
 import atr.db.interaction as interaction
 import atr.email_templates as email_templates
+import atr.errors as errors
 import atr.log as log
 import atr.mail as mail
 import atr.models.args as args
@@ -39,6 +40,8 @@ import atr.util as util
 type Context = Literal["announce", "announce_subject", "checklist", "finish_vote", "vote", "vote_subject"]
 type TemplateKind = Literal["announce_release", "finish_vote", "start_vote", "vote_comment"]
 
+# A checklist is a page as well as part of an email, so a variable with no value is left empty in it
+_CHECKLIST_DESCRIPTIONS: Final[dict[str, str]] = {"TAG": "Revision tag, if set"}
 # The list that hears about every release, whether ATR made it or the watcher spotted it
 _RELEASES_LIST_ADDRESS: Final[str] = "releases@tooling.apache.org"
 # Security warnings carry request details, so they go to the private list rather than a public one
@@ -49,6 +52,10 @@ _TEMPLATE_LABELS: Final[dict[TemplateKind, str]] = {
     "start_vote": "vote email template",
     "vote_comment": "vote comment template",
 }
+# Still substituted in templates that use them, and no longer offered to people writing a template
+_UNLISTED_VARIABLE_NAMES: Final[frozenset[str]] = frozenset({"COMMIT_PARAGRAPH"})
+# A template that uses one of these needs the release to have a value for it
+_VALUE_REQUIRED: Final[frozenset[str]] = frozenset({"COMMIT", "STAGING_REPOSITORIES", "TAG"})
 _VOTE_INSTRUCTIONS: Final[dict[sql.VoteMode, str]] = {
     sql.VoteMode.EMAIL: "You can vote on ATR at the URL above, or manually by replying to this email.",
     sql.VoteMode.TRUSTED: "Please vote on ATR at the URL above. Replies to this email are not counted.",
@@ -158,7 +165,7 @@ TEMPLATE_DESCRIPTIONS: Final[dict[str, str]] = {
     "ATR_TALLY": "Vote tally block - URL, ballots, counts",
     "BUG_DATABASE": "Bug database URL",
     "CHECKLIST_URL": "URL to the release checklist",
-    "COMMIT": "Source commit hash, if recorded",
+    "COMMIT": "Source commit hash, which the release must have if the template uses this",
     "COMMIT_PARAGRAPH": "Source commit paragraph, if recorded",
     "COMMITTEE": "Committee name",
     "CYCLE": "Release cycle the version is in, empty for a project with one cycle",
@@ -181,8 +188,11 @@ TEMPLATE_DESCRIPTIONS: Final[dict[str, str]] = {
     "REVIEW_URL": "URL to review the release",
     "REVISION": "Revision number",
     "SHORT_DESCRIPTION": "Short project description",
-    "STAGING_REPOSITORIES": "Addresses of the staging repositories recorded for the release, one per line",
-    "TAG": "Revision tag, if set",
+    "STAGING_REPOSITORIES": (
+        "Addresses of the staging repositories recorded for the release, one per line."
+        " There must be at least one if the template uses this"
+    ),
+    "TAG": "Revision tag, which the revision must have if the template uses this",
     "VERSION": "Version name",
     "VOTE_ENDS_UTC": "Vote end date and time in UTC",
     "VOTE_INSTRUCTIONS": "How to cast a vote, according to the vote mode",
@@ -209,7 +219,7 @@ can be found at:
 The release artifacts are signed with one or more OpenPGP keys from:
 
   {{KEYS_FILE}}
-{{COMMIT_PARAGRAPH}}
+
 Please review the release candidate and cast your vote on ATR at the URL
 above. Votes are recorded by ATR, so replies to this email are not counted.
 
@@ -220,6 +230,13 @@ member will resolve it manually once it has the required binding +1 votes.
 Thanks,
 {{YOUR_FULL_NAME}} ({{YOUR_ASF_ID}})
 """
+
+
+class NoValueError(errors.ASFQuartException):
+    """A template that uses a variable which must have a value, for a release that has none."""
+
+    def __init__(self, names: list[str]) -> None:
+        super().__init__(no_value_message(names), errorcode=409)
 
 
 @dataclasses.dataclass
@@ -259,8 +276,13 @@ async def announce_release_default(project_key: safe.ProjectKey) -> str:
 
 
 async def announce_release_subject_and_body(
-    subject: str, body: str, options: AnnounceReleaseOptions
+    subject: str, body: str, options: AnnounceReleaseOptions, missing: list[str] | None = None
 ) -> tuple[str, str]:
+    """The subject and body of an announcement, from templates.
+
+    Raises NoValueError if a variable that must have a value has none. If a list is given as missing,
+    the names of those variables are added to it and nothing is raised.
+    """
     async with db.session() as data:
         release = await data.release(
             project_key=str(options.project_key),
@@ -310,6 +332,7 @@ async def announce_release_subject_and_body(
         "PROJECT_NAME": project_display_name,
         "VERSION": str(options.version_key),
     }
+    _require_values([(subject, subject_values), (body, values)], missing)
     subject = _substitute(subject, subject_values, "announce_subject")
     body = _substitute(body, values, "announce")
     return subject, body
@@ -359,7 +382,8 @@ def checklist_body(
 
 
 def checklist_template_variables() -> list[tuple[str, str]]:
-    return [(name, TEMPLATE_DESCRIPTIONS[name]) for name in sorted(CHECKLIST_VARIABLE_NAMES)]
+    descriptions = TEMPLATE_DESCRIPTIONS | _CHECKLIST_DESCRIPTIONS
+    return [(name, descriptions[name]) for name in sorted(CHECKLIST_VARIABLE_NAMES)]
 
 
 def finish_vote_body(body: str, values: _FinishVoteValues) -> str:
@@ -425,6 +449,15 @@ def infrastructure_failure_notification(
 
 def major_version(version: str) -> str:
     return cycles.major_version(version)
+
+
+def no_value_message(names: list[str]) -> str:
+    return f"The following template variables have no value to substitute: {', '.join(names)}"
+
+
+def no_value_warning(names: list[str]) -> str:
+    """What a page says above an email that was built with nothing where these variables were."""
+    return f"{no_value_message(names)}. The email below has nothing in their place."
 
 
 def release_notification(
@@ -516,7 +549,14 @@ async def start_vote_default(project_key: safe.ProjectKey) -> str:
     return project.policy_start_vote_template
 
 
-async def start_vote_subject_and_body(subject: str, body: str, options: StartVoteOptions) -> tuple[str, str]:
+async def start_vote_subject_and_body(
+    subject: str, body: str, options: StartVoteOptions, missing: list[str] | None = None
+) -> tuple[str, str]:
+    """The subject and body of a vote email, from templates.
+
+    Raises NoValueError if a variable that must have a value has none. If a list is given as missing,
+    the names of those variables are added to it and nothing is raised.
+    """
     import atr.get.checklist as checklist
     import atr.get.manifest as manifest
     import atr.get.vote as vote
@@ -614,6 +654,7 @@ async def start_vote_subject_and_body(subject: str, body: str, options: StartVot
         "YOUR_ASF_ID": options.asfuid,
         "YOUR_FULL_NAME": options.fullname,
     }
+    _require_values([(subject, subject_values), (body, body_values)], missing)
     subject = _substitute(subject, subject_values, "vote_subject")
     body = _substitute(body, body_values, "vote")
     return subject, body
@@ -946,7 +987,7 @@ def vote_subject_template_variables() -> list[tuple[str, str]]:
 
 
 def vote_template_variables() -> list[tuple[str, str]]:
-    return [(name, TEMPLATE_DESCRIPTIONS[name]) for name in sorted(VOTE_VARIABLE_NAMES)]
+    return [(name, TEMPLATE_DESCRIPTIONS[name]) for name in sorted(VOTE_VARIABLE_NAMES - _UNLISTED_VARIABLE_NAMES)]
 
 
 def _podling_disclaimer(project: sql.Project, committee: sql.Committee) -> str:
@@ -965,6 +1006,19 @@ def _podling_disclaimer(project: sql.Project, committee: sql.Committee) -> str:
         "does indicate that the project has yet to be fully endorsed "
         "by the ASF.\n"
     )
+
+
+def _require_values(templates: list[tuple[str, Mapping[str, object]]], missing: list[str] | None) -> None:
+    empty: set[str] = set()
+    for text, values in templates:
+        for name in _VALUE_REQUIRED:
+            if (name in values) and (not values[name]) and (f"{{{{{name}}}}}" in text):
+                empty.add(name)
+    if not empty:
+        return
+    if missing is None:
+        raise NoValueError(sorted(empty))
+    missing.extend(sorted(empty))
 
 
 def _template_default(settings: sql.PolicySettings, kind: TemplateKind) -> str:

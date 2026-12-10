@@ -326,10 +326,10 @@ The 55 `atr` commands from [COMMANDS.md](https://github.com/apache/tooling-relea
 
 | Command | Description | Underlying calls, in order |
 | --- | --- | --- |
-| `atr vote start` | Start a vote. | `POST` [`/api/vote/start`](/api/docs#/default/post_vote_start) |
+| `atr vote start` | Start a vote. | `POST` [`/api/vote/start`](/api/docs#/default/post_vote_start) --body or --body-file sets the email body. If neither is given, the server renders the project’s vote template, and refuses if it uses a [variable that needs a value](project-configuration#vote) and the release has none. |
 | `atr vote tabulate` | Tabulate a vote. | `POST` [`/api/vote/tabulate`](/api/docs#/default/post_vote_tabulate) |
 | `atr vote resolve` | Resolve a vote. | `POST` [`/api/vote/resolve`](/api/docs#/default/post_vote_resolve) The client accepts passed or failed. The server refuses this unless the release uses streamlined voting. |
-| `atr announce` | Announce a release. | `POST` [`/api/release/announce`](/api/docs#/default/post_release_announce) --body or --body-file sets the email body. If neither is given, the server renders the project’s announce template. |
+| `atr announce` | Announce a release. | `POST` [`/api/release/announce`](/api/docs#/default/post_release_announce) --body or --body-file sets the email body. If neither is given, the server renders the project’s announce template, and refuses if it uses a [variable that needs a value](project-configuration#vote) and the release has none. |
 | `atr distribution record` | DISTRIBUTION-VERSION [ARGS] | `POST` [`/api/distribution/record`](/api/docs#/default/post_distribution_record) |
 | `atr distribution list` | List recorded distributions for a release. | `GET` [`/api/distribution/list/{project_key}/{version_key}`](/api/docs#/default/get_distribution_list) |
 

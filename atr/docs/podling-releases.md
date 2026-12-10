@@ -46,7 +46,14 @@ these:
 * **Moving to the second round.** When you resolve the first round as passed, ATR does not move the
   release on to the finish phase. Instead it starts the second round straight away, unless you already started it, sending a new
   vote email to the Incubator list. The second round is held on the same revision, with the same
-  duration, using your project's vote email template. The default template links to the first round vote thread, and a custom template can do the same by including the `{{FIRST_ROUND_THREAD}}` variable. You can start the second round early from the resolve page while the first round is still open, but you must still resolve the first round first. While both rounds are open, the ATR vote page shows a separate form for each round, so you can vote, or change your vote, in either round on its own; your vote in a round is binding only if you are a member of that round's committee. Incubator PMC members who are not on the PPMC get only the second round form. Once the first round passes, the second round is the only vote on the page, so anyone can still vote in it or change their vote there.
+  duration, using your project's vote email template. The default template links to the first round vote thread, and a custom
+  template can do the same by including the `{{FIRST_ROUND_THREAD}}` variable. Nobody sees the second round email before it is sent,
+  so ATR refuses to start the first round if the template uses a [variable that needs a value](project-configuration#vote) and
+  the release has none. You can start the second round early from the resolve page while the first round is still open, but you
+  must still resolve the first round first. While both rounds are open, the ATR vote page shows a separate form for each round,
+  so you can vote, or change your vote, in either round on its own; your vote in a round is binding only if you are a member of
+  that round's committee. Incubator PMC members who are not on the PPMC get only the second round form. Once the first round passes,
+  the second round is the only vote on the page, so anyone can still vote in it or change their vote there.
 * **Second round.** The vote is held by the Incubator PMC. When you resolve it as passed, the
   release moves on to the finish phase, and ATR sends the result to the second round thread and
   also, as a reply, to the first round thread.

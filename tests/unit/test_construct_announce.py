@@ -195,10 +195,10 @@ async def test_announce_release_subject_and_body_uses_top_level_canonical_downlo
 @pytest.mark.parametrize(
     "template", [sql.Project(key="x").policy_start_vote_default, construct.START_VOTE_EXPEDITED_DEFAULT]
 )
-@pytest.mark.parametrize("commit_hash", ["1a2b3c4d5e6f", None])
 async def test_start_vote_subject_and_body_renders_defaults(
-    monkeypatch, is_podling: bool, expected_url: str, template: str, commit_hash: str | None
+    monkeypatch, is_podling: bool, expected_url: str, template: str
 ) -> None:
+    commit_hash = "1a2b3c4d5e6f"
     committee = SimpleNamespace(key="myproject", is_podling=is_podling, display_name="Apache MyProject")
     project = SimpleNamespace(
         short_display_name="Apache MyProject",
@@ -241,19 +241,13 @@ async def test_start_vote_subject_and_body_renders_defaults(
     assert "https://atr.example.invalid/example/1" in body
     assert "ATR revision 1" in body
     assert "conducted using\nthe Apache Trusted Releases (ATR) platform." in body
-    if commit_hash:
-        assert f"{expected_url}\n\nThe recorded source commit is:\n\n  {commit_hash}\n\nPlease review" in body
-    else:
-        assert "The recorded source commit is:" not in body
-        assert f"{expected_url}\n\nPlease review" in body
+    assert "The recorded source commit is:" not in body
+    assert f"{expected_url}\n\nPlease review" in body
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("commit_hash", "expected"),
-    [("1a2b3c4d5e6f", "1a2b3c4d5e6f"), (None, "")],
-)
-async def test_start_vote_body_renders_commit_token(monkeypatch, commit_hash: str | None, expected: str) -> None:
+async def test_start_vote_body_renders_commit_variables(monkeypatch) -> None:
+    commit_hash = "1a2b3c4d5e6f"
     committee = SimpleNamespace(key="myproject", is_podling=False, display_name="Apache MyProject")
     project = SimpleNamespace(
         short_display_name="Apache MyProject",
@@ -281,7 +275,7 @@ async def test_start_vote_body_renders_commit_token(monkeypatch, commit_hash: st
 
     _subject, body = await construct.start_vote_subject_and_body(
         "",
-        "{{COMMIT}}",
+        "{{COMMIT}}{{COMMIT_PARAGRAPH}}",
         construct.StartVoteOptions(
             asfuid="sbp",
             fullname="Some Body",
@@ -292,7 +286,80 @@ async def test_start_vote_body_renders_commit_token(monkeypatch, commit_hash: st
         ),
     )
 
-    assert body == expected
+    assert body == f"{commit_hash}\nThe recorded source commit is:\n\n  {commit_hash}\n"
+
+
+@pytest.mark.asyncio
+async def test_start_vote_is_refused_when_a_required_variable_has_no_value(monkeypatch) -> None:
+    with pytest.raises(construct.NoValueError) as refused:
+        await _second_round_start_vote_subject_and_body(
+            monkeypatch, "{{TAG}}", "{{STAGING_REPOSITORIES}} {{COMMIT}} {{TAG}}"
+        )
+
+    assert refused.value.errorcode == 409
+    assert str(refused.value) == (
+        "The following template variables have no value to substitute: COMMIT, STAGING_REPOSITORIES, TAG"
+    )
+
+
+@pytest.mark.asyncio
+async def test_start_vote_reports_variables_with_no_value_when_asked(monkeypatch) -> None:
+    missing: list[str] = []
+
+    subject, body = await _second_round_start_vote_subject_and_body(
+        monkeypatch, "Vote {{VERSION}}", "Staged at:\n{{STAGING_REPOSITORIES}}", missing
+    )
+
+    assert missing == ["STAGING_REPOSITORIES"]
+    assert subject == "Vote 1.0.0"
+    assert body == "Staged at:\n"
+
+
+@pytest.mark.asyncio
+async def test_start_vote_needs_no_value_for_a_variable_the_templates_leave_out(monkeypatch) -> None:
+    subject, body = await _second_round_start_vote_subject_and_body(
+        monkeypatch, "Vote {{VERSION}}", "Commit:{{COMMIT_PARAGRAPH}}"
+    )
+
+    assert subject == "Vote 1.0.0"
+    assert body == "Commit:"
+
+
+@pytest.mark.asyncio
+async def test_announce_is_refused_when_a_required_variable_has_no_value(monkeypatch) -> None:
+    committee = SimpleNamespace(key="myproject", is_podling=False, display_name="Apache MyProject")
+    project = SimpleNamespace(
+        short_display_name="Apache MyProject",
+        cycle_match=None,
+        name="MyProject",
+        key="myproject",
+        committee_key="myproject",
+        policy_download_path_suffix="",
+        bug_database=None,
+        download_page="download_page",
+        homepage="homepage",
+        lifecycle_page=None,
+        mailing_lists=None,
+        repositories=["repository"],
+    )
+    release = SimpleNamespace(
+        key="myproject-1.0.0", committee=committee, project=project, download_path_suffix=None, version="1.0.0"
+    )
+    session = MockDBSession(release, SimpleNamespace(number="1", tag=None))
+    monkeypatch.setattr(construct.db, "session", _mock_session_factory(session))
+
+    with pytest.raises(construct.NoValueError, match=r"no value to substitute: TAG$"):
+        await construct.announce_release_subject_and_body(
+            "{{PROJECT_NAME}} {{VERSION}}",
+            "Tag: {{TAG}}\nBugs: {{BUG_DATABASE}}",
+            construct.AnnounceReleaseOptions(
+                asfuid="example",
+                fullname="Example User",
+                project_key=safe.ProjectKey("myproject"),
+                version_key=safe.VersionKey("1.0.0"),
+                revision_number=safe.RevisionNumber("1"),
+            ),
+        )
 
 
 @pytest.mark.asyncio
@@ -396,6 +463,17 @@ def _mock_session_factory(data: MockDBSession):
 async def _second_round_start_vote_body(
     monkeypatch, template: str, vote_mode: sql.VoteMode = sql.VoteMode.TRUSTED
 ) -> str:
+    _subject, body = await _second_round_start_vote_subject_and_body(monkeypatch, "", template, vote_mode=vote_mode)
+    return body
+
+
+async def _second_round_start_vote_subject_and_body(
+    monkeypatch,
+    subject: str,
+    template: str,
+    missing: list[str] | None = None,
+    vote_mode: sql.VoteMode = sql.VoteMode.TRUSTED,
+) -> tuple[str, str]:
     committee = SimpleNamespace(key="myproject", is_podling=True, display_name="Apache MyProject")
     project = SimpleNamespace(
         short_display_name="Apache MyProject",
@@ -417,8 +495,8 @@ async def _second_round_start_vote_body(
     monkeypatch.setattr(construct.db, "session", _mock_session_factory(MockDBSession(release, revision)))
     monkeypatch.setattr(construct.util, "as_url", lambda *_args, **_kwargs: "/example")
 
-    _subject, body = await construct.start_vote_subject_and_body(
-        "",
+    return await construct.start_vote_subject_and_body(
+        subject,
         template,
         construct.StartVoteOptions(
             asfuid="sbp",
@@ -429,5 +507,5 @@ async def _second_round_start_vote_body(
             vote_duration=72,
             first_round_thread_id="thread-abc",
         ),
+        missing,
     )
-    return body

@@ -1487,7 +1487,8 @@ async def release_announce(
     release phase. Once announced, a release is final and cannot be changed.
 
     If the body is omitted, it is rendered from the project announce email
-    template.
+    template. The request is refused if that template uses `{{TAG}}` and the
+    revision has no tag.
     """
     asf_uid = _jwt_asf_uid()
 
@@ -2375,6 +2376,10 @@ async def vote_start(
     URL: POST /vote/start
 
     Start a vote.
+
+    If the subject or body is omitted, it is rendered from the project vote
+    email templates. The request is refused if a template uses `{{COMMIT}}`,
+    `{{TAG}}` or `{{STAGING_REPOSITORIES}}` and the release has no value for it.
     """
     asf_uid = _jwt_asf_uid()
 

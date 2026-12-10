@@ -149,6 +149,7 @@ async def test_start_email_vote_sets_vote_seq_on_task() -> None:
         key="project-1.0.0",
         project_key="project",
         project=SimpleNamespace(status=sql.ProjectStatus.ACTIVE, is_active=True),
+        committee=SimpleNamespace(is_podling=False),
         expedited=False,
     )
     data.release = mock.MagicMock(
@@ -192,6 +193,80 @@ async def test_start_email_vote_sets_vote_seq_on_task() -> None:
     data.rollback.assert_not_awaited()
     write_as.append_to_audit_log.assert_called_once()
     assert write_as.append_to_audit_log.call_args.kwargs["vote_seq"] == 7
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("is_podling", "podling_thread_id", "refused"),
+    [(True, None, True), (True, "thread-abc", False), (False, None, False)],
+)
+async def test_start_checks_the_second_round_email_for_a_podling_first_round(
+    monkeypatch: pytest.MonkeyPatch, is_podling: bool, podling_thread_id: str | None, refused: bool
+) -> None:
+    release = SimpleNamespace(
+        committee=SimpleNamespace(is_podling=is_podling),
+        podling_thread_id=podling_thread_id,
+        safe_project_key=safe.ProjectKey("project"),
+        safe_version_key=safe.VersionKey("1.0.0"),
+        safe_latest_revision_number=safe.RevisionNumber("00001"),
+    )
+    build = mock.AsyncMock(side_effect=vote.construct.NoValueError(["STAGING_REPOSITORIES"]))
+    monkeypatch.setattr(vote.construct, "start_vote_subject_default", mock.AsyncMock(return_value="Vote"))
+    monkeypatch.setattr(
+        vote.construct,
+        "resolve_template",
+        mock.AsyncMock(return_value=SimpleNamespace(body="{{STAGING_REPOSITORIES}}")),
+    )
+    monkeypatch.setattr(vote.construct, "start_vote_subject_and_body", build)
+    writer = _writer_with_data(mock.MagicMock())
+
+    if refused:
+        with pytest.raises(
+            vote.storage.AccessError, match=r"second round vote email .* no value to substitute: STAGING_REPOSITORIES"
+        ) as error:
+            await writer._ReleaseManager__ensure_second_round_values(release, "Chair", 72)
+        assert error.value.status == 409
+    else:
+        await writer._ReleaseManager__ensure_second_round_values(release, "Chair", 72)
+        build.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_second_round_is_sent_and_the_resolver_told_when_a_variable_has_no_value(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def build(subject: str, body: str, _options: object, missing: list[str]) -> tuple[str, str]:
+        missing.append("STAGING_REPOSITORIES")
+        return subject, body
+
+    monkeypatch.setattr(vote.construct, "start_vote_subject_default", mock.AsyncMock(return_value="Vote"))
+    monkeypatch.setattr(vote.construct, "start_vote_subject_and_body", build)
+    data = mock.MagicMock()
+    data.execute = mock.AsyncMock()
+    writer = _writer_with_data(data)
+    writer.start = mock.AsyncMock(return_value="queued")
+    release = SimpleNamespace(
+        project=SimpleNamespace(committee=SimpleNamespace(is_podling=True)),
+        project_key="project",
+        version="1.0.0",
+        latest_revision_number="00001",
+        safe_project_key=safe.ProjectKey("project"),
+        safe_version_key=safe.VersionKey("1.0.0"),
+        safe_latest_revision_number=safe.RevisionNumber("00001"),
+    )
+    latest_vote_task = SimpleNamespace(task_args={"vote_duration": 72, "initiator_id": "chair"})
+
+    task = await writer._ReleaseManager__queue_second_round(
+        release, latest_vote_task, "Chair", "thread-abc", "Staged at:\n\nThanks"
+    )
+
+    assert task == "queued"
+    notification = data.execute.await_args.args[0].compile().params
+    assert notification["asf_uid"] == "chair"
+    assert notification["level"] == sql.NotificationLevel.WARNING
+    assert notification["message"] == (
+        "The second round vote email for project 1.0.0 will be sent with nothing in place of: STAGING_REPOSITORIES"
+    )
 
 
 def test_task_recipient_get_returns_full_vote_recipient() -> None:

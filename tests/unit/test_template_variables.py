@@ -97,6 +97,14 @@ def test_validate_template_variables() -> None:
         construct.validate_template_variables("{{BAD}} {{WORSE}}", names)
 
 
+def test_commit_paragraph_is_accepted_but_not_listed() -> None:
+    listed = {name for name, _description in construct.vote_template_variables()}
+
+    assert "COMMIT_PARAGRAPH" not in listed
+    assert "COMMIT" in listed
+    projects.VotePolicyForm.model_validate(_VOTE_BASE | {"start_vote_template": "{{COMMIT_PARAGRAPH}}"})
+
+
 def test_vote_policy_form_validates_template_variables() -> None:
     projects.VotePolicyForm.model_validate(_VOTE_BASE)
     projects.VotePolicyForm.model_validate(_VOTE_BASE | {"start_vote_template": "{{FIRST_ROUND_THREAD}}"})
