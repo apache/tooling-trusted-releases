@@ -17,7 +17,7 @@
 import datetime
 import functools
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from types import ModuleType
 from typing import Any, Final
 
@@ -28,11 +28,13 @@ import quart.blueprints as blueprints
 import quart_rate_limiter as rate_limiter
 import quart_schema
 import werkzeug.exceptions as exceptions
+import werkzeug.routing as routing
 
 import atr.blueprints.api_auth as auth
 import atr.blueprints.common as common
 import atr.errors as errors
 import atr.log as log
+import atr.models.cle as cle
 import atr.storage as storage
 import atr.util as util
 import atr.web as web
@@ -41,8 +43,45 @@ __all__ = ["auth", "register", "typed"]
 
 _BLUEPRINT_NAME: Final = "api_blueprint"
 _BLUEPRINT: Final = quart.Blueprint(_BLUEPRINT_NAME, __name__, url_prefix="/api")
+_CLE_RESPONSE: Final[dict[str, Any]] = {
+    "description": "A Common Lifecycle Enumeration document, as specified by ECMA-428",
+    "content": {
+        "application/json": {
+            "schema": {
+                "type": "object",
+                "externalDocs": {"description": "ECMA-428 CLE JSON schema", "url": cle.CLE_SCHEMA_URL},
+            }
+        }
+    },
+}
 _routes: list[str] = []
 _route_auth_schemes: dict[str, str] = {}
+
+
+class ApiOnlyOpenAPIProvider(quart_schema.OpenAPIProvider):
+    def build_paths(self, rule: routing.Rule) -> tuple[dict, dict]:
+        paths, components = super().build_paths(rule)
+        if rule.rule.startswith("/api/cle/"):
+            # A CLE document has no model here, so its response links to the ECMA-428 schema
+            for operations in paths.values():
+                for operation in operations.values():
+                    operation["responses"] = {"200": _CLE_RESPONSE}
+        if rule.rule == "/api/release/store":
+            for operations in paths.values():
+                for operation in operations.values():
+                    for parameter in operation.get("parameters", []):
+                        if parameter["name"] in {"project", "version", "relpath"}:
+                            parameter["required"] = True
+                    operation["requestBody"] = {
+                        "content": {"application/octet-stream": {"schema": {"format": "binary", "type": "string"}}},
+                        "required": True,
+                    }
+        return paths, components
+
+    def generate_rules(self) -> Iterable[routing.Rule]:
+        for rule in super().generate_rules():
+            if rule.rule.startswith("/api"):
+                yield rule
 
 
 def register(app: base.QuartApp) -> tuple[ModuleType, list[str]]:
@@ -64,6 +103,7 @@ def typed(
     response: list[tuple[type[pydantic.BaseModel], int]] | tuple[type[pydantic.BaseModel], int] | None = None,
     rate_limit: tuple[int, datetime.timedelta] | None = None,
     system_rate_limit: tuple[int, datetime.timedelta] | None = None,
+    hidden: bool = False,
 ) -> Callable[[Callable[..., Awaitable[Any]]], web.RouteFunction[Any]]:
     """Single decorator for an API route.
 
@@ -74,6 +114,8 @@ def typed(
 
     If system_rate_limit is given, requests whose body carries a system PAT use it
     in place of rate_limit.
+
+    A hidden route is served as usual and left out of the API documentation.
     """
 
     def decorator(handler: Callable[..., Awaitable[Any]]) -> web.RouteFunction[Any]:
@@ -122,6 +164,8 @@ def typed(
             rate_limit=rate_limit,
             system_rate_limit=system_rate_limit,
         )
+        if hidden:
+            view = quart_schema.hide(view)
 
         _add_url_rules(view, path, endpoint, http_method, optional_params)
         common.register_route(handler, "api", _routes)

@@ -440,7 +440,11 @@ async def committees_list(
     ).model_dump(mode="json"), 200
 
 
-@api.typed(auth_scheme=api_auth.Auth.BODY_OIDC, rate_limit=_TRUSTED_PUBLISHER_FLOOD_LIMIT)
+@api.typed(
+    auth_scheme=api_auth.Auth.BODY_OIDC,
+    response=(models.api.DistributeSshRegisterResults, 200),
+    rate_limit=_TRUSTED_PUBLISHER_FLOOD_LIMIT,
+)
 async def distribute_ssh_register(
     _distribute_ssh_register: Literal["distribute/ssh/register"],
     data: models.api.DistributeSshRegisterArgs,
@@ -570,7 +574,7 @@ async def distribution_record(
     ).model_dump(mode="json"), 200
 
 
-@api.typed(auth_scheme=api_auth.Auth.BODY_OIDC)
+@api.typed(auth_scheme=api_auth.Auth.BODY_OIDC, response=(models.api.DistributionRecordFromWorkflowResults, 200))
 async def distribution_record_from_workflow(
     _distribute_record_from_workflow: Literal["distribute/record_from_workflow"],
     data: models.api.DistributionRecordFromWorkflowArgs,
@@ -778,6 +782,7 @@ async def ignore_list(
 
 @api.typed(
     auth_scheme=api_auth.Auth.PAT,
+    response=(models.api.JwtCreateResults, 200),
     rate_limit=(10, datetime.timedelta(hours=1)),
     system_rate_limit=(600, datetime.timedelta(hours=1)),
 )
@@ -1217,7 +1222,7 @@ async def projects_list(
     ).model_dump(mode="json"), 200
 
 
-@api.typed(auth_scheme=api_auth.Auth.BODY_OIDC)
+@api.typed(auth_scheme=api_auth.Auth.BODY_OIDC, response=(models.api.PublisherDistributionRecordResults, 200))
 async def publisher_distribution_record(
     _publisher_distribution_record: Literal["publisher/distribution/record"],
     data: models.api.PublisherDistributionRecordArgs,
@@ -1267,7 +1272,11 @@ async def publisher_distribution_record(
     ).model_dump(mode="json"), 200
 
 
-@api.typed(auth_scheme=api_auth.Auth.BODY_OIDC, rate_limit=_TRUSTED_PUBLISHER_FLOOD_LIMIT)
+@api.typed(
+    auth_scheme=api_auth.Auth.BODY_OIDC,
+    response=(models.api.PublisherJwtCreateResults, 200),
+    rate_limit=_TRUSTED_PUBLISHER_FLOOD_LIMIT,
+)
 async def publisher_jwt_create(
     _publisher_jwt_create: Literal["publisher/jwt/create"],
     data: models.api.PublisherJwtCreateArgs,
@@ -1305,7 +1314,7 @@ async def publisher_jwt_create(
     ).model_dump(mode="json"), 200
 
 
-@api.typed(auth_scheme=api_auth.Auth.BODY_OIDC)
+@api.typed(auth_scheme=api_auth.Auth.BODY_OIDC, response=(models.api.PublisherReleaseAnnounceResults, 200))
 async def publisher_release_announce(
     _publisher_release_announce: Literal["publisher/release/announce"],
     data: models.api.PublisherReleaseAnnounceArgs,
@@ -1377,7 +1386,11 @@ async def publisher_release_source(
     ).model_dump(mode="json"), 201
 
 
-@api.typed(auth_scheme=api_auth.Auth.BODY_OIDC, rate_limit=_TRUSTED_PUBLISHER_FLOOD_LIMIT)
+@api.typed(
+    auth_scheme=api_auth.Auth.BODY_OIDC,
+    response=(models.api.PublisherSshRegisterResults, 200),
+    rate_limit=_TRUSTED_PUBLISHER_FLOOD_LIMIT,
+)
 async def publisher_ssh_register(
     _publisher_ssh_register: Literal["publisher/ssh/register"],
     data: models.api.PublisherSshRegisterArgs,
@@ -1414,7 +1427,7 @@ async def publisher_ssh_register(
     ).model_dump(mode="json"), 200
 
 
-@api.typed(auth_scheme=api_auth.Auth.BODY_OIDC)
+@api.typed(auth_scheme=api_auth.Auth.BODY_OIDC, response=(models.api.PublisherVoteResolveResults, 200))
 async def publisher_vote_resolve(
     _publisher_vote_resolve: Literal["publisher/vote/resolve"],
     data: models.api.PublisherVoteResolveArgs,
@@ -2085,6 +2098,7 @@ async def ssh_key_delete(
 
 @api.typed(
     auth_scheme=api_auth.Auth.PUBLIC,
+    response=(models.api.SshKeysListResults, 200),
     rate_limit=(10, datetime.timedelta(hours=1)),
 )
 async def ssh_keys_list(
@@ -2146,7 +2160,7 @@ async def task_get(
     ).model_dump(mode="json"), 200
 
 
-@api.typed(auth_scheme=api_auth.Auth.BODY_OIDC)
+@api.typed(auth_scheme=api_auth.Auth.BODY_OIDC, response=(models.api.DistributeStatusUpdateResults, 200))
 async def update_distribution_task_status(
     _distribute_task_status: Literal["distribute/task/status"],
     data: models.api.DistributeStatusUpdateArgs,
@@ -2532,7 +2546,7 @@ class TestProjectStatusArgs(pydantic.BaseModel):
     project_key: safe.ProjectKey
 
 
-@api.typed(auth_scheme=api_auth.Auth.PUBLIC)
+@api.typed(auth_scheme=api_auth.Auth.PUBLIC, hidden=True)
 async def test_activate_project(
     _test_activate_project: Literal["test/activate-project"],
     data: TestProjectStatusArgs,
@@ -2554,7 +2568,7 @@ async def test_activate_project(
     return {"ok": True, "project_key": str(data.project_key)}, 200
 
 
-@api.typed(auth_scheme=api_auth.Auth.PUBLIC)
+@api.typed(auth_scheme=api_auth.Auth.PUBLIC, hidden=True)
 async def test_archive_project(
     _test_archive_project: Literal["test/archive-project"],
     data: TestProjectStatusArgs,

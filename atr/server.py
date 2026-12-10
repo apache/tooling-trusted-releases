@@ -32,7 +32,6 @@ import sys
 import time
 import urllib.parse
 import uuid
-from collections.abc import Iterable
 from typing import Any, Final
 
 import asfquart
@@ -43,14 +42,13 @@ import blockbuster
 import hypercorn.middleware.proxy_fix as proxy_fix
 import quart
 import quart_rate_limiter as rate_limiter
-import quart_schema
 import quart_wtf
 import werkzeug.exceptions as exceptions
-import werkzeug.routing as routing
 
 import atr
 import atr.analysis as analysis
 import atr.blueprints as blueprints
+import atr.blueprints.api as api_blueprint
 import atr.body as body
 import atr.cache as cache
 import atr.config as config
@@ -129,27 +127,6 @@ _SWAGGER_UI_TEMPLATE: Final[str] = """<!DOCTYPE html>
 </body>
 </html>
 """
-
-
-class ApiOnlyOpenAPIProvider(quart_schema.OpenAPIProvider):
-    def build_paths(self, rule: routing.Rule) -> tuple[dict, dict]:
-        paths, components = super().build_paths(rule)
-        if rule.rule == "/api/release/store":
-            for operations in paths.values():
-                for operation in operations.values():
-                    for parameter in operation.get("parameters", []):
-                        if parameter["name"] in {"project", "version", "relpath"}:
-                            parameter["required"] = True
-                    operation["requestBody"] = {
-                        "content": {"application/octet-stream": {"schema": {"format": "binary", "type": "string"}}},
-                        "required": True,
-                    }
-        return paths, components
-
-    def generate_rules(self) -> Iterable[routing.Rule]:
-        for rule in super().generate_rules():
-            if rule.rule.startswith("/api"):
-                yield rule
 
 
 class SSLShutdownFilter(logging.Filter):
@@ -264,7 +241,7 @@ def _app_setup_api_docs(app: base.QuartApp) -> None:
             description="OpenAPI documentation for the Apache Trusted Releases (ATR) platform.",
             version=metadata.version,
         ),
-        openapi_provider_class=ApiOnlyOpenAPIProvider,
+        openapi_provider_class=api_blueprint.ApiOnlyOpenAPIProvider,
         swagger_ui_path=None,
         openapi_path="/api/openapi.json",
         security_schemes={

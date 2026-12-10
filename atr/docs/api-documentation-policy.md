@@ -45,8 +45,8 @@ source of truth for the implementation; this page is the policy record.
    and their documentation are expected to be openly accessible.
 
 3. **No admin or internal surface is exposed.** The `ApiOnlyOpenAPIProvider` class in
-   [`atr/server.py`](/ref/atr/server.py) filters the generated specification so that only routes
-   whose path begins with `/api` appear. Admin routes, internal blueprints, and the web UI's own
+   [`atr/blueprints/api.py`](/ref/atr/blueprints/api.py) filters the generated specification so
+   that only routes whose path begins with `/api` appear. Admin routes, internal blueprints, and the web UI's own
    endpoints are excluded from the published spec, so an unauthenticated reader does not learn about
    them from this channel.
 
