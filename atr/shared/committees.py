@@ -60,7 +60,8 @@ class RemoveReleaseManagerForm(form.Form):
 class RequestVoteModeForm(form.Form):
     variant: REQUEST_VOTE_MODE = form.value(REQUEST_VOTE_MODE)
     committee_key: str = form.label("Committee name", widget=form.Widget.HIDDEN)
-    vote_mode: sql.VoteMode = form.label("Vote mode", widget=form.Widget.HIDDEN)
+    current: sql.ApprovalAction = form.label("Current voting", widget=form.Widget.HIDDEN)
+    target: sql.ApprovalAction = form.label("Change", widget=form.Widget.RADIO, required=True)
     explanation: str = form.label(
         "Reason",
         "Optional. Shown to the PMC in the CAP vote description.",

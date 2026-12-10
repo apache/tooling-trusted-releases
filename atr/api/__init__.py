@@ -2401,6 +2401,7 @@ async def vote_start(
                 raise storage.AccessError("No committee found for project - Invalid state", status=500)
             list_domain = committee.list_domain
             is_podling = committee.is_podling
+            automatic_vote_resolution = committee.effective_automatic_vote_resolution
             dev_lists = await interaction.committee_dev_lists(committee, db_data)
             scanned_revision = release.safe_latest_revision_number
             if (data.revision is not None) and (data.revision != scanned_revision):
@@ -2441,6 +2442,7 @@ async def vote_start(
                 email_bcc=data.email_bcc,
                 second_round_email_to=data.second_round_email_to,
                 expected_vote_mode=release.effective_vote_mode,
+                expected_automatic_vote_resolution=automatic_vote_resolution,
                 expected_revision=scanned_revision,
                 notify_when_finished=data.notify_when_finished,
                 automatic_resolve_when_finished=data.automatic_resolve_when_finished,

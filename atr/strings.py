@@ -26,11 +26,15 @@ RESOLVE_VOTE_BUTTON: Final = "Resolve vote"
 VERIFY_DISTRIBUTION_BUTTON: Final = "Verify a third-party distribution"
 
 # CAP approval votes
+AUTOMATIC_VOTE_RESOLUTION_RULE: Final = (
+    "With automatic resolution, ATR resolves a streamlined vote when it ends, and publishes the release to SVN"
+    " automatically, if the vote passed and every vote cast in ATR is +1. If anyone votes 0 or -1 in ATR, the"
+    " release manager resolves the vote and publishes the release by hand."
+)
 CAP_NOT_CONFIGURED: Final = "CAP approval is not configured. Please contact an administrator."
-STREAMLINED_VOTING_RULE: Final = (
-    "When a streamlined vote ends, ATR resolves it and publishes the release to SVN automatically if the vote"
-    " passed and every vote is +1. If anyone votes 0 or -1, the release manager resolves the vote and"
-    " publishes the release by hand."
+MANUAL_VOTE_RESOLUTION_RULE: Final = (
+    "Without automatic resolution, ATR emails the release manager when a streamlined vote ends, and the release"
+    " manager resolves the vote and publishes the release by hand."
 )
 
 # Link labels

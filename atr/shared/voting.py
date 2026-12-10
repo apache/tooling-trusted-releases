@@ -17,6 +17,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 import pydantic
 
 import atr.config as config
@@ -64,6 +66,7 @@ class StartVotingForm(form.Form):
     )
     concerns_noted: form.StrList = form.label("Concerns noted", widget=form.Widget.CUSTOM)
     vote_mode: sql.VoteMode = form.label("Vote mode", widget=form.Widget.HIDDEN)
+    vote_resolution: Literal["automatic", "manual"] = form.label("Vote resolution", widget=form.Widget.HIDDEN)
     rendered_revision: safe.RevisionNumber = form.label("Rendered revision", widget=form.Widget.HIDDEN)
 
     @pydantic.field_validator("vote_duration")

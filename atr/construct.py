@@ -56,9 +56,13 @@ _TEMPLATE_LABELS: Final[dict[TemplateKind, str]] = {
 _UNLISTED_VARIABLE_NAMES: Final[frozenset[str]] = frozenset({"COMMIT_PARAGRAPH"})
 # A template that uses one of these needs the release to have a value for it
 _VALUE_REQUIRED: Final[frozenset[str]] = frozenset({"COMMIT", "STAGING_REPOSITORIES", "TAG"})
+_AUTOMATIC_VOTE_INSTRUCTIONS: Final[str] = (
+    "Please vote on ATR at the URL above. Binding votes must be cast in ATR. Cast a non-binding vote in ATR"
+    " if you want it included in the automatic decision."
+)
 _VOTE_INSTRUCTIONS: Final[dict[sql.VoteMode, str]] = {
     sql.VoteMode.EMAIL: "You can vote on ATR at the URL above, or manually by replying to this email.",
-    sql.VoteMode.TRUSTED: "Please vote on ATR at the URL above. Replies to this email are not counted.",
+    sql.VoteMode.TRUSTED: "Please vote on ATR at the URL above. Binding votes must be cast in ATR.",
 }
 
 
@@ -650,7 +654,7 @@ async def start_vote_subject_and_body(
         "STAGING_REPOSITORIES": "\n".join(staging_repositories),
         "TAG": revision_tag,
         "VERSION": str(options.version_key),
-        "VOTE_INSTRUCTIONS": _VOTE_INSTRUCTIONS[release.effective_vote_mode],
+        "VOTE_INSTRUCTIONS": _vote_instructions(release, committee),
         "YOUR_ASF_ID": options.asfuid,
         "YOUR_FULL_NAME": options.fullname,
     }
@@ -1064,3 +1068,9 @@ def _substitute(text: str, values: Mapping[str, object], context: Context) -> st
     names = "|".join(re.escape(name) for name in values)
     pattern = re.compile(r"\{\{(" + names + r")\}\}")
     return pattern.sub(lambda match: str(values[match.group(1)]), text)
+
+
+def _vote_instructions(release: sql.Release, committee: sql.Committee) -> str:
+    if (release.effective_vote_mode == sql.VoteMode.TRUSTED) and committee.effective_automatic_vote_resolution:
+        return _AUTOMATIC_VOTE_INSTRUCTIONS
+    return _VOTE_INSTRUCTIONS[release.effective_vote_mode]

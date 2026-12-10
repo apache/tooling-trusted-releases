@@ -44,6 +44,7 @@ _VOTING_BASE = {
     "subject_template_hash": "abc",
     "body": "Please vote.",
     "vote_mode": "email",
+    "vote_resolution": "manual",
     "rendered_revision": "00001",
 }
 

@@ -147,4 +147,4 @@ async def test_projects_directory_action_forms(
     for attribute in ('href="https://cap.example"', 'target="_blank"', 'rel="noopener"'):
         assert attribute in cap_link
     assert "ASF Contingent Approval Provider (CAP)" in cap_link
-    assert "turn streamlined voting on for the new committee" in str(committee_approvals[0])
+    assert "switch to streamlined voting with automatic resolution for the new committee" in str(committee_approvals[0])

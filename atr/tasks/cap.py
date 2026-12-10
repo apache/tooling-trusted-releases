@@ -93,8 +93,7 @@ async def _apply_outcome(request_id: int, row: sql.ApprovalRequest, resolution: 
 
 def _describe_request(row: sql.ApprovalRequest) -> str:
     if row.project_key is None:
-        direction = "on" if (row.action == sql.ApprovalAction.TRUSTED_VOTING) else "off"
-        return f"turn streamlined voting {direction} for the {row.committee_key} committee"
+        return f"{util.cap_vote_mode_change(row.action)} for the {row.committee_key} committee"
     return f"{row.action.value} project {row.project_key}"
 
 

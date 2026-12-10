@@ -518,7 +518,11 @@ def cap_approval_description(
             consequence = "ATR will mark the project dormant"
         case sql.ApprovalAction.DELETE:
             consequence = "ATR will permanently delete the project and its metadata"
-        case sql.ApprovalAction.EMAIL_VOTING | sql.ApprovalAction.TRUSTED_VOTING:
+        case (
+            sql.ApprovalAction.EMAIL_VOTING
+            | sql.ApprovalAction.TRUSTED_VOTING
+            | sql.ApprovalAction.TRUSTED_VOTING_MANUAL_RESOLUTION
+        ):
             raise ValueError(f"{action.value} is not a project action")
         case sql.ApprovalAction.UNARCHIVE:
             consequence = "ATR will mark the project active again, so it can make releases"
@@ -560,7 +564,11 @@ async def cap_create_approval_question(
             approval_type = constants.CAP_ARCHIVE_APPROVAL_TYPE
         case sql.ApprovalAction.DELETE:
             approval_type = constants.CAP_DELETE_APPROVAL_TYPE
-        case sql.ApprovalAction.EMAIL_VOTING | sql.ApprovalAction.TRUSTED_VOTING:
+        case (
+            sql.ApprovalAction.EMAIL_VOTING
+            | sql.ApprovalAction.TRUSTED_VOTING
+            | sql.ApprovalAction.TRUSTED_VOTING_MANUAL_RESOLUTION
+        ):
             raise ValueError(f"{action.value} is not a project action")
         case sql.ApprovalAction.UNARCHIVE:
             approval_type = constants.CAP_UNARCHIVE_APPROVAL_TYPE
@@ -630,29 +638,28 @@ async def cap_create_vote_mode_question(
     committee_url: str,
     explanation: str,
 ) -> cap.Question:
-    direction = "on" if (action == sql.ApprovalAction.TRUSTED_VOTING) else "off"
+    change = cap_vote_mode_change(action)
     paragraphs = [
-        f"{requested_by} has requested, through ATR, that streamlined voting be turned {direction} for every"
-        f" project of the {committee_key} PMC."
+        f"{requested_by} has requested, through ATR, to {change} for every project of the {committee_key} PMC."
     ]
     if explanation:
         paragraphs.append(f"Reason given by {requested_by}: {explanation}")
     paragraphs.append(
-        "With streamlined voting, people vote on the ATR website instead of replying to the vote email, and ATR"
-        " sends a receipt for each vote to the vote thread. Release managers designated by the PMC, as well as"
-        f" PMC members, may start these votes. {strings.STREAMLINED_VOTING_RULE} Without it, people vote by"
-        " replying to the vote email, and the release manager resolves each vote."
+        "With streamlined voting, binding votes must be cast on the ATR website instead of by replying to the vote"
+        " email, and ATR sends a receipt for each vote to the vote thread. Release managers designated by the PMC,"
+        f" as well as PMC members, may start these votes. {strings.MANUAL_VOTE_RESOLUTION_RULE}"
+        f" {strings.AUTOMATIC_VOTE_RESOLUTION_RULE} Without streamlined voting, people vote by replying to the vote"
+        " email, and the release manager resolves each vote."
     )
     paragraphs.append(
-        f"If this vote passes, ATR will turn streamlined voting {direction} for the {committee_key} PMC. Votes"
-        " already running finish as they started. This request was filed by Apache Trusted Releases on behalf of"
-        f" {requested_by}."
+        f"If this vote passes, ATR will {change} for the {committee_key} PMC. Votes already running finish as they"
+        f" started. This request was filed by Apache Trusted Releases on behalf of {requested_by}."
     )
     paragraphs.append(f"Committee in ATR: {committee_url}")
     return await cap_create_question(
         await cap_mint_token(),
         project_id=committee_key,
-        title=f"[ATR] Turn streamlined voting {direction} for {committee_key} projects",
+        title=f"[ATR] {change.capitalize()} for {committee_key} projects",
         description="\n\n".join(paragraphs),
         target_audience=f"Binding voters: {committee_key} PMC members",
         approval_type=constants.CAP_VOTE_MODE_APPROVAL_TYPE,
@@ -704,6 +711,18 @@ async def cap_resolve_question(token: str, question_id: int) -> cap.Resolution |
         return cap.Resolution.model_validate_json(body)
     except pydantic.ValidationError as exc:
         raise FetchError(f"CAP question resolution returned an invalid response: {exc}", url=url) from exc
+
+
+def cap_vote_mode_change(action: sql.ApprovalAction) -> str:
+    match action:
+        case sql.ApprovalAction.ARCHIVE | sql.ApprovalAction.DELETE | sql.ApprovalAction.UNARCHIVE:
+            raise ValueError(f"{action.value} is not a committee action")
+        case sql.ApprovalAction.EMAIL_VOTING:
+            return "turn streamlined voting off"
+        case sql.ApprovalAction.TRUSTED_VOTING:
+            return "switch to streamlined voting with automatic resolution"
+        case sql.ApprovalAction.TRUSTED_VOTING_MANUAL_RESOLUTION:
+            return "switch to streamlined voting without automatic resolution"
 
 
 async def check_propagation(

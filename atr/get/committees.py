@@ -269,10 +269,17 @@ async def _uncatalogued_table(committee_key: str) -> htm.Element | None:
 async def _vote_mode_form(committee: sql.Committee, action: str, vote_mode_error: str | None) -> htm.Element | None:
     if vote_mode_error is not None:
         return None
-    direction = "off" if (committee.effective_vote_mode == sql.VoteMode.TRUSTED) else "on"
+    targets = [
+        (target.value, util.cap_vote_mode_change(target).capitalize())
+        for target in interaction.committee_vote_mode_targets(committee)
+    ]
     return await form.render(
         model_cls=shared.committees.RequestVoteModeForm,
         action=action,
-        submit_label=f"Ask the PMC to turn streamlined voting {direction}",
-        defaults={"committee_key": committee.key, "vote_mode": committee.effective_vote_mode},
+        submit_label="Ask the PMC to approve the change",
+        defaults={
+            "committee_key": committee.key,
+            "current": interaction.committee_vote_mode_action(committee),
+            "target": targets,
+        },
     )

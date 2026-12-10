@@ -159,6 +159,12 @@ _INSERT_POLICY = (
 _INSERT_PROJECT = (
     "INSERT INTO project (key, committee_key, status, created) VALUES ('{key}', '{committee}', '{status}', 0)"
 )
+_AUTOMATIC_RESOLUTION_ROWS = tuple(
+    "INSERT INTO committee"
+    " (key, is_podling, committee_members, committers, release_managers, keys_mode, vote_mode, github_oidc_enabled)"
+    f" VALUES ('{key}', 0, '[]', '[]', '[]', 'AUTOMATIC', {mode}, 0)"
+    for key, mode in (("default", "NULL"), ("email", "'EMAIL'"), ("trusted", "'TRUSTED'"))
+)
 _FULL_SYNC_ROWS = (
     _INSERT_COMMITTEE.format(key="committee"),
     *[_INSERT_PROJECT.format(key=key, committee="committee", status="ACTIVE") for key in ("full", "manual", "merge")],
@@ -245,6 +251,25 @@ _VOTE_MODE_ROWS = (
     "UPDATE project SET release_policy_id = 4 WHERE key = 'mixed-email'",
     "UPDATE project SET release_policy_id = 5 WHERE key = 'podling'",
 )
+
+
+def test_automatic_vote_resolution_stays_on_for_streamlined_committees(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    alembic_config, engine = _alembic_setup(tmp_path, monkeypatch)
+    command.upgrade(alembic_config, "0156_2026.12.07_5c2d7b91")
+    with engine.begin() as connection:
+        for statement in _AUTOMATIC_RESOLUTION_ROWS:
+            connection.exec_driver_sql(statement)
+
+    command.upgrade(alembic_config, "0157_2026.12.10_9e3f47ee")
+
+    with engine.begin() as connection:
+        committees = connection.exec_driver_sql("SELECT key, automatic_vote_resolution FROM committee").all()
+        connection.exec_driver_sql("UPDATE committee SET automatic_vote_resolution = 0 WHERE key = 'trusted'")
+    assert dict(tuple(row) for row in committees) == {"default": None, "email": 0, "trusted": 1}
+    with pytest.raises(RuntimeError, match="without automatic resolution"):
+        command.downgrade(alembic_config, "0156_2026.12.07_5c2d7b91")
 
 
 def test_distribution_status_follows_pending(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

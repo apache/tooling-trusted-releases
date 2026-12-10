@@ -130,6 +130,7 @@ async def selected(
             template_warning=template_warning,
             min_hours=min_hours,
             vote_mode=vote_mode,
+            automatic_vote_resolution=committee.effective_automatic_vote_resolution,
             asf_uid=session.uid,
             concern_groups=concern_groups,
             submitted_concerns=submitted_concerns,
@@ -211,6 +212,7 @@ async def _render_page(  # noqa: C901
     template_warning: str | None,
     min_hours: int,
     vote_mode: sql.VoteMode,
+    automatic_vote_resolution: bool,
     asf_uid: str,
     concern_groups: list[util.ConcernGroup],
     submitted_concerns: list[str],
@@ -254,9 +256,10 @@ async def _render_page(  # noqa: C901
         page.div(".alert.alert-warning.mb-4", role="alert")[template_warning]
 
     if (vote_mode == sql.VoteMode.TRUSTED) and (not expedited) and (podling_vote_round is None):
-        page.div(".p-3.mb-4.bg-info-subtle.border.border-info.rounded")[
-            htm.strong["Streamlined voting. "], strings.STREAMLINED_VOTING_RULE
-        ]
+        rule = (
+            strings.AUTOMATIC_VOTE_RESOLUTION_RULE if automatic_vote_resolution else strings.MANUAL_VOTE_RESOLUTION_RULE
+        )
+        page.div(".p-3.mb-4.bg-info-subtle.border.border-info.rounded")[htm.strong["Streamlined voting. "], rule]
 
     if expedited:
         private_address = f"private@{release.committee.list_domain}"
@@ -361,7 +364,9 @@ async def _render_page(  # noqa: C901
         else:
             skip.append("second_round_email_to")
 
-        if vote_mode == sql.VoteMode.TRUSTED:
+        if (vote_mode == sql.VoteMode.TRUSTED) and (not automatic_vote_resolution):
+            skip.extend(["notify_when_finished", "automatic_publish_when_resolved", "download_path_suffix"])
+        elif vote_mode == sql.VoteMode.TRUSTED:
             if podling_vote_round == 1:
                 vote_label = "first round vote"
             elif podling_vote_round == 2:
@@ -397,6 +402,7 @@ async def _render_page(  # noqa: C901
         defaults={
             "vote_duration": min_hours,
             "vote_mode": vote_mode,
+            "vote_resolution": "automatic" if automatic_vote_resolution else "manual",
             "subject_template_hash": subject_template_hash,
             "body": default_body,
             "rendered_revision": revision_number,

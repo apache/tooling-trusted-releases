@@ -136,7 +136,11 @@ async def test_start_rejects_automatic_publish_for_expedited(monkeypatch) -> Non
     data.commit = mock.AsyncMock()
     data.rollback = mock.AsyncMock()
     committee = SimpleNamespace(
-        key="example", list_domain="example.apache.org", is_podling=False, committee_members=["alice"]
+        key="example",
+        list_domain="example.apache.org",
+        is_podling=False,
+        committee_members=["alice"],
+        effective_automatic_vote_resolution=False,
     )
     release = SimpleNamespace(
         key="example-1.0",
@@ -184,11 +188,105 @@ async def test_start_rejects_automatic_publish_for_expedited(monkeypatch) -> Non
 
 async def test_start_forces_automation_in_trusted_mode(monkeypatch) -> None:
     monkeypatch.setattr(config.get(), "SVN_PUBLISH_URL", INTERNAL_PUBLISH_URL, raising=False)
+    writer, release = _trusted_start_writer(automatic=True)
+
+    task = await writer.start(
+        "dev@example.apache.org",
+        safe.ProjectKey("example"),
+        safe.VersionKey("1.0"),
+        72,
+        "[VOTE] Release example 1.0",
+        "Please vote.",
+        "Bob",
+        permitted_recipients=["dev@example.apache.org"],
+        download_path_suffix=safe.RelPath("example-1.0"),
+    )
+
+    assert task.task_args["automatic_resolve_when_finished"] is True
+    assert task.task_args["automatic_publish_when_resolved"] is True
+    assert task.task_args["automatic_publish_asf_uid"] == "bob"
+    assert release.download_path_suffix == "example-1.0"
+
+
+@pytest.mark.parametrize(
+    ("flags", "status"),
+    [
+        ({"automatic_resolve_when_finished": True}, 403),
+        ({"automatic_publish_when_resolved": True}, 403),
+        ({"expected_automatic_vote_resolution": True}, 409),
+    ],
+)
+async def test_start_refuses_automation_without_automatic_resolution(flags: dict[str, bool], status: int) -> None:
+    writer, _release = _trusted_start_writer(automatic=False)
+
+    with pytest.raises(storage.AccessError) as exc_info:
+        await writer.start(
+            "dev@example.apache.org",
+            safe.ProjectKey("example"),
+            safe.VersionKey("1.0"),
+            72,
+            "[VOTE] Release example 1.0",
+            "Please vote.",
+            "Bob",
+            permitted_recipients=["dev@example.apache.org"],
+            **flags,
+        )
+
+    assert exc_info.value.status == status
+
+
+async def test_start_without_automatic_resolution_always_sends_the_end_reminder() -> None:
+    writer, _release = _trusted_start_writer(automatic=False)
+
+    task = await writer.start(
+        "dev@example.apache.org",
+        safe.ProjectKey("example"),
+        safe.VersionKey("1.0"),
+        72,
+        "[VOTE] Release example 1.0",
+        "Please vote.",
+        "Bob",
+        permitted_recipients=["dev@example.apache.org"],
+        expected_automatic_vote_resolution=False,
+    )
+
+    assert task.task_args["notify_when_finished"] is True
+    assert task.task_args["automatic_resolve_when_finished"] is False
+    assert task.task_args["automatic_publish_when_resolved"] is False
+
+
+def test_start_voting_form_publish_on() -> None:
+    parsed = voting_shared.StartVotingForm.model_validate(
+        {
+            "csrf_token": "token",
+            "email_to": "dev@example.apache.org",
+            "vote_duration": 72,
+            "subject": "[VOTE] Release example 1.0",
+            "subject_template_hash": "abc",
+            "body": "Please vote.",
+            "automatic_publish_when_resolved": "on",
+            "download_path_suffix": "example-1.0",
+            "vote_mode": "trusted",
+            "vote_resolution": "automatic",
+            "rendered_revision": "00001",
+        }
+    )
+
+    assert parsed.automatic_publish_when_resolved is True
+    assert str(parsed.download_path_suffix) == "example-1.0"
+
+
+def _trusted_start_writer(automatic: bool) -> tuple[vote_writer.ReleaseManager, SimpleNamespace]:
     data = mock.MagicMock()
     data.begin_immediate = mock.AsyncMock()
     data.commit = mock.AsyncMock()
+    data.rollback = mock.AsyncMock()
     committee = SimpleNamespace(
-        key="example", list_domain="example.apache.org", is_podling=False, committee_members=["alice"]
+        key="example",
+        list_domain="example.apache.org",
+        is_podling=False,
+        committee_members=["alice"],
+        effective_automatic_vote_resolution=automatic,
     )
     release = SimpleNamespace(
         key="example-1.0",
@@ -217,40 +315,4 @@ async def test_start_forces_automation_in_trusted_mode(monkeypatch) -> None:
     writer._ReleaseManager__write = SimpleNamespace(authorisation=SimpleNamespace(is_member_of=lambda _key: False))
     writer._ReleaseManager__write_as = write_as
     writer._ReleaseManager__asf_uid = "bob"
-
-    task = await writer.start(
-        "dev@example.apache.org",
-        safe.ProjectKey("example"),
-        safe.VersionKey("1.0"),
-        72,
-        "[VOTE] Release example 1.0",
-        "Please vote.",
-        "Bob",
-        permitted_recipients=["dev@example.apache.org"],
-        download_path_suffix=safe.RelPath("example-1.0"),
-    )
-
-    assert task.task_args["automatic_resolve_when_finished"] is True
-    assert task.task_args["automatic_publish_when_resolved"] is True
-    assert task.task_args["automatic_publish_asf_uid"] == "bob"
-    assert release.download_path_suffix == "example-1.0"
-
-
-def test_start_voting_form_publish_on() -> None:
-    parsed = voting_shared.StartVotingForm.model_validate(
-        {
-            "csrf_token": "token",
-            "email_to": "dev@example.apache.org",
-            "vote_duration": 72,
-            "subject": "[VOTE] Release example 1.0",
-            "subject_template_hash": "abc",
-            "body": "Please vote.",
-            "automatic_publish_when_resolved": "on",
-            "download_path_suffix": "example-1.0",
-            "vote_mode": "trusted",
-            "rendered_revision": "00001",
-        }
-    )
-
-    assert parsed.automatic_publish_when_resolved is True
-    assert str(parsed.download_path_suffix) == "example-1.0"
+    return writer, release

@@ -74,8 +74,9 @@ once the vote has resolved successfully. There are two ways to trigger it:
 
 * Automatically, by selecting "Automatically publish to SVN distribution area when this vote
   resolves" when starting the vote. This option is offered when a committee member starts a
-  non-expedited vote with email voting. With streamlined voting, ATR always publishes automatically
-  after a passing vote in which every vote is +1.
+  non-expedited vote with email voting. With streamlined voting and automatic resolution, ATR always
+  publishes automatically after a passing vote in which every vote is +1. With streamlined voting
+  alone, the release manager publishes from the finish page.
 * Manually, by pressing the publish button on the finish page for the release.
 
 The publish form on the finish page shows the full path that the files will be published to, beneath

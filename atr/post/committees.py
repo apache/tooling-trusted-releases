@@ -29,7 +29,6 @@ import atr.errors as errors
 import atr.get as get
 import atr.log as log
 import atr.models.safe as safe
-import atr.models.sql as sql
 import atr.shared as shared
 import atr.shared.uncatalogued as uncatalogued
 import atr.storage as storage
@@ -176,10 +175,11 @@ async def _vote_mode_request(
             errors.ASFQuartException(f"Committee {name!s} not found", errorcode=404)
         )
         error = await interaction.committee_vote_mode_request_error(committee, data)
-    if request_form.vote_mode != committee.effective_vote_mode:
+    if (request_form.current != interaction.committee_vote_mode_action(committee)) or (
+        request_form.target not in interaction.committee_vote_mode_targets(committee)
+    ):
         error = "Streamlined voting changed since you loaded the page. Please check it and try again."
-    action = interaction.committee_vote_mode_request_action(committee)
-    direction = "on" if (action == sql.ApprovalAction.TRUSTED_VOTING) else "off"
+    action = request_form.target
 
     committee_url = util.absolute_url(util.as_url(get.committees.view, name=str(name)))
     closes_at = datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=constants.CAP_VOTE_DURATION_MINUTES)
@@ -190,6 +190,7 @@ async def _vote_mode_request(
             return await session.redirect(get.committees.view, error=str(e), name=str(name))
         if error is not None:
             return await session.redirect(get.committees.view, error=error, name=str(name))
+        change = util.cap_vote_mode_change(action)
         try:
             approval_id = await wacm.committee.vote_mode_request_reserve(action, closes_at)
         except storage.AccessError as e:
@@ -208,14 +209,14 @@ async def _vote_mode_request(
             return await session.redirect(
                 get.committees.view, error=f"Could not create CAP approval vote: {e}", name=str(name)
             )
-        log.info(f"CAP question {question.question_id} created to turn streamlined voting {direction} in {name!s}")
+        log.info(f"CAP question {question.question_id} created to {change} in {name!s}")
         await wacm.committee.vote_mode_request_record(approval_id, question.question_id)
 
     return await session.redirect(
         get.committees.view,
         success=(
             f"Approval vote created for the {name!s} PMC (CAP #{question.question_id}, closes "
-            f"{closes_at.strftime('%Y-%m-%d %H:%M UTC')}). ATR will turn streamlined voting {direction} if it passes."
+            f"{closes_at.strftime('%Y-%m-%d %H:%M UTC')}). ATR will {change} if it passes."
         ),
         name=str(name),
     )

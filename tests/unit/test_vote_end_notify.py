@@ -506,6 +506,7 @@ def test_start_voting_form_accepts_notify_opt_in() -> None:
             "body": "body",
             "notify_when_finished": "on",
             "vote_mode": sql.VoteMode.TRUSTED,
+            "vote_resolution": "automatic",
             "rendered_revision": "00001",
         }
     )
@@ -519,7 +520,11 @@ async def test_writer_start_rejects_notify_outside_trusted_mode() -> None:
     data.commit = mock.AsyncMock()
     data.rollback = mock.AsyncMock()
     committee = SimpleNamespace(
-        key="project", list_domain="project.apache.org", is_podling=False, committee_members=["chair"]
+        key="project",
+        list_domain="project.apache.org",
+        is_podling=False,
+        committee_members=["chair"],
+        effective_automatic_vote_resolution=False,
     )
     data.project = mock.MagicMock(
         return_value=SimpleNamespace(get=mock.AsyncMock(return_value=SimpleNamespace(committee=committee)))

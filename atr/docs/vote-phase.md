@@ -44,15 +44,16 @@ Both the Release Manager and the wider PMC have a part to play in this phase:
 ## Casting and resolving the vote
 
 ATR keeps the candidate and its artifacts staged for the whole of the vote. With streamlined voting,
-ATR records each vote itself, and replies to the vote thread are not counted. With email voting,
+binding votes must be cast in ATR, which records each vote itself and does not count replies to the vote thread. With email voting,
 ATR tallies the votes from the vote thread on the mailing list. A vote cast on the vote page is sent as a reply to that thread, and the page then shows your latest such vote; voting again sends another reply, and your latest reply is the one that counts. ATR keeps this record only to show you what you sent, apart from streamlined votes, and never counts it in place of the thread. That tally is there to help, but the
 Release Manager must check it against the thread before relying on it. When the vote is complete the
 Release Manager resolves it: a passing vote moves the candidate on to the finish phase, and a failed
 or canceled vote returns it to compose so that it can be revised. When starting an email vote, the
 Release Manager can also ask ATR to publish the release automatically once the vote resolves
-successfully, as described in [Promoting to release](promoting-to-release). With streamlined voting, ATR
-resolves the vote and publishes the release itself if the vote passed and every vote is +1, and
-leaves both to the Release Manager if anyone voted 0 or -1. See
+successfully, as described in [Promoting to release](promoting-to-release). With streamlined voting and
+automatic resolution, ATR resolves the vote and publishes the release itself if the vote passed and every
+vote is +1, and leaves both to the Release Manager if anyone voted 0 or -1. With streamlined voting alone,
+ATR emails the Release Manager when the vote ends and leaves both to them. See
 [Staging and voting](staging-and-voting) for how staging, vote emails, and resolution work in ATR.
 
 If a vote is already passing before its voting period ends, a binding voter can complete it early as passed by giving a reason, which ATR adds to the result email. Release votes should normally remain open for at least 72 hours, so do this only in [exceptional circumstances](https://www.apache.org/legal/release-policy.html#expedited-releases).

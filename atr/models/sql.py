@@ -77,6 +77,7 @@ class ApprovalAction(enum.StrEnum):
     DELETE = "delete"
     EMAIL_VOTING = "email voting"
     TRUSTED_VOTING = "trusted voting"
+    TRUSTED_VOTING_MANUAL_RESOLUTION = "trusted voting manual resolution"
     UNARCHIVE = "unarchive"
 
 
@@ -1190,6 +1191,7 @@ class Committee(sqlmodel.SQLModel, table=True):
     is_podling: bool = sqlmodel.Field(default=False)
     keys_mode: KeysMode = sqlmodel.Field(default=KeysMode.REFLECT)
     vote_mode: VoteMode | None = sqlmodel.Field(default=None)
+    automatic_vote_resolution: bool | None = sqlmodel.Field(default=None, exclude=True)
     # The committee's public lists that a release can be announced on: its dev, user, announce
     # and general lists. The metadata update keeps them current
     mail_addresses: list[str] = sqlmodel.Field(
@@ -1274,6 +1276,10 @@ class Committee(sqlmodel.SQLModel, table=True):
         """Get the display name for the committee."""
         name = self.name or self.key.title()
         return f"{name} (Incubating)" if self.is_podling else name
+
+    @property
+    def effective_automatic_vote_resolution(self) -> bool:
+        return (self.effective_vote_mode == VoteMode.TRUSTED) and (self.automatic_vote_resolution is True)
 
     @property
     def effective_vote_mode(self) -> VoteMode:
@@ -1423,6 +1429,12 @@ Sincerely,
         if self.committee is None:
             return VoteMode.EMAIL
         return self.committee.effective_vote_mode
+
+    @property
+    def policy_automatic_vote_resolution(self) -> bool:
+        if self.committee is None:
+            return False
+        return self.committee.effective_automatic_vote_resolution
 
     @property
     def policy_min_hours(self) -> int:

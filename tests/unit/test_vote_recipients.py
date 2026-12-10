@@ -158,7 +158,11 @@ async def test_start_email_vote_sets_vote_seq_on_task() -> None:
         )
     )
     committee = SimpleNamespace(
-        key="project", list_domain="project.apache.org", is_podling=False, committee_members=["chair"]
+        key="project",
+        list_domain="project.apache.org",
+        is_podling=False,
+        committee_members=["chair"],
+        effective_automatic_vote_resolution=False,
     )
     data.project = mock.MagicMock(
         return_value=SimpleNamespace(get=mock.AsyncMock(return_value=SimpleNamespace(committee=committee)))

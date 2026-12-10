@@ -524,10 +524,12 @@ async def compose_project_for_payload(
     return asf_uid, project
 
 
-def committee_vote_mode_request_action(committee: sql.Committee) -> sql.ApprovalAction:
-    if committee.effective_vote_mode == sql.VoteMode.TRUSTED:
+def committee_vote_mode_action(committee: sql.Committee) -> sql.ApprovalAction:
+    if committee.effective_vote_mode == sql.VoteMode.EMAIL:
         return sql.ApprovalAction.EMAIL_VOTING
-    return sql.ApprovalAction.TRUSTED_VOTING
+    if committee.effective_automatic_vote_resolution:
+        return sql.ApprovalAction.TRUSTED_VOTING
+    return sql.ApprovalAction.TRUSTED_VOTING_MANUAL_RESOLUTION
 
 
 async def committee_vote_mode_request_error(committee: sql.Committee, data: db.Session) -> str | None:
@@ -542,9 +544,16 @@ async def committee_vote_mode_request_error(committee: sql.Committee, data: db.S
     ).get()
     if pending is None:
         return None
-    direction = "on" if (pending.action == sql.ApprovalAction.TRUSTED_VOTING) else "off"
     closes = pending.closes_at.strftime("%Y-%m-%d %H:%M UTC")
-    return f"The CAP vote to turn streamlined voting {direction} closes {closes}."
+    return f"The CAP vote to {util.cap_vote_mode_change(pending.action)} closes {closes}."
+
+
+def committee_vote_mode_targets(committee: sql.Committee) -> list[sql.ApprovalAction]:
+    current = committee_vote_mode_action(committee)
+    targets = [sql.ApprovalAction.EMAIL_VOTING]
+    if not committee.is_podling:
+        targets += [sql.ApprovalAction.TRUSTED_VOTING_MANUAL_RESOLUTION, sql.ApprovalAction.TRUSTED_VOTING]
+    return [target for target in targets if (target != current)]
 
 
 async def count_checks_for_revision_by_status(

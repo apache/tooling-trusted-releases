@@ -204,6 +204,7 @@ async def selected(  # noqa: C901
                     email_bcc=start_voting_form.email_bcc,
                     second_round_email_to=second_round_email_to,
                     expected_vote_mode=start_voting_form.vote_mode,
+                    expected_automatic_vote_resolution=(start_voting_form.vote_resolution == "automatic"),
                     expected_revision=start_voting_form.rendered_revision,
                     notify_when_finished=start_voting_form.notify_when_finished,
                     automatic_publish_when_resolved=start_voting_form.automatic_publish_when_resolved,

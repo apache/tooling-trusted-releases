@@ -574,7 +574,11 @@ def _approval_link(project: sql.Project, action: sql.ApprovalAction) -> htm.Elem
             route, classes = archive, ".btn.btn-sm.btn-outline-secondary"
         case sql.ApprovalAction.DELETE:
             route, classes = delete, ".btn.btn-sm.btn-outline-danger"
-        case sql.ApprovalAction.EMAIL_VOTING | sql.ApprovalAction.TRUSTED_VOTING:
+        case (
+            sql.ApprovalAction.EMAIL_VOTING
+            | sql.ApprovalAction.TRUSTED_VOTING
+            | sql.ApprovalAction.TRUSTED_VOTING_MANUAL_RESOLUTION
+        ):
             raise ValueError(f"{action.value} is not a project action")
         case sql.ApprovalAction.UNARCHIVE:
             route, classes = unarchive, ".btn.btn-sm.btn-outline-secondary"
@@ -587,7 +591,11 @@ def _approval_notice(action: sql.ApprovalAction) -> str:
             effect = ", which deletes any draft releases and marks the project dormant"
         case sql.ApprovalAction.DELETE:
             effect = ""
-        case sql.ApprovalAction.EMAIL_VOTING | sql.ApprovalAction.TRUSTED_VOTING:
+        case (
+            sql.ApprovalAction.EMAIL_VOTING
+            | sql.ApprovalAction.TRUSTED_VOTING
+            | sql.ApprovalAction.TRUSTED_VOTING_MANUAL_RESOLUTION
+        ):
             raise ValueError(f"{action.value} is not a project action")
         case sql.ApprovalAction.UNARCHIVE:
             effect = ", which makes the project active again. Its archived releases stay archived"
@@ -603,7 +611,11 @@ def _approval_noun(action: sql.ApprovalAction) -> str:
             return "archival"
         case sql.ApprovalAction.DELETE:
             return "deletion"
-        case sql.ApprovalAction.EMAIL_VOTING | sql.ApprovalAction.TRUSTED_VOTING:
+        case (
+            sql.ApprovalAction.EMAIL_VOTING
+            | sql.ApprovalAction.TRUSTED_VOTING
+            | sql.ApprovalAction.TRUSTED_VOTING_MANUAL_RESOLUTION
+        ):
             raise ValueError(f"{action.value} is not a project action")
         case sql.ApprovalAction.UNARCHIVE:
             return "unarchival"
@@ -613,10 +625,12 @@ def _approval_purpose(approval: sql.ApprovalRequest) -> str:
     match approval.action:
         case sql.ApprovalAction.ARCHIVE | sql.ApprovalAction.DELETE | sql.ApprovalAction.UNARCHIVE:
             return approval.action.value
-        case sql.ApprovalAction.EMAIL_VOTING:
-            return f"turn streamlined voting off for the {approval.committee_key} committee"
-        case sql.ApprovalAction.TRUSTED_VOTING:
-            return f"turn streamlined voting on for the {approval.committee_key} committee"
+        case (
+            sql.ApprovalAction.EMAIL_VOTING
+            | sql.ApprovalAction.TRUSTED_VOTING
+            | sql.ApprovalAction.TRUSTED_VOTING_MANUAL_RESOLUTION
+        ):
+            return f"{util.cap_vote_mode_change(approval.action)} for the {approval.committee_key} committee"
 
 
 async def _approval_request_element(approval: sql.ApprovalRequest, *, define_cap: bool) -> htm.Element:
@@ -2274,10 +2288,11 @@ async def _render_vote_form(project: sql.Project, scope: _SettingsScope, *, read
     )
     with card.block(htm.div, classes=".card-body") as card_body:
         if project.policy_vote_mode == sql.VoteMode.TRUSTED:
+            resolution = "with" if project.policy_automatic_vote_resolution else "without"
             card_body.p[
                 "Streamlined voting is ",
                 htm.strong["on"],
-                ". This is set for all of the committee's projects on the ",
+                f", {resolution} automatic resolution. This is set for all of the committee's projects on the ",
                 htm.a(href=util.as_url(committees.view, name=str(project.committee_key)) + "#voting")["committee page"],
                 ".",
             ]
@@ -2338,7 +2353,11 @@ async def _request_approval_page(
             post_route = post.projects.archive
         case sql.ApprovalAction.DELETE:
             post_route = post.projects.delete
-        case sql.ApprovalAction.EMAIL_VOTING | sql.ApprovalAction.TRUSTED_VOTING:
+        case (
+            sql.ApprovalAction.EMAIL_VOTING
+            | sql.ApprovalAction.TRUSTED_VOTING
+            | sql.ApprovalAction.TRUSTED_VOTING_MANUAL_RESOLUTION
+        ):
             raise ValueError(f"{action.value} is not a project action")
         case sql.ApprovalAction.UNARCHIVE:
             post_route = post.projects.unarchive

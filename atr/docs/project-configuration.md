@@ -150,13 +150,15 @@ them when starting a vote.
   of the committee page:
   * *Off*. ATR sends the vote email, and votes are cast by replying to the thread. ATR tallies the
     replies when the vote is resolved.
-  * *On*. ATR sends the vote email, but votes are cast on the vote page in ATR and recorded there,
-    with a receipt for each vote sent to the thread. When the vote ends, ATR resolves it and
-    publishes the release to SVN automatically if the vote passed and every vote is +1. If anyone
-    votes 0 or -1, the release manager resolves the vote and publishes the release by hand.
+  * *On*. ATR sends the vote email, but binding votes must be cast on the vote page in ATR and are
+    recorded there, with a receipt for each vote sent to the thread. When the vote ends, ATR emails
+    the release manager, who resolves the vote and publishes the release by hand.
+  * *On, with automatic resolution*. As above, but when the vote ends, ATR resolves it and publishes
+    the release to SVN automatically if the vote passed and every vote cast in ATR is +1. If anyone
+    votes 0 or -1 in ATR, the release manager resolves the vote and publishes the release by hand.
 
-  A PMC member turns streamlined voting on or off from the committee page, which starts a seven day
-  approval vote by the PMC on the [ASF Contingent Approval Provider (CAP)](https://cap-test.apache.org/). ATR makes the change if that vote passes. The API reports
+  A PMC member chooses one of these from the committee page, which starts a seven day
+  approval vote by the PMC on the [ASF Contingent Approval Provider (CAP)](https://cap-test.apache.org/). ATR makes the change if that vote passes. Every change needs its own approval vote, including turning automatic resolution on or off. A vote that is already running keeps the setting it started with. The API reports
   streamlined voting as the `trusted` vote mode. It cannot be turned on for one project, so
   `.asf.yaml` does not accept `vote_mode: trusted`. Podlings cannot use streamlined voting.
 * **Minimum voting period.** The shortest time a vote may run, between 72 and 168 hours.

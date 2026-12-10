@@ -461,6 +461,27 @@ async def test_request_trusted_voting_records_committee_request(monkeypatch: pyt
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("vote_mode", "automatic", "action"),
+    [
+        (sql.VoteMode.TRUSTED, True, sql.ApprovalAction.TRUSTED_VOTING),
+        (sql.VoteMode.TRUSTED, False, sql.ApprovalAction.TRUSTED_VOTING_MANUAL_RESOLUTION),
+        (sql.VoteMode.EMAIL, False, sql.ApprovalAction.EMAIL_VOTING),
+        (None, None, sql.ApprovalAction.ARCHIVE),
+    ],
+)
+async def test_request_vote_mode_refused_unless_it_changes_the_policy(
+    vote_mode: sql.VoteMode | None, automatic: bool | None, action: sql.ApprovalAction
+) -> None:
+    data = FakeData(None)
+    data.committee_row = sql.Committee(key="commons", vote_mode=vote_mode, automatic_vote_resolution=automatic)
+    wacm = committee_writer.CommitteeMember(FakeWrite(), FakeWriteAs(), data, "commons")
+    with pytest.raises(storage.AccessError, match="voting changed"):
+        await wacm.vote_mode_request_reserve(action, datetime.datetime(2026, 7, 1, tzinfo=datetime.UTC))
+    assert data.added == []
+
+
+@pytest.mark.asyncio
 async def test_request_vote_mode_refused_for_standing_committee() -> None:
     data = FakeData(None)
     data.committee_row = sql.Committee(key="comdev")
@@ -500,14 +521,19 @@ async def test_resolve_approved_marks_approved(monkeypatch: pytest.MonkeyPatch) 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("action", "before", "after"),
+    ("action", "before", "after", "automatic"),
     [
-        (sql.ApprovalAction.TRUSTED_VOTING, None, sql.VoteMode.TRUSTED),
-        (sql.ApprovalAction.EMAIL_VOTING, sql.VoteMode.TRUSTED, sql.VoteMode.EMAIL),
+        (sql.ApprovalAction.TRUSTED_VOTING, None, sql.VoteMode.TRUSTED, True),
+        (sql.ApprovalAction.TRUSTED_VOTING_MANUAL_RESOLUTION, sql.VoteMode.TRUSTED, sql.VoteMode.TRUSTED, False),
+        (sql.ApprovalAction.EMAIL_VOTING, sql.VoteMode.TRUSTED, sql.VoteMode.EMAIL, False),
     ],
 )
 async def test_resolve_approved_vote_mode_switches_committee(
-    monkeypatch: pytest.MonkeyPatch, action: sql.ApprovalAction, before: sql.VoteMode | None, after: sql.VoteMode
+    monkeypatch: pytest.MonkeyPatch,
+    action: sql.ApprovalAction,
+    before: sql.VoteMode | None,
+    after: sql.VoteMode,
+    automatic: bool,
 ) -> None:
     row = _approval_row(action=action)
     row.project_key = None
@@ -519,8 +545,10 @@ async def test_resolve_approved_vote_mode_switches_committee(
     await cap.resolve({"approval_request_id": 1, "attempt": 0})
     assert row.status == sql.ApprovalStatus.COMPLETED
     assert data.committee_row.vote_mode == after
+    assert data.committee_row.automatic_vote_resolution is automatic
     entry = audit.call_args.kwargs
     assert (entry["committee_key"], entry["previous_vote_mode"], entry["vote_mode"]) == ("commons", before, after)
+    assert entry["automatic_vote_resolution"] is automatic
 
 
 @pytest.mark.asyncio

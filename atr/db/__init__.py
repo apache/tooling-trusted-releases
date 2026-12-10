@@ -386,6 +386,7 @@ class Session(sqlalchemy.ext.asyncio.AsyncSession):
         archived: Opt[datetime.datetime | None] = NOT_SET,
         keys_mode: Opt[sql.KeysMode] = NOT_SET,
         vote_mode: Opt[sql.VoteMode | None] = NOT_SET,
+        automatic_vote_resolution: Opt[bool | None] = NOT_SET,
         mail_addresses: Opt[list[str]] = NOT_SET,
         catalog_reviewed: Opt[bool] = NOT_SET,
         github_oidc_enabled: Opt[bool] = NOT_SET,
@@ -425,6 +426,8 @@ class Session(sqlalchemy.ext.asyncio.AsyncSession):
             query = query.where(sql.Committee.keys_mode == keys_mode)
         if is_defined(vote_mode):
             query = query.where(sql.Committee.vote_mode == vote_mode)
+        if is_defined(automatic_vote_resolution):
+            query = query.where(sql.Committee.automatic_vote_resolution == automatic_vote_resolution)
         if is_defined(mail_addresses):
             query = query.where(sql.Committee.mail_addresses == mail_addresses)
         if is_defined(catalog_reviewed):

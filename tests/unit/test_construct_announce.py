@@ -199,7 +199,12 @@ async def test_start_vote_subject_and_body_renders_defaults(
     monkeypatch, is_podling: bool, expected_url: str, template: str
 ) -> None:
     commit_hash = "1a2b3c4d5e6f"
-    committee = SimpleNamespace(key="myproject", is_podling=is_podling, display_name="Apache MyProject")
+    committee = SimpleNamespace(
+        key="myproject",
+        is_podling=is_podling,
+        display_name="Apache MyProject",
+        effective_automatic_vote_resolution=False,
+    )
     project = SimpleNamespace(
         short_display_name="Apache MyProject",
         cycle_match=None,
@@ -248,7 +253,9 @@ async def test_start_vote_subject_and_body_renders_defaults(
 @pytest.mark.asyncio
 async def test_start_vote_body_renders_commit_variables(monkeypatch) -> None:
     commit_hash = "1a2b3c4d5e6f"
-    committee = SimpleNamespace(key="myproject", is_podling=False, display_name="Apache MyProject")
+    committee = SimpleNamespace(
+        key="myproject", is_podling=False, display_name="Apache MyProject", effective_automatic_vote_resolution=False
+    )
     project = SimpleNamespace(
         short_display_name="Apache MyProject",
         cycle_match=None,
@@ -364,7 +371,9 @@ async def test_announce_is_refused_when_a_required_variable_has_no_value(monkeyp
 
 @pytest.mark.asyncio
 async def test_start_vote_body_lists_staging_repositories(monkeypatch) -> None:
-    committee = SimpleNamespace(key="myproject", is_podling=False, display_name="Apache MyProject")
+    committee = SimpleNamespace(
+        key="myproject", is_podling=False, display_name="Apache MyProject", effective_automatic_vote_resolution=False
+    )
     project = SimpleNamespace(
         short_display_name="Apache MyProject",
         cycle_match=None,
@@ -426,18 +435,24 @@ async def test_start_vote_body_renders_first_round_paragraph_only_where_template
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("vote_mode", "instructions"),
+    ("vote_mode", "automatic", "instructions"),
     [
-        (sql.VoteMode.EMAIL, "You can vote on ATR at the URL above, or manually by replying to this email."),
-        (sql.VoteMode.TRUSTED, "Please vote on ATR at the URL above. Replies to this email are not counted."),
+        (sql.VoteMode.EMAIL, False, "You can vote on ATR at the URL above, or manually by replying to this email."),
+        (sql.VoteMode.TRUSTED, False, "Please vote on ATR at the URL above. Binding votes must be cast in ATR."),
+        (
+            sql.VoteMode.TRUSTED,
+            True,
+            "Please vote on ATR at the URL above. Binding votes must be cast in ATR. Cast a non-binding vote in ATR"
+            " if you want it included in the automatic decision.",
+        ),
     ],
 )
 async def test_start_vote_body_tells_voters_how_to_vote_in_each_mode(
-    monkeypatch, vote_mode: sql.VoteMode, instructions: str
+    monkeypatch, vote_mode: sql.VoteMode, automatic: bool, instructions: str
 ) -> None:
     template = sql.Project(key="x").policy_start_vote_default
 
-    body = await _second_round_start_vote_body(monkeypatch, template, vote_mode)
+    body = await _second_round_start_vote_body(monkeypatch, template, vote_mode, automatic)
 
     assert f"\n\n{instructions}\n\nThe vote is open for 72 hours." in body
 
@@ -461,9 +476,11 @@ def _mock_session_factory(data: MockDBSession):
 
 
 async def _second_round_start_vote_body(
-    monkeypatch, template: str, vote_mode: sql.VoteMode = sql.VoteMode.TRUSTED
+    monkeypatch, template: str, vote_mode: sql.VoteMode = sql.VoteMode.TRUSTED, automatic: bool = False
 ) -> str:
-    _subject, body = await _second_round_start_vote_subject_and_body(monkeypatch, "", template, vote_mode=vote_mode)
+    _subject, body = await _second_round_start_vote_subject_and_body(
+        monkeypatch, "", template, vote_mode=vote_mode, automatic=automatic
+    )
     return body
 
 
@@ -473,8 +490,11 @@ async def _second_round_start_vote_subject_and_body(
     template: str,
     missing: list[str] | None = None,
     vote_mode: sql.VoteMode = sql.VoteMode.TRUSTED,
+    automatic: bool = False,
 ) -> tuple[str, str]:
-    committee = SimpleNamespace(key="myproject", is_podling=True, display_name="Apache MyProject")
+    committee = SimpleNamespace(
+        key="myproject", is_podling=True, display_name="Apache MyProject", effective_automatic_vote_resolution=automatic
+    )
     project = SimpleNamespace(
         short_display_name="Apache MyProject",
         cycle_match=None,

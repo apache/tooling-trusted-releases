@@ -430,6 +430,7 @@ class ReleaseManager(CommitteeParticipant):
         email_bcc: list[str] | None = None,
         second_round_email_to: str | None = None,
         expected_vote_mode: sql.VoteMode | None = None,
+        expected_automatic_vote_resolution: bool | None = None,
         expected_revision: safe.RevisionNumber | None = None,
         notify_when_finished: bool = False,
         automatic_resolve_when_finished: bool = False,
@@ -473,6 +474,11 @@ class ReleaseManager(CommitteeParticipant):
             committee = await self._committee_for_release(release)
             if committee is None:
                 raise storage.AccessError(errors.RELEASE_NO_COMMITTEE, status=500)
+            automatic_vote_resolution = committee.effective_automatic_vote_resolution
+            if (not release.expedited) and (
+                expected_automatic_vote_resolution not in (None, automatic_vote_resolution)
+            ):
+                raise storage.AccessError("The committee's voting changed, please refresh and try again", status=409)
             if release.expedited:
                 email_to = f"private@{committee.list_domain}"
                 email_cc = []
@@ -483,9 +489,17 @@ class ReleaseManager(CommitteeParticipant):
                 notify_when_finished = False
                 automatic_resolve_when_finished = False
                 download_path_suffix = None
-            elif promote and (vote_mode == sql.VoteMode.TRUSTED):
+            elif promote and (vote_mode == sql.VoteMode.TRUSTED) and automatic_vote_resolution:
                 automatic_resolve_when_finished = (not committee.is_podling) or (release.podling_thread_id is not None)
                 automatic_publish_when_resolved = True
+            elif promote and (vote_mode == sql.VoteMode.TRUSTED):
+                if automatic_resolve_when_finished or automatic_publish_when_resolved:
+                    raise storage.AccessError(
+                        "This committee's streamlined voting has no automatic resolution, so the release manager"
+                        " resolves the vote and publishes the release",
+                        status=403,
+                    )
+                notify_when_finished = True
             if notify_when_finished and (vote_mode != sql.VoteMode.TRUSTED):
                 raise storage.AccessError("Vote end reminders are only available with streamlined voting", status=403)
             if automatic_resolve_when_finished and (vote_mode != sql.VoteMode.TRUSTED):
@@ -1109,6 +1123,14 @@ class ReleaseManager(CommitteeParticipant):
             voting_round = interaction.trusted_vote_round(release)
 
             latest_vote_task = await interaction.release_current_vote_task(release, self.__data)
+            started_automatic = (latest_vote_task is not None) and bool(
+                latest_vote_task.task_args.get("automatic_resolve_when_finished", False)
+            )
+            if unattended and (not release.expedited) and (not started_automatic):
+                raise storage.AccessError(
+                    "This vote did not start with automatic resolution, so the release manager must resolve it",
+                    status=409,
+                )
             vote_end = interaction.vote_end_get(latest_vote_task)
             resolution_bypass = security_override or interaction.vote_resolution_bypass(release, self.__asf_uid)
             if (

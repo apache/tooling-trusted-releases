@@ -412,6 +412,7 @@ async def test_unattended_pass_refused_unless_every_vote_is_yes(monkeypatch) -> 
     release.current_vote_seq = 1
     data.release.return_value.demand = mock.AsyncMock(return_value=release)
     vote_task = _latest_vote_task_with_end(-24)
+    vote_task.task_args["automatic_resolve_when_finished"] = True
     monkeypatch.setattr(interaction, "release_current_vote_task", mock.AsyncMock(return_value=vote_task))
     monkeypatch.setattr(interaction, "ballots_for_resolution", mock.AsyncMock(return_value=[]))
     summary = interaction.TrustedVoteSummary(binding_votes_yes=3, non_binding_votes_no=1)
@@ -422,6 +423,40 @@ async def test_unattended_pass_refused_unless_every_vote_is_yes(monkeypatch) -> 
             _project_key(),
             _version_key(),
             "passed",
+            "Chair",
+            "The vote has passed.",
+            expected_vote_seq=1,
+            expected_vote_mode=sql.VoteMode.TRUSTED,
+            unattended=True,
+        )
+
+    write_as.release.publish_to_svn.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("vote_result", ["passed", "cancelled"])
+async def test_unattended_resolution_refused_unless_the_vote_started_automatic(
+    monkeypatch, vote_result: Literal["passed", "cancelled"]
+) -> None:
+    data = _mock_data()
+    write_as = _mock_write_as()
+    writer = _writer_with_mocks(data, write_as)
+    release = _candidate_release()
+    release.vote_mode = sql.VoteMode.TRUSTED
+    release.effective_vote_mode = sql.VoteMode.TRUSTED
+    release.current_vote_seq = 1
+    data.release.return_value.demand = mock.AsyncMock(return_value=release)
+    vote_task = _latest_vote_task_with_end(-24)
+    monkeypatch.setattr(interaction, "release_current_vote_task", mock.AsyncMock(return_value=vote_task))
+    monkeypatch.setattr(interaction, "ballots_for_resolution", mock.AsyncMock(return_value=[]))
+    summary = interaction.TrustedVoteSummary(binding_votes_yes=3)
+    monkeypatch.setattr(interaction, "trusted_ballot_summary", mock.AsyncMock(return_value=summary))
+
+    with pytest.raises(storage.AccessError, match="did not start with automatic resolution"):
+        await writer.resolve(
+            _project_key(),
+            _version_key(),
+            vote_result,
             "Chair",
             "The vote has passed.",
             expected_vote_seq=1,

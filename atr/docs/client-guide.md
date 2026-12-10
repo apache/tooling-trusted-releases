@@ -101,7 +101,7 @@ Fix any blockers locally, make fresh signatures and checksums for the changed fi
 
 ## Start and resolve the vote
 
-`--auto-publish` asks ATR to publish the files when you resolve an email vote as passed. Only PMC members can use it. With the client, ATR publishes to the location configured for your project. If you need a different directory, or are a designated release manager, omit this option and publish from the release's finish page on the website. With streamlined voting, ATR always publishes to the configured location when the vote passes and every vote is +1, with or without this option. The client has no separate publish command.
+`--auto-publish` asks ATR to publish the files when you resolve an email vote as passed. Only PMC members can use it. With the client, ATR publishes to the location configured for your project. If you need a different directory, or are a designated release manager, omit this option and publish from the release's finish page on the website. With streamlined voting and automatic resolution, ATR always publishes to the configured location when the vote passes and every vote is +1, with or without this option. With streamlined voting alone, ATR refuses this option. The client has no separate publish command.
 
 If concerns remain, add `--concerns-noted` with their group keys from `atr check concerns`, separated by commas without spaces. For example, `--concerns-noted atr.tasks.checks.rat.check` acknowledges the Apache RAT group. Acknowledge only groups you have reviewed. If you miss one, ATR names it when it refuses to start the vote.
 
@@ -117,7 +117,7 @@ To choose a revision explicitly, put its number after the version, for example `
 
 ATR takes the subject, body, and voting duration from your project's settings, and sends the email only to lists that your project allows. To write your own body, add `--body-file vote.txt`. ATR sends that text exactly as written, without filling in template variables. Without a body of your own, ATR refuses to start the vote if your project's template uses `{{COMMIT}}`, `{{TAG}}`, or `{{STAGING_REPOSITORIES}}` and the release has no value for it. Check that the vote email reaches the list before you ask people to vote.
 
-If your project uses streamlined voting, the same command starts a streamlined vote and voters cast ballots in ATR. When the vote ends, ATR resolves it and publishes the release automatically if the vote passed and every vote is +1.
+If your project uses streamlined voting, the same command starts a streamlined vote and voters cast ballots in ATR. If your committee also has automatic resolution, ATR resolves the vote when it ends and publishes the release automatically if the vote passed and every vote is +1. Otherwise leave out `--auto-publish`, and ATR emails you when the vote ends.
 
 Once the voting period has ended, compare ATR's tally with the mailing list thread:
 

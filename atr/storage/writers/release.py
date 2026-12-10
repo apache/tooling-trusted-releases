@@ -1055,7 +1055,9 @@ class CommitteeParticipant(FoundationCommitter):
         revision_for_cas = expected_revision if (expected_revision is not None) else revision_number
         if promote:
             if release_for_pre_checks.project.committee is not None:
-                await self.__data.refresh(release_for_pre_checks.project.committee, ["vote_mode"])
+                await self.__data.refresh(
+                    release_for_pre_checks.project.committee, ["vote_mode", "automatic_vote_resolution"]
+                )
             vote_mode = release_for_pre_checks.effective_vote_mode
         else:
             vote_mode = release_for_pre_checks.vote_mode

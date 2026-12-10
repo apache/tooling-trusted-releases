@@ -628,17 +628,20 @@ class FoundationAdmin(FoundationCommitter):
                 approval.resolved_at = datetime.datetime.now(datetime.UTC)
             previous_vote_mode: sql.VoteMode | None = None
             vote_mode: sql.VoteMode | None = None
+            previous_automatic_vote_resolution: bool | None = None
+            automatic_vote_resolution: bool | None = None
             if (approval.project_key is None) and (status == sql.ApprovalStatus.APPROVED):
                 committee = await self.__data.committee(key=approval.committee_key).demand(
                     storage.AccessError(f"Committee not found: {approval.committee_key}", status=404)
                 )
                 previous_vote_mode = committee.vote_mode
+                previous_automatic_vote_resolution = committee.automatic_vote_resolution
                 vote_mode = (
-                    sql.VoteMode.TRUSTED
-                    if (approval.action == sql.ApprovalAction.TRUSTED_VOTING)
-                    else sql.VoteMode.EMAIL
+                    sql.VoteMode.EMAIL if (approval.action == sql.ApprovalAction.EMAIL_VOTING) else sql.VoteMode.TRUSTED
                 )
+                automatic_vote_resolution = approval.action == sql.ApprovalAction.TRUSTED_VOTING
                 committee.vote_mode = vote_mode
+                committee.automatic_vote_resolution = automatic_vote_resolution
                 approval.status = sql.ApprovalStatus.COMPLETED
             await self.__data.commit()
         except Exception:
@@ -655,6 +658,8 @@ class FoundationAdmin(FoundationCommitter):
             error=error,
             previous_vote_mode=previous_vote_mode,
             vote_mode=vote_mode,
+            previous_automatic_vote_resolution=previous_automatic_vote_resolution,
+            automatic_vote_resolution=automatic_vote_resolution,
         )
         return True
 

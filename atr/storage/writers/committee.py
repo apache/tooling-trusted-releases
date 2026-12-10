@@ -253,7 +253,7 @@ class CommitteeMember(ReleaseManager):
         await self.__data.begin_immediate()
         try:
             committee = await self.__load_committee()
-            if action != interaction.committee_vote_mode_request_action(committee):
+            if action not in interaction.committee_vote_mode_targets(committee):
                 raise storage.AccessError("The committee's voting changed, please refresh and try again", status=409)
             if (error := await interaction.committee_vote_mode_request_error(committee, self.__data)) is not None:
                 raise storage.AccessError(error, status=409)
