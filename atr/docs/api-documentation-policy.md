@@ -1,10 +1,10 @@
-# 7.19. API documentation policy
+# 19. API documentation policy
 
-**Up**: `7.` [Developer guide](developer-guide)
+**Up**: [Developer guide](developer-guide)
 
-**Prev**: `7.18.` [API and CLI reference](reference-api-cli)
+**Prev**: `18.` [API and CLI reference](reference-api-cli)
 
-**Next**: `7.20.` [ASF modules](asf-modules)
+**Next**: `20.` [ASF modules](asf-modules)
 
 **Sections**:
 

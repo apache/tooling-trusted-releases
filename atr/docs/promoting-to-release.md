@@ -4,7 +4,7 @@
 
 **Prev**: `5.3.` [Finish phase](finish-phase)
 
-**Next**: `5.4.` [Archiving and lifecycle](archiving-and-lifecycle)
+**Next**: `5.4.` [Third-party distributions](third-party-distributions)
 
 **Sections**:
 

@@ -1,10 +1,10 @@
-# 7.18. API and CLI reference
+# 18. API and CLI reference
 
-**Up**: `7.` [Developer guide](developer-guide)
+**Up**: [Developer guide](developer-guide)
 
-**Prev**: `7.17.` [TLS security configuration](tls-security-configuration)
+**Prev**: `17.` [TLS security configuration](tls-security-configuration)
 
-**Next**: `7.19.` [API documentation policy](api-documentation-policy)
+**Next**: `19.` [API documentation policy](api-documentation-policy)
 
 **Sections**:
 

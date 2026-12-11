@@ -1,10 +1,10 @@
-# 5.5. Podling releases
+# 5.6. Podling releases
 
 **Up**: `5.` [Making releases](making-releases)
 
-**Prev**: `5.4.` [Archiving and lifecycle](archiving-and-lifecycle)
+**Prev**: `5.5.` [Archiving and lifecycle](archiving-and-lifecycle)
 
-**Next**: `5.6.` [Making a release with the client](client-guide)
+**Next**: `5.7.` [Making a release with the client](client-guide)
 
 **Sections**:
 

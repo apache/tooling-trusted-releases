@@ -1,10 +1,10 @@
-# 7.6. Running the server
+# 6. Running the server
 
-**Up**: `7.` [Developer guide](developer-guide)
+**Up**: [Developer guide](developer-guide)
 
-**Prev**: `7.5.` [Build processes](build-processes)
+**Prev**: `5.` [Build processes](build-processes)
 
-**Next**: `7.7.` [Running and creating tests](running-and-creating-tests)
+**Next**: `7.` [Running and creating tests](running-and-creating-tests)
 
 **Sections**:
 

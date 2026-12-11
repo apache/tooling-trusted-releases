@@ -1,8 +1,8 @@
-# 5.7. Troubleshooting
+# 5.8. Troubleshooting
 
 **Up**: `5.` [Making releases](making-releases)
 
-**Prev**: `5.6.` [Making a release with the client](client-guide)
+**Prev**: `5.7.` [Making a release with the client](client-guide)
 
 **Next**: `6.` [Release catalog](release-catalog)
 

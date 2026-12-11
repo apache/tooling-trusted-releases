@@ -1,10 +1,10 @@
-# 5.4. Archiving and lifecycle
+# 5.5. Archiving and lifecycle
 
 **Up**: `5.` [Making releases](making-releases)
 
-**Prev**: `5.3.1.` [Promoting to release](promoting-to-release)
+**Prev**: `5.4.` [Third-party distributions](third-party-distributions)
 
-**Next**: `5.5.` [Podling releases](podling-releases)
+**Next**: `5.6.` [Podling releases](podling-releases)
 
 **Sections**:
 

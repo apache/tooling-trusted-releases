@@ -1,10 +1,10 @@
-# 7.7. Running and creating tests
+# 7. Running and creating tests
 
-**Up**: `7.` [Developer guide](developer-guide)
+**Up**: [Developer guide](developer-guide)
 
-**Prev**: `7.6.` [Running the server](running-the-server)
+**Prev**: `6.` [Running the server](running-the-server)
 
-**Next**: `7.8.` [Database](database)
+**Next**: `8.` [Database](database)
 
 **Sections**:
 

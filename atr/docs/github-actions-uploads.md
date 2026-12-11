@@ -298,8 +298,8 @@ registration that `upload-to-atr` makes, at `/api/publisher/ssh/register`. The r
 
 ### Recording a staging distribution
 
-A workflow that has pushed a staging package to a platform such as Maven Central or PyPI can tell
-ATR about it with the same JWT:
+A workflow that has pushed a staging package to a platform such as Maven Central or PyPI can record
+it with the same JWT:
 
 ```shell
 POST /api/distribution/stage
@@ -310,9 +310,10 @@ POST /api/distribution/stage
 The record is always a staging one, and the release has to be a draft. A personal JWT works here
 too, for a PMC member or release manager.
 
-ATR looks for the package on the platform's staging site before it accepts the record. It can't see
-staging on npm or Docker Hub, so for those platforms it records the package without looking for it,
-and looks for it on the platform itself once the vote has passed:
+ATR checks for the package on the platform's staging site before it accepts the record. It cannot
+check for a package staged on npm, which is only available to logged-in users, and Docker Hub has no
+staging site. For those platforms ATR records the package without checking for it, and checks for it
+on the platform itself once the vote has passed:
 
 ```shell
 POST /api/distribution/stage
@@ -322,12 +323,12 @@ POST /api/distribution/stage
 ```
 
 The `distribution_checksum` is optional, and is described under
-[Recording distributions](release-manager-setup#recording-distributions). Calling again for the same
-package and version updates the checksum, unless the package has already been found as a release.
+[Checksums](third-party-distributions#checksums). Calling again for the same package and version
+updates the checksum, unless the package has already been found as a release.
 
 An npm or Docker Hub package recorded during compose does not hold up the draft or the vote, as ATR
-first looks for it after the vote has passed. This differs from the platforms whose staging ATR can
-see: there the call fails if the package is not on staging, and a vote does not start if a recorded
+first checks for it after the vote has passed. This differs from the platforms with a staging site:
+there the call fails if the package is not on staging, and a vote does not start if a recorded
 staging repository has changed.
 
 A workflow that has closed a staging repository on repository.apache.org can record everything in it
@@ -339,9 +340,9 @@ POST /api/distribution/stage/repository
  "repositories": ["https://repository.apache.org/content/repositories/orgapacheexample-1234"]}
 ```
 
-This replaces the packages recorded from an earlier staging repository, and the response gives the
+This replaces the packages recorded from an earlier staging repository, and the response returns the
 number of packages recorded. See
-[Recording a staging repository](release-manager-setup#recording-a-staging-repository).
+[Recording a staging repository](third-party-distributions#recording-a-staging-repository).
 
 ### Projects with several source repositories
 

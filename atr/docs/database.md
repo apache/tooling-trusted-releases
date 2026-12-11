@@ -1,10 +1,10 @@
-# 7.8. Database
+# 8. Database
 
-**Up**: `7.` [Developer guide](developer-guide)
+**Up**: [Developer guide](developer-guide)
 
-**Prev**: `7.7.` [Running and creating tests](running-and-creating-tests)
+**Prev**: `7.` [Running and creating tests](running-and-creating-tests)
 
-**Next**: `7.9.` [Storage interface](storage-interface)
+**Next**: `9.` [Storage interface](storage-interface)
 
 **Sections**:
 

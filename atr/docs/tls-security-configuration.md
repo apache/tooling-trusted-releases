@@ -1,10 +1,10 @@
-# 7.17. TLS security configuration
+# 17. TLS security configuration
 
-**Up**: `7.` [Developer guide](developer-guide)
+**Up**: [Developer guide](developer-guide)
 
-**Prev**: `7.16.` [Dependency updates](dependency-updates)
+**Prev**: `16.` [Dependency updates](dependency-updates)
 
-**Next**: `7.18.` [API and CLI reference](reference-api-cli)
+**Next**: `18.` [API and CLI reference](reference-api-cli)
 
 **Sections**:
 

@@ -1,10 +1,10 @@
-# 7.2. How to contribute
+# 2. How to contribute
 
-**Up**: `7.` [Developer guide](developer-guide)
+**Up**: [Developer guide](developer-guide)
 
-**Prev**: `7.1.` [Overview of the code](overview-of-the-code)
+**Prev**: `1.` [Overview of the code](overview-of-the-code)
 
-**Next**: `7.3.` [Code conventions](code-conventions)
+**Next**: `3.` [Code conventions](code-conventions)
 
 **Sections**:
 

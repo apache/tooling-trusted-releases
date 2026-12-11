@@ -1,10 +1,10 @@
-# 8. Admin dashboards
+# 7. Admin dashboards
 
 **Up**: [Documentation](.)
 
-**Prev**: `7.24.` [Application logs](application-logs)
+**Prev**: `6.` [Release catalog](release-catalog)
 
-**Next**: `9.` [Glossary](glossary)
+**Next**: `8.` [Glossary](glossary)
 
 **Sections**:
 

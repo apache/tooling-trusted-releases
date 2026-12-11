@@ -1,8 +1,8 @@
-# 9. Glossary
+# 8. Glossary
 
 **Up**: [Documentation](.)
 
-**Prev**: `8.` [Admin dashboards](admin-dashboards)
+**Prev**: `7.` [Admin dashboards](admin-dashboards)
 
 **Next**: (none)
 

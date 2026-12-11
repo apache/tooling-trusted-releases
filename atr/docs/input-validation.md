@@ -1,10 +1,10 @@
-# 7.15. Input validation
+# 15. Input validation
 
-**Up**: `7.` [Developer guide](developer-guide)
+**Up**: [Developer guide](developer-guide)
 
-**Prev**: `7.14.` [Authorization security](authorization-security)
+**Prev**: `14.` [Authorization security](authorization-security)
 
-**Next**: `7.16.` [Dependency updates](dependency-updates)
+**Next**: `16.` [Dependency updates](dependency-updates)
 
 **Sections**:
 
@@ -319,7 +319,7 @@ Some rules depend on who is acting or on the moment of the request, so stored re
 * Starting a vote or announcing a release proceeds only if the phase and latest revision still match the request. Resolving a vote checks the phase and vote serial number in the same way. Publishing rechecks the latest revision under a write lock. A stale request cannot move a release on.
 * A vote can start only when no checks are queued or running, no upload is waiting in quarantine, there are no blockers, the draft has at least one file, and the required concern groups are acknowledged. See [Vote initiation](#vote-initiation).
 * The permitted vote and announce recipients depend on the acting user, the committee and its mailing lists, the project's stored defaults, the `ATR_STATUS` setting, and the podling vote round. See `permitted_voting_recipients` and `permitted_announce_recipients` in [`util.py`](/ref/atr/util.py).
-* An announcement requires a completed SVN publication of the exact preview revision, no third-party distribution that is still being looked for, and an unchanged subject template. ATR also checks that the published files are available from every download server. If a server cannot be checked, the release manager can acknowledge this and continue, but missing or blocked files always stop the announcement. See the [announcement writer](/ref/atr/storage/writers/announce.py).
+* An announcement requires a completed SVN publication of the exact preview revision, no third-party distribution that is still being checked for, and an unchanged subject template. ATR also checks that the published files are available from every download server. If a server cannot be checked, the release manager can acknowledge this and continue, but missing or blocked files always stop the announcement. See the [announcement writer](/ref/atr/storage/writers/announce.py).
 * Saving recipient defaults, through the web forms, the policy API, or `.asf.yaml`, checks each newly added address. Vote recipients must be on the committee's mail domain, and announce recipients on `apache.org` or a subdomain. Once ATR has a copy of the lists at lists.apache.org, each address must also be one of them, apart from the committee's private list, which lists.apache.org does not show. On an alpha server the test addresses that the forms offer are not checked. See `_check_recipients` in [`policy.py`](/ref/atr/storage/writers/policy.py) and `recipients_problem` in [`interaction.py`](/ref/atr/db/interaction.py).
 * The `.asf.yaml` route refuses a cycle matcher for a calver project, because ATR generates it from the calver format. See [`_apply_version_scheme`](/ref/atr/storage/writers/project.py).
 * A release version must match the project's version pattern when the release starts. Later pattern changes do not affect existing releases. See [`_validate_version`](/ref/atr/storage/writers/release.py).

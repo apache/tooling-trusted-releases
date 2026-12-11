@@ -1,10 +1,10 @@
-# 7.23. File handling
+# 23. File handling
 
-**Up**: `7.` [Developer guide](developer-guide)
+**Up**: [Developer guide](developer-guide)
 
-**Prev**: `7.22.` [SBOM architecture](sbom-architecture)
+**Prev**: `22.` [SBOM architecture](sbom-architecture)
 
-**Next**: `7.24.` [Application logs](application-logs)
+**Next**: `24.` [Application logs](application-logs)
 
 **Sections**:
 

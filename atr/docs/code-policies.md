@@ -1,10 +1,10 @@
-# 7.4. Code policies
+# 4. Code policies
 
-**Up**: `7.` [Developer guide](developer-guide)
+**Up**: [Developer guide](developer-guide)
 
-**Prev**: `7.3.` [Code conventions](code-conventions)
+**Prev**: `3.` [Code conventions](code-conventions)
 
-**Next**: `7.5.` [Build processes](build-processes)
+**Next**: `5.` [Build processes](build-processes)
 
 **Sections**:
 

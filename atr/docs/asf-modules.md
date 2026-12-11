@@ -1,10 +1,10 @@
-# 7.20. ASF modules
+# 20. ASF modules
 
-**Up**: `7.` [Developer guide](developer-guide)
+**Up**: [Developer guide](developer-guide)
 
-**Prev**: `7.19.` [API documentation policy](api-documentation-policy)
+**Prev**: `19.` [API documentation policy](api-documentation-policy)
 
-**Next**: `7.21.` [Resource management](resource-management)
+**Next**: `21.` [Resource management](resource-management)
 
 **Sections**:
 

@@ -227,9 +227,10 @@ The Finish tab sets the defaults for publishing and announcing a release:
 ## Third-party distribution
 
 The Third-party distribution tab lists the packages your project publishes on other platforms for
-each release, such as Maven Central, PyPI, or Docker Hub. When a release's vote passes, ATR looks
+each release, such as Maven Central, PyPI, or Docker Hub. When a release's vote passes, ATR checks
 for each of them on its platform, and the release cannot be announced until each one has been found
-or ignored. See [the finish phase](finish-phase) for the release's distribution list.
+or ignored. See [Third-party distributions](third-party-distributions) for the release's
+distribution list and what ATR checks for on each platform.
 
 To add packages, choose the platform and fill in:
 
@@ -244,7 +245,7 @@ To add packages, choose the platform and fill in:
   A Docker Hub version must include `{{VERSION}}`, as a tag shared between releases, such as
   `latest`, can be moved to another image.
 
-You can instead give the packages as Package URLs, one per line, such as
+You can instead specify the packages as Package URLs, one per line, such as
 `pkg:maven/org.apache.tomcat/tomcat-catalina@{{VERSION}}` or `pkg:docker/apache/name@{{VERSION}}-jdk17`.
 Each one specifies a platform, so one list can cover several platforms. Every Package URL needs a
 version, written with the same tokens as the **Version** field above. Artifact Hub has no Package

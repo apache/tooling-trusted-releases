@@ -1,10 +1,10 @@
-# 7.1. Overview of the code
+# 1. Overview of the code
 
-**Up**: `7.` [Developer guide](developer-guide)
+**Up**: [Developer guide](developer-guide)
 
-**Prev**: `7.` [Developer guide](developer-guide)
+**Prev**: (none)
 
-**Next**: `7.2.` [How to contribute](how-to-contribute)
+**Next**: `2.` [How to contribute](how-to-contribute)
 
 **Sections**:
 

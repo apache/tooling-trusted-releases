@@ -20,7 +20,7 @@
 import pathlib
 import re
 import sys
-from typing import NamedTuple
+from typing import Final, NamedTuple
 
 
 class TocEntry(NamedTuple):
@@ -29,6 +29,19 @@ class TocEntry(NamedTuple):
     path: str
     level: int
     parent: str | None
+
+
+class Root(NamedTuple):
+    path: str
+    title: str
+    link: str
+
+
+# Each root page holds a table of contents, and its pages are numbered from 1
+ROOTS: Final = (
+    Root("index", "Documentation", "."),
+    Root("developer-guide", "Developer guide", "developer-guide"),
+)
 
 
 class Navigation(NamedTuple):
@@ -82,7 +95,7 @@ def parse_toc(index_path: pathlib.Path) -> list[TocEntry]:
 
 def validate_files(docs_dir: pathlib.Path, entries: list[TocEntry]) -> None:
     referenced_files = {entry.path + ".md" for entry in entries}
-    referenced_files.add("index.md")
+    referenced_files.update(f"{root.path}.md" for root in ROOTS)
 
     existing_files = {f.name for f in docs_dir.glob("*.md")}
 
@@ -97,12 +110,12 @@ def validate_files(docs_dir: pathlib.Path, entries: list[TocEntry]) -> None:
         sys.exit(1)
 
 
-def build_navigation(entries: list[TocEntry]) -> dict[str, Navigation]:
+def build_navigation(entries: list[TocEntry], root: Root) -> dict[str, Navigation]:
     nav_map = {}
 
     for i, entry in enumerate(entries):
         if entry.level == 0:
-            up = ("Documentation", ".")
+            up = (root.title, root.link)
         else:
             parent_entry = next(e for e in entries if e.number.rstrip(".") == entry.parent)
             up = (f"{parent_entry.number} {parent_entry.title}", parent_entry.path)
@@ -222,25 +235,28 @@ def update_document(docs_dir: pathlib.Path, entry: TocEntry, nav: Navigation) ->
 
 def main() -> None:
     docs_dir = pathlib.Path("atr/docs")
-    index_path = docs_dir / "index.md"
 
-    if not index_path.exists():
-        print(f"Error: {index_path} not found", file=sys.stderr)
-        sys.exit(1)
+    tocs: list[tuple[Root, list[TocEntry]]] = []
+    for root in ROOTS:
+        root_path = docs_dir / f"{root.path}.md"
+        if not root_path.exists():
+            print(f"Error: {root_path} not found", file=sys.stderr)
+            sys.exit(1)
+        entries = parse_toc(root_path)
+        if not entries:
+            print(f"Error: No TOC entries found in {root_path.name}", file=sys.stderr)
+            sys.exit(1)
+        tocs.append((root, entries))
 
-    entries = parse_toc(index_path)
-    if not entries:
-        print("Error: No TOC entries found in index.md", file=sys.stderr)
-        sys.exit(1)
+    all_entries = [entry for _root, entries in tocs for entry in entries]
+    validate_files(docs_dir, all_entries)
 
-    validate_files(docs_dir, entries)
+    for root, entries in tocs:
+        nav_map = build_navigation(entries, root)
+        for entry in entries:
+            update_document(docs_dir, entry, nav_map[entry.path])
 
-    nav_map = build_navigation(entries)
-
-    for entry in entries:
-        update_document(docs_dir, entry, nav_map[entry.path])
-
-    print(f"Updated {len(entries)} documentation files")
+    print(f"Updated {len(all_entries)} documentation files")
 
 
 if __name__ == "__main__":

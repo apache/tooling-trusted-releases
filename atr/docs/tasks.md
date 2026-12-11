@@ -1,10 +1,10 @@
-# 7.11. Tasks
+# 11. Tasks
 
-**Up**: `7.` [Developer guide](developer-guide)
+**Up**: [Developer guide](developer-guide)
 
-**Prev**: `7.10.` [User interface](user-interface)
+**Prev**: `10.` [User interface](user-interface)
 
-**Next**: `7.12.` [Authentication security](authentication-security)
+**Next**: `12.` [Authentication security](authentication-security)
 
 **Sections**:
 

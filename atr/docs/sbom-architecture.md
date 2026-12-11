@@ -1,10 +1,10 @@
-# 7.22. SBOM architecture
+# 22. SBOM architecture
 
-**Up**: `7.` [Developer guide](developer-guide)
+**Up**: [Developer guide](developer-guide)
 
-**Prev**: `7.21.` [Resource management](resource-management)
+**Prev**: `21.` [Resource management](resource-management)
 
-**Next**: `7.23.` [File handling](file-handling)
+**Next**: `23.` [File handling](file-handling)
 
 **Sections**:
 

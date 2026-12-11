@@ -1,10 +1,10 @@
-# 7.14. Authorization security
+# 14. Authorization security
 
-**Up**: `7.` [Developer guide](developer-guide)
+**Up**: [Developer guide](developer-guide)
 
-**Prev**: `7.13.` [Sessions](sessions)
+**Prev**: `13.` [Sessions](sessions)
 
-**Next**: `7.15.` [Input validation](input-validation)
+**Next**: `15.` [Input validation](input-validation)
 
 **Sections**:
 
@@ -192,9 +192,9 @@ distributions:
 * **Delete** a distribution - remove a recorded distribution. One that has not been found yet can't
   be deleted, only ignored.
 * **Ignore** a distribution that has not been found, with a reason, or stop ignoring it.
-* **Change the version** ATR looks for, when a distribution has not been found.
+* **Change the version** ATR checks for, when a distribution has not been found.
 * **Check now** - have ATR look again for the distributions that have not been found.
-* **Edit the expected distributions** of a project, which ATR looks for on each release.
+* **Edit the expected distributions** of a project, which ATR checks for on each release.
 
 **Allowed for**: Release managers and PMC members, obtained with `as_project_release_manager`.
 Administrators can also add expected distributions to any active project, from the Distribution

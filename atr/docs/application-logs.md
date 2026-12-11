@@ -1,10 +1,10 @@
-# 7.24. Application logs
+# 24. Application logs
 
-**Up**: `7.` [Developer guide](developer-guide)
+**Up**: [Developer guide](developer-guide)
 
-**Prev**: `7.23.` [File handling](file-handling)
+**Prev**: `23.` [File handling](file-handling)
 
-**Next**: `8.` [Admin dashboards](admin-dashboards)
+**Next**: (none)
 
 **Sections**:
 

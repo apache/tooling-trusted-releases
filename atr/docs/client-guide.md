@@ -1,10 +1,10 @@
-# 5.6. Making a release with the client
+# 5.7. Making a release with the client
 
 **Up**: `5.` [Making releases](making-releases)
 
-**Prev**: `5.5.` [Podling releases](podling-releases)
+**Prev**: `5.6.` [Podling releases](podling-releases)
 
-**Next**: `5.7.` [Troubleshooting](troubleshooting)
+**Next**: `5.8.` [Troubleshooting](troubleshooting)
 
 **Sections**:
 
@@ -137,14 +137,14 @@ ATR replies to the vote thread, including the tally when available, and moves th
 
 Automatic publication starts when the vote is resolved. Otherwise, press Publish on the finish page. The finish page shows its progress and the download URL. If publication fails, read the error there before publishing again from that page.
 
-If your project ships packages to Maven Central, PyPI, or a similar platform, publish them there as usual. ATR looks for each package your project [expects to distribute](project-configuration#third-party-distribution), and will not announce the release until each one has been found or ignored. You can also record a package that is not among them. For a Maven Central package:
+If your project ships packages to Maven Central, PyPI, or a similar platform, publish them there as usual. ATR checks for each package on your project's [expected distributions](project-configuration#third-party-distribution) list, and will not announce the release until each one has been found or ignored. You can also record a package that is not on the list. For a Maven Central package:
 
 ```shell
 atr distribution record example 1.0.0 MAVEN org.apache.example example-core 1.0.0
 atr distribution list example 1.0.0
 ```
 
-This records a final distribution rather than a staged one. ATR checks that the package is available on the platform. [Recording distributions](release-manager-setup#recording-distributions) lists the other platform names.
+This records a final distribution rather than a staged one. ATR checks that the package is available on the platform. [Third-party distributions](third-party-distributions#with-the-api) lists the other platform names.
 
 When publication is complete, announce to a mailing list permitted for your project:
 

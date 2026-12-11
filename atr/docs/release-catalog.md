@@ -2,9 +2,9 @@
 
 **Up**: [Documentation](.)
 
-**Prev**: `5.7.` [Troubleshooting](troubleshooting)
+**Prev**: `5.8.` [Troubleshooting](troubleshooting)
 
-**Next**: `7.` [Developer guide](developer-guide)
+**Next**: `7.` [Admin dashboards](admin-dashboards)
 
 **Sections**:
 

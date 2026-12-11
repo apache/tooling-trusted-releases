@@ -1,10 +1,10 @@
-# 7.3. Code conventions
+# 3. Code conventions
 
-**Up**: `7.` [Developer guide](developer-guide)
+**Up**: [Developer guide](developer-guide)
 
-**Prev**: `7.2.` [How to contribute](how-to-contribute)
+**Prev**: `2.` [How to contribute](how-to-contribute)
 
-**Next**: `7.4.` [Code policies](code-policies)
+**Next**: `4.` [Code policies](code-policies)
 
 **Sections**:
 

@@ -2,6 +2,9 @@
 
 Welcome to the documentation for the **ATR** platform.
 
+This documentation is for people who release with ATR. If you work on ATR's own code, see the
+[developer guide](developer-guide).
+
 ## Table of contents
 
 * `1.` [Scope](scope)
@@ -23,35 +26,11 @@ Welcome to the documentation for the **ATR** platform.
     * `5.2.2.` [File manifest](file-manifest)
   * `5.3.` [Finish phase](finish-phase)
     * `5.3.1.` [Promoting to release](promoting-to-release)
-  * `5.4.` [Archiving and lifecycle](archiving-and-lifecycle)
-  * `5.5.` [Podling releases](podling-releases)
-  * `5.6.` [Making a release with the client](client-guide)
-  * `5.7.` [Troubleshooting](troubleshooting)
+  * `5.4.` [Third-party distributions](third-party-distributions)
+  * `5.5.` [Archiving and lifecycle](archiving-and-lifecycle)
+  * `5.6.` [Podling releases](podling-releases)
+  * `5.7.` [Making a release with the client](client-guide)
+  * `5.8.` [Troubleshooting](troubleshooting)
 * `6.` [Release catalog](release-catalog)
-* `7.` [Developer guide](developer-guide)
-  * `7.1.` [Overview of the code](overview-of-the-code)
-  * `7.2.` [How to contribute](how-to-contribute)
-  * `7.3.` [Code conventions](code-conventions)
-  * `7.4.` [Code policies](code-policies)
-  * `7.5.` [Build processes](build-processes)
-  * `7.6.` [Running the server](running-the-server)
-  * `7.7.` [Running and creating tests](running-and-creating-tests)
-  * `7.8.` [Database](database)
-  * `7.9.` [Storage interface](storage-interface)
-  * `7.10.` [User interface](user-interface)
-  * `7.11.` [Tasks](tasks)
-  * `7.12.` [Authentication security](authentication-security)
-  * `7.13.` [Sessions](sessions)
-  * `7.14.` [Authorization security](authorization-security)
-  * `7.15.` [Input validation](input-validation)
-  * `7.16.` [Dependency updates](dependency-updates)
-  * `7.17.` [TLS security configuration](tls-security-configuration)
-  * `7.18.` [API and CLI reference](reference-api-cli)
-  * `7.19.` [API documentation policy](api-documentation-policy)
-  * `7.20.` [ASF modules](asf-modules)
-  * `7.21.` [Resource management](resource-management)
-  * `7.22.` [SBOM architecture](sbom-architecture)
-  * `7.23.` [File handling](file-handling)
-  * `7.24.` [Application logs](application-logs)
-* `8.` [Admin dashboards](admin-dashboards)
-* `9.` [Glossary](glossary)
+* `7.` [Admin dashboards](admin-dashboards)
+* `8.` [Glossary](glossary)

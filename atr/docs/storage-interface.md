@@ -1,10 +1,10 @@
-# 7.9. Storage interface
+# 9. Storage interface
 
-**Up**: `7.` [Developer guide](developer-guide)
+**Up**: [Developer guide](developer-guide)
 
-**Prev**: `7.8.` [Database](database)
+**Prev**: `8.` [Database](database)
 
-**Next**: `7.10.` [User interface](user-interface)
+**Next**: `10.` [User interface](user-interface)
 
 **Sections**:
 

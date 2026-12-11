@@ -1,10 +1,10 @@
-# 7.12. Authentication security
+# 12. Authentication security
 
-**Up**: `7.` [Developer guide](developer-guide)
+**Up**: [Developer guide](developer-guide)
 
-**Prev**: `7.11.` [Tasks](tasks)
+**Prev**: `11.` [Tasks](tasks)
 
-**Next**: `7.13.` [Sessions](sessions)
+**Next**: `13.` [Sessions](sessions)
 
 **Sections**:
 

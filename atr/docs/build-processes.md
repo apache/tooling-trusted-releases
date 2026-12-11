@@ -1,10 +1,10 @@
-# 7.5. Build processes
+# 5. Build processes
 
-**Up**: `7.` [Developer guide](developer-guide)
+**Up**: [Developer guide](developer-guide)
 
-**Prev**: `7.4.` [Code policies](code-policies)
+**Prev**: `4.` [Code policies](code-policies)
 
-**Next**: `7.6.` [Running the server](running-the-server)
+**Next**: `6.` [Running the server](running-the-server)
 
 **Sections**:
 

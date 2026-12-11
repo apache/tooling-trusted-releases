@@ -1,10 +1,10 @@
-# 7.21. Resource management
+# 21. Resource management
 
-**Up**: `7.` [Developer guide](developer-guide)
+**Up**: [Developer guide](developer-guide)
 
-**Prev**: `7.20.` [ASF modules](asf-modules)
+**Prev**: `20.` [ASF modules](asf-modules)
 
-**Next**: `7.22.` [SBOM architecture](sbom-architecture)
+**Next**: `22.` [SBOM architecture](sbom-architecture)
 
 **Sections**:
 

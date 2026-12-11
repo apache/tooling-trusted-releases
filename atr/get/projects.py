@@ -1591,7 +1591,7 @@ async def _render_expected_distributions_add(
         card_body.p[
             "If the packages differ between releases, leave them out of this list. Record them on each"
             " release while it is a draft: one at a time, or ",
-            htm.a(href=util.as_url(docs.page, path="release-manager-setup") + "#recording-a-staging-repository")[
+            htm.a(href=util.as_url(docs.page, path="third-party-distributions") + "#recording-a-staging-repository")[
                 "from a staging repository"
             ],
             " on repository.apache.org.",

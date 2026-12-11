@@ -11,10 +11,11 @@
 * `5.1.` [Compose phase](compose-phase)
 * `5.2.` [Vote phase](vote-phase)
 * `5.3.` [Finish phase](finish-phase)
-* `5.4.` [Archiving and lifecycle](archiving-and-lifecycle)
-* `5.5.` [Podling releases](podling-releases)
-* `5.6.` [Making a release with the client](client-guide)
-* `5.7.` [Troubleshooting](troubleshooting)
+* `5.4.` [Third-party distributions](third-party-distributions)
+* `5.5.` [Archiving and lifecycle](archiving-and-lifecycle)
+* `5.6.` [Podling releases](podling-releases)
+* `5.7.` [Making a release with the client](client-guide)
+* `5.8.` [Troubleshooting](troubleshooting)
 
 **Sections**:
 
