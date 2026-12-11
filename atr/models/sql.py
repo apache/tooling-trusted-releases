@@ -319,6 +319,8 @@ class TaskType(enum.StrEnum):
     HAS_SBOM = "has_sbom"
     HASHING_CHECK = "hashing_check"
     INTEGRITY_CHECK = "integrity_check"
+    KEYSERVER_CHECK = "keyserver_check"
+    KEYSERVER_UPLOAD = "keyserver_upload"
     KEYS_IMPORT_FILE = "keys_import_file"
     LICENSE_FILES = "license_files"
     LICENSE_HEADERS = "license_headers"
@@ -383,6 +385,10 @@ class TaskType(enum.StrEnum):
                 return "Hashing check"
             case TaskType.INTEGRITY_CHECK:
                 return "Integrity check"
+            case TaskType.KEYSERVER_CHECK:
+                return "Keyserver check"
+            case TaskType.KEYSERVER_UPLOAD:
+                return "Keyserver upload"
             case TaskType.KEYS_IMPORT_FILE:
                 return "Key import"
             case TaskType.LICENSE_FILES:
@@ -2504,6 +2510,7 @@ class ProjectSecurityOptions(sqlmodel.SQLModel, table=True):
     github_upload_ref_patterns: list[str] = sqlmodel.Field(
         default_factory=list, sa_column=sqlalchemy.Column(sqlalchemy.JSON, nullable=False)
     )
+    keyserver_upload: bool = sqlmodel.Field(default=False)
 
 
 # SigningCertificate: Committee SigningKey

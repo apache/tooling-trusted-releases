@@ -694,6 +694,17 @@ class RequestApprovalForm(form.Form):
     )
 
 
+class KeyserverUploadForm(form.Form):
+    enabled: form.Bool = form.label(
+        "Upload signing keys to keyserver.ubuntu.com",
+        "Maven Central checks signatures with keys from public keyservers. ATR uploads the committee keys that "
+        "signed this project's Maven bundles, with their names, email addresses and certifications. A keyserver "
+        "can't remove an uploaded key.",
+        widget=form.Widget.CHECKBOX,
+        default=False,
+    )
+
+
 class UploadRefType(enum.Enum):
     ANY = "Any branch or tag"
     BRANCH = "Branches"

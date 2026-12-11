@@ -41,6 +41,7 @@ import atr.post as post
 import atr.render as render
 import atr.shared.activity as activity
 import atr.shared.draft as draft
+import atr.shared.keyserver as keyserver
 import atr.storage as storage
 import atr.strings as strings
 import atr.template as template
@@ -213,6 +214,7 @@ async def selected(
 
     archived_banner = render.archived_project_banner(release.project, errors.RELEASE_ACTIONS_DISABLED)
     archived_banner_html = str(archived_banner) if archived_banner is not None else ""
+    keyserver_html, keyserver_pending = await _keyserver_status(release)
 
     return await template.render(
         "check-selected.html",
@@ -227,6 +229,8 @@ async def selected(
         revision_number=revision_number,
         ongoing_tasks_count=ongoing_tasks_count,
         polling_active=polling_active,
+        keyserver_html=keyserver_html,
+        keyserver_pending=keyserver_pending,
         banner_html=banner_html,
         release_info_html=release_info_html,
         files_card_header_html=files_card_header_html,
@@ -356,6 +360,11 @@ def _files_card_header_html(phase: str, revision_number: safe.RevisionNumber | N
     else:
         suffix = f" in the release candidate (revision {revision_number})"
     return str(htpy.fragment["Files", suffix])
+
+
+async def _keyserver_status(release: sql.Release) -> tuple[str, bool]:
+    block, pending = await keyserver.status(release)
+    return (str(block) if (block is not None) else ""), pending
 
 
 async def _quarantine_alerts(
@@ -703,6 +712,7 @@ async def _status_selected_impl(
         verification_pending=polling_active,
     )
     files_card_header_html = _files_card_header_html(phase_value, revision_number)
+    keyserver_html, keyserver_pending = await _keyserver_status(release)
 
     payload: dict[str, Any] = {
         "polling_active": polling_active,
@@ -717,6 +727,8 @@ async def _status_selected_impl(
         "files_table_html": files_table_html,
         "release_info_html": release_info_html,
         "files_card_header_html": files_card_header_html,
+        "keyserver_html": keyserver_html,
+        "keyserver_pending": keyserver_pending,
         "redirect_url": None,
     }
     return quart.jsonify(payload)

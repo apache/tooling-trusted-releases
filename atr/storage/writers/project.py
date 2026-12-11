@@ -370,6 +370,30 @@ class CommitteeMember(ReleaseManager):
         )
         return None
 
+    async def keyserver_upload_set(self, project_key: safe.ProjectKey, enabled: bool) -> bool:
+        await self.__data.begin_immediate()
+        try:
+            project = await self.__validate_project_in_committee(project_key)
+            options = await self.__data.project_security_options(project_key=str(project.key)).get()
+            if options is None:
+                options = sql.ProjectSecurityOptions(project_key=str(project.key))
+                self.__data.add(options)
+            changed = options.keyserver_upload != enabled
+            options.keyserver_upload = enabled
+            await self.__data.commit()
+        except Exception:
+            await self.__data.rollback()
+            raise
+        if changed:
+            self.__write_as.append_to_audit_log(
+                asf_uid=self.__asf_uid,
+                project_key=str(project_key),
+                keyserver_upload=enabled,
+            )
+        if enabled:
+            await self.__recheck_bundles(project_key)
+        return changed
+
     async def language_add(self, project_key: safe.ProjectKey, new_language: str) -> bool:
         project = await self.__validate_project_in_committee(project_key)
         new_language = new_language.strip()
@@ -554,6 +578,21 @@ class CommitteeMember(ReleaseManager):
         if project.committee_key != self.__committee_key:
             raise storage.AccessError(f"Project {project_key} is not in committee {self.__committee_key}", status=403)
         return project
+
+    async def __recheck_bundles(self, project_key: safe.ProjectKey) -> None:
+        drafts = await self.__data.release(
+            project_key=str(project_key), phase=sql.ReleasePhase.RELEASE_CANDIDATE_DRAFT
+        ).all()
+        for draft in drafts:
+            if not draft.latest_revision_number:
+                continue
+            await tasks.draft_checks(
+                self.__asf_uid,
+                draft.safe_project_key,
+                draft.safe_version_key,
+                draft.safe_latest_revision_number,
+                suffix_filter=[".ntb"],
+            )
 
     async def __validate_project_in_committee(self, project_key: safe.ProjectKey) -> sql.Project:
         project = await self.__project_in_committee(project_key)

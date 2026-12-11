@@ -25,6 +25,7 @@ import atr.shared.draft as draft
 import atr.shared.finish as finish
 import atr.shared.ignores as ignores
 import atr.shared.keys as keys
+import atr.shared.keyserver as keyserver
 import atr.shared.projects as projects
 import atr.shared.published as published
 import atr.shared.resolve as resolve
@@ -74,6 +75,7 @@ __all__ = [
     "finish",
     "ignores",
     "keys",
+    "keyserver",
     "projects",
     "published",
     "resolve",

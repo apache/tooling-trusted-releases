@@ -188,6 +188,26 @@ async def delete(
 
 
 @post.typed
+async def keyserver(
+    session: web.Committer,
+    _project_keyserver: Literal["project/keyserver"],
+    project_key: safe.ProjectKey,
+    keyserver_form: shared.projects.KeyserverUploadForm,
+) -> web.WerkzeugResponse:
+    async with storage.write(session) as write:
+        try:
+            wacm = await write.as_project_committee_member(project_key)
+            await wacm.project.keyserver_upload_set(project_key, keyserver_form.enabled)
+        except storage.AccessError as e:
+            return await session.redirect(
+                get.projects.advanced, project_key=str(project_key), error=f"Error saving the keyserver setting: {e}"
+            )
+    return await session.redirect(
+        get.projects.advanced, project_key=str(project_key), success="Keyserver setting saved."
+    )
+
+
+@post.typed
 async def unarchive(
     session: web.Committer,
     _project_unarchive: Literal["project/unarchive"],

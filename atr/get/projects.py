@@ -224,6 +224,24 @@ async def advanced(
         textarea_rows=3,
         readonly=project.is_archived,
     )
+    page.h2["Keyserver uploads for Maven Central"]
+    page.p[
+        "Maven Central rejects a deployment unless it can fetch each signing key from a public keyserver. With this "
+        "setting on, ATR checks every Njord bundle that the project's ",
+        htm.code["maven"],
+        " tag delivers, and uploads the committee keys that signed it to ",
+        htm.code["keyserver.ubuntu.com"],
+        ". Saving with the setting on also checks the bundles already in the project's drafts, so nobody has to "
+        "upload them again. Only PMC members can change this setting.",
+    ]
+    await form.render_block(
+        page,
+        model_cls=shared.projects.KeyserverUploadForm,
+        action=util.as_url(post.projects.keyserver, project_key=project.key),
+        submit_label="Save",
+        defaults={"enabled": bool(options and options.keyserver_upload)},
+        readonly=project.is_archived or (not is_committee_member),
+    )
 
     return await template.blank(
         title="Advanced settings",

@@ -71,6 +71,20 @@ class HashingCheck(schema.Strict):
     hash_file_path: str = schema.description("The path to the hash file")
 
 
+class KeyserverKey(schema.Strict):
+    fingerprint: str
+    state: Literal["checking", "uploading", "visible", "failed"]
+    since: str
+    reason: str = ""
+
+
+class KeyserverUpload(schema.Strict):
+    kind: Literal["keyserver_upload"] = "keyserver_upload"
+    revision_number: str | None = None
+    keys: list[KeyserverKey] = schema.factory(list)
+    message: str = ""
+
+
 class MessageSend(schema.Strict):
     """Result of the task to send an email."""
 
@@ -385,6 +399,7 @@ Results = Annotated[
     | DistributionWorkflowStatus
     | DownloadsCheck
     | HashingCheck
+    | KeyserverUpload
     | Maintenance
     | MessageSend
     | MetadataUpdate

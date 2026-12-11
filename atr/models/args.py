@@ -172,6 +172,12 @@ class IntegrityCheckArgs(schema.Strict):
     next_schedule_seconds: int = 0
 
 
+class KeyserverUpload(schema.Strict):
+    project_key: safe.ProjectKey = schema.description("Project key in ATR")
+    version_key: safe.VersionKey = schema.description("Version key in ATR")
+    publish_task_id: int | None = pydantic.Field(default=None, description="SVN publication that queued the task")
+
+
 class MaintenanceArgs(schema.Strict):
     """Arguments for the task to perform scheduled maintenance."""
 

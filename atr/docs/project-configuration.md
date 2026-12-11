@@ -261,6 +261,8 @@ list, ATR offers to add them. It leaves out a package whose version differs from
 Changing the list affects releases whose votes pass afterwards. A release that is already in the
 finish phase keeps the list it started with.
 
+Maven Central rejects a deployment unless it can fetch each signing key from a public keyserver. A PMC member can turn on **Upload signing keys to keyserver.ubuntu.com** under Advanced settings on the project page. ATR then checks every Njord bundle that the project's `maven` tag delivers, including those already in the project's drafts, and records whether the keys that signed it are on keyserver.ubuntu.com. When a key is missing, ATR uploads the committee's copy of it in the background, and the **Keyserver uploads** box on the compose page shows its progress. Only keys linked to the committee in ATR are uploaded, with their names, email addresses and certifications, and a keyserver can't remove a key once it has it.
+
 ## Settings for one cycle
 
 A project that maintains several release lines can need different settings for each, such as a vote

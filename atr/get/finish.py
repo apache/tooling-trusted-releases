@@ -294,6 +294,10 @@ async def _render_page(
         with page.block(htm.div("#finish-svn-publish")) as svn:
             await _render_svn_publish(svn, release)
 
+    keyserver_block, _pending = await shared.keyserver.status(release)
+    if keyserver_block is not None:
+        page.append(keyserver_block)
+
     page.h2["Distribute on third party platforms"]
     if release.is_embargoed:
         page.div(".p-3.mb-4.bg-danger-subtle.border.border-danger.rounded")[

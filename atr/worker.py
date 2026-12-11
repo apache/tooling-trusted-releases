@@ -37,6 +37,7 @@ import sqlmodel
 
 import atr.constants as constants
 import atr.db as db
+import atr.keyserver as keyserver
 import atr.ldap as ldap
 import atr.log as log
 import atr.models.results as results
@@ -455,6 +456,7 @@ async def _task_result_process(
                 await heatmap.complete(data, task_id, task_args)
             if (task_type == sql.TaskType.SVN_PUBLISH) and isinstance(task_results, results.SvnPublish):
                 downloads.queue(data, task_id, task_args)
+                await keyserver.queue_upload_after_publication(data, task_id, task_args)
             if task_type in task.RECURRING_TASK_TYPES:
                 # A successful recurring run leaves only a log line behind
                 task_obj = sql.Task(

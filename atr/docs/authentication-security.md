@@ -370,6 +370,8 @@ The workflow also carries the originating committer's ASF UID as a parameter. AT
 because the service account gate already establishes that only ATR could have dispatched the
 workflow, and ATR embedded the UID when it did so.
 
+**Signing keys.** Maven Central verifies signatures with keys from public keyservers, not from `KEYS` files. For a project whose PMC has turned on keyserver uploads, ATR reads the `.asc` signatures inside the Njord bundles that the `maven` tag delivers, and uploads each committee certificate which issued one of them to `keyserver.ubuntu.com`. Certificates which are not linked to the committee in ATR, or which reflection has flagged as removed from `KEYS`, are never uploaded. Before ATR first uploads a version of a certificate, it verifies one of the bundle's signatures with it, so that a signature which only names a key can't publish it. Uploads run as the ATR system account and are recorded in the audit log. Development servers never contact the keyserver, and nothing is sent for an embargoed release until it is published to SVN.
+
 ### SSH key scope
 
 In both cases, the workflow calls ATR's SSH registration endpoint (`/publisher/ssh/register` for

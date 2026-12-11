@@ -257,6 +257,13 @@ async def _automate_form_page(project: safe.ProjectKey, version: safe.VersionKey
         )["view the distribution list"],
         ".",
     ]
+    if (not staging) and await shared.keyserver.setting_on(str(project)):
+        block.p[
+            "Maven Central rejects a deployment unless it can fetch every signing key from a public keyserver. "
+            "If the finish page shows ",
+            htm.strong["Keyserver uploads"],
+            ", wait until every key there is visible before you choose Maven Central.",
+        ]
 
     # Determine the action based on staging
     action = (

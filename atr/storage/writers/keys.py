@@ -475,7 +475,7 @@ class FoundationCommitter(GeneralPublic):
                 draft.safe_project_key,
                 draft.safe_version_key,
                 draft.safe_latest_revision_number,
-                suffix_filter=[".asc"],
+                suffix_filter=[".asc", ".ntb"],
             )
 
     async def _revise_certificate(self, key: datatypes.Key, source: str) -> datatypes.KeyStatus:
@@ -1584,6 +1584,8 @@ class FoundationAdmin(CommitteeMember):
                     .values(svn_removed_flagged=None)
                 )
             await self.__data.commit()
+        if plan.to_clear:
+            await self._recheck_committee_drafts(self.__committee_key)
 
         if to_flag:
             flagged_json: list[basic.JSON] = [fingerprint for fingerprint in sorted(to_flag)]

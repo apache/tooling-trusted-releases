@@ -21,7 +21,6 @@ import asyncio
 import asyncio.subprocess
 import collections
 import datetime
-import glob
 import os
 import stat
 import string
@@ -686,9 +685,7 @@ async def _step_07a_process_validated_rsync_read(
             if not argv[-1].endswith("/"):
                 argv[-1] += "/"
         else:
-            files = [
-                f for pattern in file_patterns for f in await asyncio.to_thread(glob.glob, f"{source_dir}/{pattern}")
-            ]
+            files = await asyncio.to_thread(paths.tag_matches, source_dir, file_patterns)
             if not files:
                 raise RsyncArgsError(f"No files match the tag for release {release.key}")
             argv[-1:] = files

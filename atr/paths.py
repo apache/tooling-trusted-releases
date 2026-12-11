@@ -15,6 +15,7 @@
 # specific language governing permissions and limitations
 # under the License.
 
+import glob
 import pathlib
 
 import atr.config as config
@@ -190,6 +191,10 @@ def revision_path_for_file(
     embargoed: bool = False,
 ) -> safe.StatePath:
     return base_path_for_revision(project_key, version_key, revision, embargoed=embargoed) / file_name
+
+
+def tag_matches(directory: safe.StatePath | pathlib.Path, patterns: list[str]) -> list[str]:
+    return [match for pattern in patterns for match in glob.glob(f"{directory}/{pattern}")]
 
 
 def _release_root(release: sql.Release) -> safe.StatePath:

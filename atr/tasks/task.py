@@ -45,6 +45,7 @@ CHECK_TASK_TYPES: Final[frozenset[sql.TaskType]] = frozenset(
         sql.TaskType.COMPARE_SOURCE_TREES,
         sql.TaskType.HAS_SBOM,
         sql.TaskType.HASHING_CHECK,
+        sql.TaskType.KEYSERVER_CHECK,
         sql.TaskType.LICENSE_FILES,
         sql.TaskType.LICENSE_HEADERS,
         sql.TaskType.PATHS_CHECK,

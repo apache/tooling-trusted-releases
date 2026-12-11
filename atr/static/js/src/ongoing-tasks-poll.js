@@ -50,17 +50,22 @@
 		"release-info-container",
 	);
 	const filesCardHeaderText = document.getElementById("files-card-header-text");
+	const keyserverContainer = document.getElementById(
+		"keyserver-uploads-container",
+	);
 	const pollInterval = 3000;
+	const keyserverPollInterval = 15000;
 
 	const initialOngoing =
 		Math.trunc(Number(banner.dataset.ongoingCount || "0")) || 0;
 	const initialQuarantinePending =
 		Math.trunc(Number(banner.dataset.quarantinePendingCount || "0")) || 0;
 	const initialPollingActive = banner.dataset.pollingActive === "true";
+	const initialKeyserverPending = banner.dataset.keyserverPending === "true";
 
-	const shouldStart =
+	const initialVerifying =
 		initialPollingActive || initialOngoing > 0 || initialQuarantinePending > 0;
-	if (!shouldStart) return;
+	if (!initialVerifying && !initialKeyserverPending) return;
 
 	function restartProgress() {
 		if (!progress) return;
@@ -127,6 +132,7 @@
 		swapHtml(quarantineContainer, data.quarantine_html);
 		swapHtml(checksSummaryContainer, data.checks_summary_html);
 		swapHtml(filesCardHeaderText, data.files_card_header_html);
+		swapHtml(keyserverContainer, data.keyserver_html);
 		if (filesTableContainer && typeof data.files_table_html === "string") {
 			filesTableContainer.innerHTML = data.files_table_html;
 			reattachCollapseToggleListeners();
@@ -177,6 +183,9 @@
 			return;
 		}
 		hideBanner();
+		if (data.keyserver_pending === true) {
+			scheduleNext(keyserverPollInterval);
+		}
 	}
 
 	function handleResponse(ok, status, data) {
@@ -225,5 +234,8 @@
 	}
 
 	restartProgress();
-	setTimeout(pollOngoingTasks, pollInterval);
+	setTimeout(
+		pollOngoingTasks,
+		initialVerifying ? pollInterval : keyserverPollInterval,
+	);
 })();

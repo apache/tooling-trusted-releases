@@ -927,6 +927,7 @@ class Session(sqlalchemy.ext.asyncio.AsyncSession):
         github_upload_workflow_paths: Opt[list[str]] = NOT_SET,
         github_upload_ref_type: Opt[str] = NOT_SET,
         github_upload_ref_patterns: Opt[list[str]] = NOT_SET,
+        keyserver_upload: Opt[bool] = NOT_SET,
         github_upload_workflow_paths_has: Opt[str] = NOT_SET,
     ) -> Query[sql.ProjectSecurityOptions]:
         query = sqlmodel.select(sql.ProjectSecurityOptions)
@@ -940,6 +941,8 @@ class Session(sqlalchemy.ext.asyncio.AsyncSession):
             query = query.where(sql.ProjectSecurityOptions.github_upload_ref_type == github_upload_ref_type)
         if is_defined(github_upload_ref_patterns):
             query = query.where(sql.ProjectSecurityOptions.github_upload_ref_patterns == github_upload_ref_patterns)
+        if is_defined(keyserver_upload):
+            query = query.where(sql.ProjectSecurityOptions.keyserver_upload == keyserver_upload)
 
         if is_defined(github_upload_workflow_paths_has):
             query = query.where(

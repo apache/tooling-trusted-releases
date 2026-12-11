@@ -30,6 +30,7 @@ import atr.constants as constants
 import atr.db as db
 import atr.detection as detection
 import atr.hashes as hashes
+import atr.keyserver as keyserver
 import atr.log as log
 import atr.models.args as args
 import atr.models.results as results
@@ -51,6 +52,7 @@ import atr.tasks.checks.protection as protection
 import atr.tasks.checks.rat as rat
 import atr.tasks.checks.sbom as sbom_check
 import atr.tasks.checks.signature as signature
+import atr.tasks.checks.signers as signers
 import atr.tasks.checks.targz as targz
 import atr.tasks.checks.zipformat as zipformat
 import atr.tasks.distribution as distribution
@@ -59,6 +61,7 @@ import atr.tasks.gha as gha
 import atr.tasks.heatmap as heatmap
 import atr.tasks.integrity as integrity
 import atr.tasks.keys as keys
+import atr.tasks.keyupload as keyupload
 import atr.tasks.maintenance as maintenance
 import atr.tasks.message as message
 import atr.tasks.metadata as metadata
@@ -427,6 +430,19 @@ async def metrics_report(
         return task
 
 
+async def ntb_checks(
+    asf_uid: str, release: sql.Release, revision: safe.RevisionNumber, rel_path: str, data: db.Session
+) -> list[sql.Task | None]:
+    if not await keyserver.enabled(data, release.project.key):
+        return []
+    check_cache_key = signers.cache_key(release, str(revision), rel_path)
+    return [
+        await queued(
+            asf_uid, sql.TaskType.KEYSERVER_CHECK, release, revision, rel_path, check_cache_key=check_cache_key
+        )
+    ]
+
+
 async def queued(
     asf_uid: str,
     task_type: sql.TaskType,
@@ -489,6 +505,10 @@ def resolve(task_type: sql.TaskType) -> Callable[..., Awaitable[results.Results 
             return hashing.check
         case sql.TaskType.INTEGRITY_CHECK:
             return integrity.check
+        case sql.TaskType.KEYSERVER_CHECK:
+            return signers.check
+        case sql.TaskType.KEYSERVER_UPLOAD:
+            return keyupload.upload
         case sql.TaskType.KEYS_IMPORT_FILE:
             raise ValueError("KEYS_IMPORT_FILE has been removed; KEYS files are imported through the web interface")
         case sql.TaskType.LICENSE_FILES:
@@ -1032,6 +1052,7 @@ async def _sbom_review_task(
 
 TASK_FUNCTIONS: Final[dict[str, Callable[..., Coroutine[Any, Any, list[sql.Task | None]]]]] = {
     ".asc": asc_checks,
+    ".ntb": ntb_checks,
     ".sha256": sha_checks,
     ".sha512": sha_checks,
     ".tar.gz": tar_gz_checks,

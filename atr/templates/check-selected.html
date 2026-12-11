@@ -107,6 +107,7 @@
        data-status-url="{{ as_url(get.compose.status_selected, project_key=release.project.key, version_key=release.version, limit=limit, offset=offset) }}"
        data-polling-active="{{ 'true' if polling_active else 'false' }}"
        data-quarantine-pending-count="{{ quarantined_pending|length }}"
+       data-keyserver-pending="{{ 'true' if keyserver_pending else 'false' }}"
        data-ongoing-count="{{ ongoing_tasks_count }}">
     <i class="bi bi-exclamation-triangle me-2"></i>
     <span id="ongoing-tasks-text">{{ banner_html|safe }}</span>
@@ -119,6 +120,10 @@
     {% if checks_summary_html %}
       {{ checks_summary_html|safe }}
     {% endif %}
+  </div>
+
+  <div id="keyserver-uploads-container">
+    {{ keyserver_html|safe }}
   </div>
 
   <div class="card mb-4">
