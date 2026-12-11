@@ -60,6 +60,48 @@ async def archive(
     return entry.source if (entry is not None) else None
 
 
+async def commits(
+    release: sql.Release, revision_number: safe.RevisionNumber | None = None
+) -> list[atr.models.attestable.ArchiveSourceV2]:
+    """The repository and commit that the source archives of a revision were built from, without repeats.
+
+    A commit recorded for the release stands for every archive, as it does in the compare check.
+    Without one, each archive says for itself. The revision is the latest unless one is given.
+    """
+    if (revision_number is None) and (release.latest_revision_number is not None):
+        revision_number = release.safe_latest_revision_number
+    recorded = None
+    if revision_number is not None:
+        recorded = await attestable.load(release.safe_project_key, release.safe_version_key, revision_number)
+    record = atr.models.attestable.SourceV2()
+    paths: dict[str, atr.models.attestable.PathEntryV2] = {}
+    if isinstance(recorded, atr.models.attestable.AttestableV2):
+        record = recorded.source or record
+        paths = recorded.paths
+    if record.repository and record.sha:
+        return [atr.models.attestable.ArchiveSourceV2(repository=record.repository, commit=record.sha)]
+    declared: list[atr.models.attestable.ArchiveSourceV2] = []
+    for path in sorted(paths):
+        archive_source = paths[path].source
+        if (archive_source is not None) and (archive_source not in declared):
+            declared.append(archive_source)
+    if declared:
+        return declared
+    # For a project with no GitHub repository, and for a revision with no source record. That one
+    # takes the release's commit, not the workflow run's, as the commit may have been corrected since
+    sha = record.sha or release.commit_hash or ""
+    if not sha:
+        return []
+    return [atr.models.attestable.ArchiveSourceV2(repository=repository(release.project), commit=sha)]
+
+
+def commits_text(found: list[atr.models.attestable.ArchiveSourceV2]) -> str:
+    """The commits as text: the hash alone when there is one, otherwise a repository and commit on each line."""
+    if len(found) == 1:
+        return found[0].commit
+    return "\n".join(f"{archive_source.repository} {archive_source.commit}" for archive_source in found)
+
+
 async def current(release: sql.Release) -> atr.models.attestable.SourceV2:
     previous = None
     if release.latest_revision_number is not None:

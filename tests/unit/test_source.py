@@ -303,3 +303,93 @@ async def test_inputs_include_declaration(monkeypatch: pytest.MonkeyPatch):
         "archive_repository": "",
         "archive_commit": "",
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("record", "declared", "row_commit", "expected"),
+    [
+        # One commit for the release stands for every archive
+        (
+            atr.models.attestable.SourceV2(repository="apache/test", override="c" * 40),
+            [],
+            "c" * 40,
+            [("apache/test", "c" * 40)],
+        ),
+        # With several repositories each archive says for itself, in path order and without repeats
+        (
+            atr.models.attestable.SourceV2(candidates=["apache/first", "apache/second"]),
+            [("apache/second", "b" * 40), ("apache/first", "a" * 40), ("apache/second", "b" * 40)],
+            None,
+            [("apache/second", "b" * 40), ("apache/first", "a" * 40)],
+        ),
+        # A workflow's commit doesn't say which of several repositories it is in
+        (
+            atr.models.attestable.SourceV2(declared="e" * 40, candidates=["apache/first", "apache/second"]),
+            [("apache/first", "a" * 40)],
+            "e" * 40,
+            [("apache/first", "a" * 40)],
+        ),
+        # A commit with no GitHub repository to compare against is still the release's commit
+        (atr.models.attestable.SourceV2(override="c" * 40), [], "c" * 40, [("", "c" * 40)]),
+        (atr.models.attestable.SourceV2(), [], None, []),
+    ],
+)
+async def test_commits_come_from_the_release_or_from_each_archive(
+    monkeypatch: pytest.MonkeyPatch,
+    record: atr.models.attestable.SourceV2,
+    declared: list[tuple[str, str]],
+    row_commit: str | None,
+    expected: list[tuple[str, str]],
+):
+    paths = {
+        f"{index}.tar.gz": atr.models.attestable.PathEntryV2(
+            content_hash="h",
+            classification="source",
+            source=atr.models.attestable.ArchiveSourceV2(repository=repository, commit=commit),
+        )
+        for index, (repository, commit) in enumerate(declared)
+    }
+    recorded = atr.models.attestable.AttestableV2(paths=paths, source=record)
+    monkeypatch.setattr(attestable, "load", mock.AsyncMock(return_value=recorded))
+    release = mock.MagicMock(spec=sql.Release)
+    release.commit_hash = row_commit
+    release.latest_revision_number = "00001"
+    release.safe_latest_revision_number = safe.RevisionNumber("00001")
+    release.project = sql.Project(key="test", repositories=[f"https://github.com/{r}" for r in record.candidates])
+
+    found = await source.commits(release)
+
+    assert [(archive_source.repository, archive_source.commit) for archive_source in found] == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("recorded", [None, atr.models.attestable.AttestableV2()])
+async def test_commits_come_from_the_release_row_for_a_revision_with_no_source_record(
+    monkeypatch: pytest.MonkeyPatch,
+    recorded: atr.models.attestable.AttestableV2 | None,
+    github_payload: github.TrustedPublisherPayload,
+):
+    workflow_run = mock.AsyncMock(return_value=github_payload)
+    monkeypatch.setattr(attestable, "load", mock.AsyncMock(return_value=recorded))
+    monkeypatch.setattr(attestable, "github_tp_payload_read", workflow_run)
+    release = mock.MagicMock(spec=sql.Release)
+    release.commit_hash = "c" * 40
+    release.latest_revision_number = "00001"
+    release.safe_latest_revision_number = safe.RevisionNumber("00001")
+    release.project = sql.Project(key="test", repositories=["https://github.com/apache/test"])
+
+    found = await source.commits(release)
+
+    assert found == [atr.models.attestable.ArchiveSourceV2(repository="apache/test", commit="c" * 40)]
+    # Its commit may have been corrected since, so the run that uploaded the revision isn't asked
+    workflow_run.assert_not_awaited()
+
+
+def test_commits_text_is_the_hash_alone_for_one_commit():
+    one = atr.models.attestable.ArchiveSourceV2(repository="apache/first", commit="a" * 40)
+    other = atr.models.attestable.ArchiveSourceV2(repository="apache/second", commit="b" * 40)
+
+    assert source.commits_text([]) == ""
+    assert source.commits_text([one]) == "a" * 40
+    assert source.commits_text([one, other]) == f"apache/first {'a' * 40}\napache/second {'b' * 40}"

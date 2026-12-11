@@ -37,6 +37,7 @@ import atr.models.sql as sql
 import atr.post as post
 import atr.render as render
 import atr.shared as shared
+import atr.source as source
 import atr.storage as storage
 import atr.strings as strings
 import atr.tabulate as tabulate
@@ -397,7 +398,7 @@ async def selected(  # noqa: C901
         pre_submit=pre_submit,
     )
 
-    commit_hash = render.commit_hash(release)
+    commit_hash = render.commit_hash(await source.commits(release))
     return await template.render(
         "resolve-tabulated.html",
         release=release,

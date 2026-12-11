@@ -35,6 +35,7 @@ import atr.paths as paths
 import atr.post as post
 import atr.render as render
 import atr.shared as shared
+import atr.source as source
 import atr.template as template
 import atr.user as user
 import atr.util as util
@@ -85,7 +86,7 @@ async def selected(
                 htm.div(".col-md-6")[
                     htm.p[htm.strong["Project:"], " ", release.project.display_name],
                     htm.p[htm.strong["Label:"], " ", release.key],
-                    render.commit_hash(release),
+                    render.commit_hash(await source.commits(release)),
                 ],
                 htm.div(".col-md-6")[
                     htm.p[htm.strong["Created:"], " ", release.created.strftime("%Y-%m-%d %H:%M:%S")],

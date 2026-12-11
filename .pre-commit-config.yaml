@@ -121,8 +121,15 @@ repos:
         - 'pip-audit.requirements'
         - '--disable-pip'
         - '--no-deps'
+        # orjson 3.13.0, which has no fixed release
         - '--ignore-vuln'
-        - 'PYSEC-2025-183'
+        - 'PYSEC-2026-4403'
+        - '--ignore-vuln'
+        - 'PYSEC-2026-4404'
+        - '--ignore-vuln'
+        - 'PYSEC-2026-4405'
+        - '--ignore-vuln'
+        - 'PYSEC-2026-4406'
 - repo: https://github.com/oxc-project/mirrors-oxlint
   rev: 092bf9c55e3f53ebe8a4729b28258b7fcf9adaf0  # frozen: v1.95.0
   hooks:
@@ -223,7 +230,13 @@ repos:
     - id: uv-audit
       name: audit dependencies with uv
       description: Check uv.lock for known vulnerabilities via OSV, trialled alongside pip-audit
-      entry: uv audit --frozen --preview-features audit-command
+      # The ignored advisories are orjson 3.13.0, and are reported again once a fixed release exists
+      entry: >-
+        uv audit --frozen --preview-features audit-command
+        --ignore-until-fixed PYSEC-2026-4403
+        --ignore-until-fixed PYSEC-2026-4404
+        --ignore-until-fixed PYSEC-2026-4405
+        --ignore-until-fixed PYSEC-2026-4406
       language: system
       pass_filenames: false
       always_run: true

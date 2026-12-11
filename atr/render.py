@@ -27,10 +27,10 @@ import atr.config as config
 import atr.construct as construct
 import atr.get as get
 import atr.htm as htm
+import atr.models.attestable as attestable
 import atr.models.github as github
 import atr.models.safe as safe
 import atr.models.sql as sql
-import atr.source as source
 import atr.storage.datatypes as datatypes
 import atr.strings as strings
 import atr.util as util
@@ -123,21 +123,26 @@ def code_list(names: list[str]) -> list[htm.Element | str]:
     return items[1:]
 
 
-def commit_hash(release: sql.Release) -> htm.Element | None:
-    if (link := commit_link(release)) is None:
+def commit_hash(commits: Sequence[attestable.ArchiveSourceV2]) -> htm.Element | None:
+    if (link := commit_link(commits)) is None:
         return None
     return htm.p[htm.strong[f"{strings.COMMIT_HASH_LABEL}:"], " ", link]
 
 
-def commit_link(release: sql.Release) -> htm.Element | None:
-    # Needs the project's release policy loaded, because that's where the repository comes from
-    if not release.commit_hash:
+def commit_link(commits: Sequence[attestable.ArchiveSourceV2]) -> htm.Element | None:
+    """The commits from source.commits, each one linked, and named by repository when there are several."""
+    if not commits:
         return None
-    sha = htm.code[release.commit_hash]
-    if repository := source.repository(release.project):
-        commit_url = f"https://github.com/{urllib.parse.quote(repository)}/commit/{release.commit_hash}"
-        return htm.a(href=commit_url)[sha]
-    return sha
+    links: list[htm.Element | str] = []
+    for archive_source in commits:
+        link = htm.code[archive_source.commit]
+        if archive_source.repository:
+            repository = urllib.parse.quote(archive_source.repository)
+            link = htm.a(href=f"https://github.com/{repository}/commit/{archive_source.commit}")[link]
+        if len(commits) > 1:
+            link = htm.span[archive_source.repository, " ", link]
+        links.extend([", ", link])
+    return htm.span[links[1:]]
 
 
 def embargoed_badge(release: sql.Release) -> htm.Element | None:

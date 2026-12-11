@@ -21,8 +21,21 @@ from types import SimpleNamespace
 import pytest
 
 import atr.construct as construct
+import atr.models.attestable as attestable
 import atr.models.safe as safe
 import atr.models.sql as sql
+
+
+@pytest.fixture(autouse=True)
+def release_commit_as_the_only_source(monkeypatch):
+    """The source of a release here is its commit, without a revision record on disk to read."""
+
+    async def commits(release, _revision_number=None):
+        if not release.commit_hash:
+            return []
+        return [attestable.ArchiveSourceV2(repository="apache/myproject", commit=release.commit_hash)]
+
+    monkeypatch.setattr(construct.source, "commits", commits)
 
 
 class MockQuery:
@@ -294,6 +307,21 @@ async def test_start_vote_body_renders_commit_variables(monkeypatch) -> None:
     )
 
     assert body == f"{commit_hash}\nThe recorded source commit is:\n\n  {commit_hash}\n"
+
+
+@pytest.mark.asyncio
+async def test_start_vote_body_lists_the_commit_of_each_repository_when_they_differ(monkeypatch) -> None:
+    async def commits(_release, _revision_number=None):
+        return [
+            attestable.ArchiveSourceV2(repository="apache/nuttx", commit="a" * 40),
+            attestable.ArchiveSourceV2(repository="apache/nuttx-apps", commit="b" * 40),
+        ]
+
+    monkeypatch.setattr(construct.source, "commits", commits)
+
+    _subject, body = await _second_round_start_vote_subject_and_body(monkeypatch, "", "{{COMMIT}}|{{COMMIT_PARAGRAPH}}")
+
+    assert body == f"apache/nuttx {'a' * 40}\napache/nuttx-apps {'b' * 40}|"
 
 
 @pytest.mark.asyncio

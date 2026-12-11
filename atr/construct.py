@@ -35,6 +35,7 @@ import atr.models.safe as safe
 import atr.models.sql as sql
 import atr.models.validation as validation
 import atr.paths as paths
+import atr.source as source
 import atr.util as util
 
 type Context = Literal["announce", "announce_subject", "checklist", "finish_vote", "vote", "vote_subject"]
@@ -583,6 +584,8 @@ async def start_vote_subject_and_body(
         revision_tag = revision.tag if (revision and revision.tag) else ""
         distributions = await data.distribution(release_key=release.key).all()
         staging_repositories = sorted({row.staging_repository for row in distributions if row.staging_repository})
+    commits = await source.commits(release, options.revision_number)
+    commit = source.commits_text(commits)
 
     checklist_path = util.as_url(
         checklist.selected, project_key=str(options.project_key), version_key=str(options.version_key)
@@ -633,10 +636,8 @@ async def start_vote_subject_and_body(
     body_values: _VoteValues = {
         "BUG_DATABASE": project.bug_database or "",
         "CHECKLIST_URL": checklist_url,
-        "COMMIT": release.commit_hash or "",
-        "COMMIT_PARAGRAPH": (
-            f"\nThe recorded source commit is:\n\n  {release.commit_hash}\n" if release.commit_hash else ""
-        ),
+        "COMMIT": commit,
+        "COMMIT_PARAGRAPH": (f"\nThe recorded source commit is:\n\n  {commit}\n" if (len(commits) == 1) else ""),
         "COMMITTEE": committee.display_name,
         "CYCLE": cycle,
         "DURATION": str(options.vote_duration or "an unlimited number of"),

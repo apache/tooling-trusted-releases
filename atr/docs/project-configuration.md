@@ -183,6 +183,11 @@ replaces when it uses the text. Each template field on the tab lists the variabl
 `{{CYCLE}}` is the cycle that the version is in, such as `10.1`, and is empty for a project with a
 single cycle.
 
+`{{COMMIT}}` is the [source commit](uploading-files#source-commit) recorded for the release. For a
+project with several GitHub repositories, where each source archive is declared on its own, it is
+the commit they share. If they differ, it is the repository and commit of each, one per line, so
+put the variable on a line of its own.
+
 Three variables need the release to have a value: `{{COMMIT}}`, `{{TAG}}`, and
 `{{STAGING_REPOSITORIES}}`. If a template uses one and the release has no source commit, tag, or
 staging repository, then:

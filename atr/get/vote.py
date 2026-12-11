@@ -40,12 +40,14 @@ import atr.get.resolve as resolve
 import atr.get.root as root
 import atr.htm as htm
 import atr.mapping as mapping
+import atr.models.attestable
 import atr.models.results as results
 import atr.models.safe as safe
 import atr.models.sql as sql
 import atr.post as post
 import atr.render as render
 import atr.shared as shared
+import atr.source as source
 import atr.storage as storage
 import atr.template as template
 import atr.user as user
@@ -126,7 +128,14 @@ async def render_options_page(
     page = htm.Block()
     workflow_upload_note = await _workflow_upload_note(release, signed_in=session is not None)
     _render_header(
-        page, release, show_resolve_section, latest_vote_task, workflow_upload_note, early_task, overlap_rounds
+        page,
+        release,
+        show_resolve_section,
+        latest_vote_task,
+        workflow_upload_note,
+        early_task,
+        overlap_rounds,
+        await source.commits(release),
     )
     if session is not None:
         _render_vote_task_warnings(page, latest_vote_task)
@@ -172,7 +181,7 @@ async def render_vote_closed_page(release: sql.Release) -> str:
         htm.div[message],
     ]
 
-    if (commit_hash := render.commit_hash(release)) is not None:
+    if (commit_hash := render.commit_hash(await source.commits(release))) is not None:
         page.append(commit_hash)
 
     page.p["If you are an ASF committer, you can log in to view the current status of this release."]
@@ -568,6 +577,7 @@ def _render_header(
     workflow_upload_note: htm.Element | None,
     early_task: sql.Task | None,
     overlap_rounds: list[int],
+    commits: list[atr.models.attestable.ArchiveSourceV2],
 ) -> None:
     render.html_nav(
         page,
@@ -593,7 +603,7 @@ def _render_header(
     committees = [htm.strong[voting_committee_name], " committee is"]
     if early_task is not None:
         committees = [htm.strong[voting_committee_name], " and ", htm.strong["Incubator"], " committees are"]
-    commit_link = render.commit_link(release)
+    commit_link = render.commit_link(commits)
     page.p[
         "The ",
         committees,
