@@ -156,7 +156,7 @@ async def webhook() -> quart.Response:
         return quart.Response(status=401)
     if quart.request.headers.get("X-GitHub-Event") != "deployment_protection_rule":
         return quart.Response(status=204)
-    await _record(json.loads(body))
+    quart.current_app.add_background_task(_record, json.loads(body))
     return quart.Response(status=202)
 
 

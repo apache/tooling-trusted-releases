@@ -15,10 +15,16 @@
 # specific language governing permissions and limitations
 # under the License.
 
+import asyncio
+import hashlib
+import hmac
+import types
 import unittest.mock as mock
 
 import pytest
+import quart
 
+import atr.config as config
 import atr.gates as gates
 import atr.ldap as ldap
 import atr.models.sql as sql
@@ -121,3 +127,26 @@ def test_tally() -> None:
     assert gates.tally({"a": True, "c": True}, eligible) == sql.GateStatus.PENDING
     assert gates.tally({"a": True, "b": True}, eligible) == sql.GateStatus.APPROVED
     assert gates.tally({"a": True, "b": False}, eligible) == sql.GateStatus.REJECTED
+
+
+async def test_webhook_answers_before_recording(monkeypatch: pytest.MonkeyPatch) -> None:
+    release = asyncio.Event()
+    recorded: list[object] = []
+
+    async def record(payload: object) -> None:
+        await release.wait()
+        recorded.append(payload)
+
+    settings = types.SimpleNamespace(GITHUB_APP_WEBHOOK_SECRET="secret", GITHUB_APP_ID="1")
+    monkeypatch.setattr(config, "get", lambda: settings)
+    monkeypatch.setattr(gates, "_record", record)
+    app = quart.Quart(__name__)
+    app.add_url_rule("/webhook", view_func=gates.webhook, methods=["POST"])
+    body = b'{"action": "requested"}'
+    signature = "sha256=" + hmac.new(b"secret", body, hashlib.sha256).hexdigest()
+    headers = {"X-GitHub-Event": "deployment_protection_rule", "X-Hub-Signature-256": signature}
+    response = await asyncio.wait_for(app.test_client().post("/webhook", data=body, headers=headers), 5)
+    assert response.status_code == 202
+    release.set()
+    await asyncio.gather(*app.background_tasks)
+    assert recorded == [{"action": "requested"}]
