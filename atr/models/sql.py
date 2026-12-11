@@ -67,6 +67,13 @@ class DistributionPlatformValue:
     template_staging_url: str | None = None
     requires_owner_namespace: bool = False
     default_owner_namespace: str | None = None
+    # The checksum algorithms the platform publishes for a version. ATR compares checksums only on
+    # a platform that has some
+    checksum_algorithms: tuple[str, ...] = ()
+
+    @property
+    def has_checksum(self) -> bool:
+        return bool(self.checksum_algorithms)
 
 
 # Enumerations
@@ -135,6 +142,7 @@ class DistributionPlatform(enum.Enum):
         template_url="https://artifacthub.io/api/v1/packages/helm/{owner_namespace}/{package}/{version}",
         template_staging_url="https://staging.artifacthub.io/api/v1/packages/helm/{owner_namespace}/{package}/{version}",
         requires_owner_namespace=True,
+        checksum_algorithms=("sha256",),
     )
     DOCKER_HUB = DistributionPlatformValue(
         name="Docker Hub",
@@ -143,6 +151,7 @@ class DistributionPlatform(enum.Enum):
         # TODO: Need to use staging tags?
         # template_staging_url="https://hub.docker.com/v2/namespaces/{owner_namespace}/repositories/{package}/tags/{version}",
         default_owner_namespace="library",
+        checksum_algorithms=("sha256",),
     )
     # GITHUB = DistributionPlatformValue(
     #     name="GitHub",
@@ -169,6 +178,7 @@ class DistributionPlatform(enum.Enum):
         gh_slug="npm",
         # TODO: Need to parse dist-tags
         template_url="https://registry.npmjs.org/{package}",
+        checksum_algorithms=("sha1", "sha512"),
     )
     NPM_SCOPED = DistributionPlatformValue(
         name="npm (scoped)",
@@ -176,6 +186,7 @@ class DistributionPlatform(enum.Enum):
         # TODO: Need to parse dist-tags
         template_url="https://registry.npmjs.org/@{owner_namespace}/{package}",
         requires_owner_namespace=True,
+        checksum_algorithms=("sha1", "sha512"),
     )
     PYPI = DistributionPlatformValue(
         name="PyPI",
@@ -187,8 +198,10 @@ class DistributionPlatform(enum.Enum):
 
 class DistributionStatus(enum.StrEnum):
     # CHECKING until the platform shows the package, FOUND once it does. IGNORED is a release
-    # manager's decision not to wait for it on this release
+    # manager's decision not to wait for it on this release. DECLARED is a package recorded during
+    # compose on a platform whose staging ATR can't see, which isn't looked for until the vote passes
     CHECKING = "checking"
+    DECLARED = "declared"
     FOUND = "found"
     IGNORED = "ignored"
 
@@ -2386,6 +2399,9 @@ class Distribution(sqlmodel.SQLModel, table=True):
     # The address of the staging repository the row was recorded from, which is None for a row
     # recorded one package at a time
     staging_repository: str | None = sqlmodel.Field(default=None)
+    # The checksum the platform must publish for the version before it is marked as found, as
+    # algorithm:hex
+    checksum: str | None = sqlmodel.Field(default=None)
     created_by: str | None = sqlmodel.Field(default=None)
     # The API response can be huge, e.g. from npm
     # So we do not store it in the database
@@ -2401,6 +2417,7 @@ class Distribution(sqlmodel.SQLModel, table=True):
             package=safe.PackageName(self.package),
             version=safe.VersionKey(self.version),
             details=details,
+            checksum=safe.Checksum(self.checksum) if self.checksum else None,
         )
 
     @property

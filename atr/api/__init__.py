@@ -517,8 +517,9 @@ async def distribution_list(
             owner_namespace=dist.owner_namespace,
             package=dist.package,
             version=dist.version,
+            checksum=dist.checksum,
             staging=dist.staging,
-            pending=dist.status == sql.DistributionStatus.CHECKING,
+            pending=dist.status in (sql.DistributionStatus.CHECKING, sql.DistributionStatus.DECLARED),
             upload_date=dist.upload_date,
             api_url=dist.api_url,
             web_url=dist.web_url,
@@ -558,6 +559,7 @@ async def distribution_record(
         package=data.distribution_package,
         version=data.distribution_version,
         details=data.details,
+        checksum=data.distribution_checksum,
     )
     async with storage.write_as_project_release_manager(data.project, asf_uid) as warm:
         _dist, _added, metadata = await warm.distributions.record_from_data(
@@ -565,7 +567,9 @@ async def distribution_record(
             data.staging,
             dd,
         )
-        if metadata is None:
+        # ATR records a staging distribution without looking for it where it can't see the platform's staging
+        looked_for = (not data.staging) or (data.platform in shared.distribution.STAGEABLE_PLATFORMS)
+        if looked_for and (metadata is None):
             raise exceptions.FailedDependency("Distribution could not be found, ATR will retry this automatically")
 
     return models.api.DistributionRecordResults(
@@ -648,6 +652,7 @@ async def distribution_stage(
         package=data.distribution_package,
         version=data.distribution_version,
         details=data.details,
+        checksum=data.distribution_checksum,
     )
     try:
         async with storage.write_as_project_release_manager(data.project, asf_uid) as warm:

@@ -159,6 +159,7 @@ async def test_distribution_confirming_pending_row_carries_over_resolved_metadat
         upload_date=None,
         api_url=None,
         web_url=None,
+        checksum=None,
         retries=0,
         created_by="bob",
     )

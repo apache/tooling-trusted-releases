@@ -38,6 +38,8 @@ class ArtifactHubRepository(schema.Subset):
 
 class ArtifactHubResponse(schema.Subset):
     available_versions: list[ArtifactHubAvailableVersion] = pydantic.Field(default_factory=list)
+    # The SHA-256 of the chart archive, in hexadecimal
+    digest: str | None = None
     home_url: str | None = None
     links: list[ArtifactHubLink] = pydantic.Field(default_factory=list)
     name: str | None = None
@@ -45,8 +47,15 @@ class ArtifactHubResponse(schema.Subset):
     repository: ArtifactHubRepository | None = None
 
 
+class DockerImage(schema.Subset):
+    digest: str | None = None
+
+
 class DockerResponse(schema.Subset):
     tag_last_pushed: str | None = None
+    # The digest of the tag's manifest, and of the image for each architecture, as sha256:hex
+    digest: str | None = None
+    images: list[DockerImage] = pydantic.Field(default_factory=list)
 
 
 class ExpectedPackage(NamedTuple):
@@ -75,10 +84,22 @@ class MavenResponse(schema.Subset):
     response: MavenResponseBody = pydantic.Field(default_factory=MavenResponseBody)
 
 
+class NpmDist(schema.Subset):
+    # Subresource Integrity form, such as sha512-<base64>
+    integrity: str | None = None
+    # SHA-1 in hexadecimal
+    shasum: str | None = None
+
+
+class NpmVersion(schema.Subset):
+    dist: NpmDist = pydantic.Field(default_factory=NpmDist)
+
+
 class NpmResponse(schema.Subset):
     name: str | None = None
     time: dict[str, str] = pydantic.Field(default_factory=dict)
     homepage: str | None = None
+    versions: dict[str, NpmVersion] = pydantic.Field(default_factory=dict)
 
 
 class PyPIUrl(schema.Subset):
@@ -157,6 +178,7 @@ class Data(schema.Subset):
     package: safe.PackageName
     version: safe.VersionKey
     details: bool
+    checksum: safe.OptionalChecksum = None
 
     @pydantic.field_validator("owner_namespace", mode="before")
     @classmethod

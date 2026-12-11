@@ -28,6 +28,7 @@ T = TypeVar("T")
 
 type TrustedWorkflowPhase = Literal["compose", "vote", "finish"]
 
+_CHECKSUM_EXAMPLE: Final = "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
 # The PolicyArgsBase keys that a cycle can set
 _CYCLE_FIELDS: Final[frozenset[str]] = (sql.CYCLE_OVERRIDE_FIELDS - {"recipient_defaults"}) | {
     "announce_recipients",
@@ -260,6 +261,7 @@ class DistributionListEntry(schema.Strict):
     owner_namespace: str = schema.default_example("", "example")
     package: str = schema.example("example")
     version: str = schema.example("0.0.1")
+    checksum: str | None = schema.default_example(None, _CHECKSUM_EXAMPLE)
     staging: bool = schema.example(False)
     pending: bool = schema.example(False)
     upload_date: datetime.datetime | None = schema.default(None)
@@ -284,6 +286,7 @@ class DistributionRecordArgs(schema.Strict):
     distribution_owner_namespace: safe.OwnerNamespace | None = schema.default_example(None, "example")
     distribution_package: safe.PackageName = schema.example("example")
     distribution_version: safe.VersionKey = schema.example("0.0.1")
+    distribution_checksum: safe.OptionalChecksum = schema.default_example(None, _CHECKSUM_EXAMPLE)
     staging: bool = schema.example(False)
     details: bool = schema.example(False)
 
@@ -349,6 +352,7 @@ class DistributionStageArgs(schema.Strict):
     distribution_owner_namespace: safe.OwnerNamespace | None = schema.default_example(None, "example")
     distribution_package: safe.PackageName = schema.example("example")
     distribution_version: safe.VersionKey = schema.example("0.0.1")
+    distribution_checksum: safe.OptionalChecksum = schema.default_example(None, _CHECKSUM_EXAMPLE)
     details: bool = schema.example(False)
 
     @pydantic.field_validator("platform", mode="before")

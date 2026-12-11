@@ -34,6 +34,7 @@ _SAFE_TYPE_EXAMPLES: dict[type[safe.SafeType], str] = {
     safe.OwnerNamespace: "com.example",
     safe.PackageName: "log4j-1.2-api",
     safe.AsfUid: "user1",
+    safe.Checksum: "sha256:" + ("1a2b3c4d" * 8),
     safe.CommitHash: "1a2b3c4d" * 5,
     safe.CommitteeKey: "tooling",
     safe.Numeric: "12345",

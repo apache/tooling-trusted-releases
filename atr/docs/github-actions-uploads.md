@@ -310,6 +310,26 @@ POST /api/distribution/stage
 The record is always a staging one, and the release has to be a draft. A personal JWT works here
 too, for a PMC member or release manager.
 
+ATR looks for the package on the platform's staging site before it accepts the record. It can't see
+staging on npm or Docker Hub, so for those platforms it records the package without looking for it,
+and looks for it on the platform itself once the vote has passed:
+
+```shell
+POST /api/distribution/stage
+{"project": "example", "version": "1.0.0", "platform": "NPM",
+ "distribution_package": "example", "distribution_version": "1.0.0",
+ "distribution_checksum": "sha512:<hex digest of the tarball>", "details": false}
+```
+
+The `distribution_checksum` is optional, and is described under
+[Recording distributions](release-manager-setup#recording-distributions). Calling again for the same
+package and version updates the checksum, unless the package has already been found as a release.
+
+An npm or Docker Hub package recorded during compose does not hold up the draft or the vote, as ATR
+first looks for it after the vote has passed. This differs from the platforms whose staging ATR can
+see: there the call fails if the package is not on staging, and a vote does not start if a recorded
+staging repository has changed.
+
 A workflow that has closed a staging repository on repository.apache.org can record everything in it
 at once instead:
 

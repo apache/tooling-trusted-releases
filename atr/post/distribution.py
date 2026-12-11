@@ -269,6 +269,7 @@ async def record_form_process_page(
         package=form_data.package,
         version=form_data.version,
         details=form_data.details,
+        checksum=form_data.checksum,
     )
     release, _committee = await shared.distribution.release_validated_and_committee(
         project,

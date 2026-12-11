@@ -234,8 +234,8 @@ or ignored. See [the finish phase](finish-phase) for the release's distribution 
 To add packages, choose the platform and fill in:
 
 * **Owner or namespace.** The groupId for Maven Central, the scope for a scoped npm package, the
-  namespace on Docker Hub, or the repository on Artifact Hub. The field is hidden for a platform
-  without one.
+  namespace on Docker Hub, or the repository on Artifact Hub. The field is labelled with the
+  platform's own name for it once you choose a platform, and is hidden for a platform without one.
 * **Packages.** The package names, one per line. A name may contain letters, digits, hyphens, full
   stops, and underscores.
 * **Version.** Leave this empty when the package has the same version as the release. Otherwise

@@ -188,12 +188,14 @@ looks for, or ignore the package for this release by giving a reason.
 
 A distribution you recorded as staged during compose is carried into this list as staged and not yet
 found, whether or not your project expects it, and has to be found or ignored like any other. This
-includes a package ATR could not find on staging. If your project also expects the package under a
-different version, ATR looks for both.
+includes a package ATR could not find on staging, and an npm or Docker Hub package that a workflow
+recorded through the API during compose, which ATR does not look for until the vote has passed. If
+your project also expects the package under a different version, ATR looks for both.
 
 To record a package that is not in the list, select ***Record another distribution*** there, or
 ***Verify a third-party distribution*** if the list is empty. Choose the platform, then fill in the
-package details:
+package details. The form names the two fields as the platform does, such as groupId and artifactId
+for Maven Central:
 
 | Platform | Owner or namespace | Package |
 | --- | --- | --- |
@@ -207,6 +209,17 @@ package details:
 Package names may contain letters, digits, hyphens, full stops, and underscores, such as
 `log4j-1.2-api`. During the compose phase, the same button
 on the draft's page records a staged distribution instead, such as a Maven staging repository.
+
+For npm, Docker Hub and Artifact Hub you can also give the package's checksum. ATR then marks the
+package as found only if the platform publishes that checksum for the version. Write it as the
+algorithm, a colon and the hex digest, such as `sha256:9f86d081...`:
+
+* npm: the tarball's `sha512` or `sha1`, which npm publishes as `integrity` and `shasum`.
+* Docker Hub: the `sha256` digest of the tag, or of any of its images.
+* Artifact Hub: the `sha256` digest of the chart.
+
+ATR does not compare checksums on Maven Central or PyPI, and the form has no checksum field for
+them.
 
 Scripts can record a distribution through the API with a [JWT](#exchanging-a-pat-for-a-jwt). Use the
 platform names `MAVEN`, `PYPI`, `NPM`, `NPM_SCOPED`, `DOCKER_HUB` or `ARTIFACT_HUB`. For example, to
@@ -229,7 +242,8 @@ curl -sSf -X POST "${ATR}/api/distribution/record" \
 ```
 
 For PyPI, set `platform` to `PYPI`, set `distribution_owner_namespace` to `null`, and set
-`distribution_package` to the package name. Set `staging` to `true` to record a staged distribution
+`distribution_package` to the package name. To give a checksum, add `distribution_checksum`. Set
+`staging` to `true` to record a staged distribution
 during the compose phase. If ATR can't find the package yet, for example because Maven Central has
 not finished syncing, the call fails and nothing is recorded, so wait and try again. You can check
 what has been recorded with `GET /api/distribution/list/example/1.2.0`, which needs no

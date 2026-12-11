@@ -505,9 +505,13 @@ def _list_not_found(
 
 
 def _list_package(dist: sql.Distribution) -> list[htm.Element | str]:
-    if not dist.owner_namespace:
-        return [htm.code[dist.package]]
-    return [htm.code[dist.owner_namespace], " ", htm.code[dist.package]]
+    package: list[htm.Element | str] = [htm.code[dist.package]]
+    if dist.owner_namespace:
+        package = [htm.code[dist.owner_namespace], " ", *package]
+    if dist.checksum:
+        # In full, as it's there to be compared with the platform's own
+        package.append(htm.div(".small.text-muted.text-break")["Checksum ", htm.code[dist.checksum]])
+    return package
 
 
 def _list_row_inputs(dist: sql.Distribution) -> list[htm.Element | htm.VoidElement]:
@@ -574,11 +578,13 @@ async def _record_form_page(project: safe.ProjectKey, version: safe.VersionKey, 
         action=action,
         defaults={"package": str(project), "version": str(version)},
         enum_filter_include=enum_filter_include,
+        # Only the API returns the details of a distribution
+        skip=["details"],
     )
-    block.append(shared.distribution.html_platforms_without_namespace())
+    block.append(shared.distribution.html_platform_fields())
     block.append(form_html)
 
-    return await template.blank(title, content=block.collect(), javascripts=["distribution-namespace-toggle"])
+    return await template.blank(title, content=block.collect(), javascripts=["distribution-platform-fields"])
 
 
 def _render_embargo_banner(block: htm.Block) -> None:
@@ -653,6 +659,8 @@ async def _stage_list_page(project_key: safe.ProjectKey, version_key: safe.Versi
         title_extra = []
         if dist.status == sql.DistributionStatus.CHECKING:
             title_extra.append(htpy.small(".text-muted")[" (this distribution is being verified by ATR)"])
+        if dist.status == sql.DistributionStatus.DECLARED:
+            title_extra.append(htpy.small(".text-muted")[" (not checked - ATR looks for it after the vote)"])
         ### Platform package version
         block.h3(
             # Cannot use "#id" here, because the ID contains "."
@@ -665,6 +673,7 @@ async def _stage_list_page(project_key: safe.ProjectKey, version_key: safe.Versi
             shared.distribution.html_tr("Owner or Namespace", dist.owner_namespace or "-"),
             shared.distribution.html_tr("Package", dist.package),
             shared.distribution.html_tr("Version", dist.version),
+            shared.distribution.html_tr("Checksum", dist.checksum or "-"),
             shared.distribution.html_tr("Staging", "Yes" if dist.staging else "No"),
             shared.distribution.html_tr("Upload date", str(dist.upload_date)),
             shared.distribution.html_tr_a("API URL", dist.api_url),

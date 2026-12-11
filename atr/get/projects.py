@@ -528,7 +528,7 @@ async def view(
 
     content = page.collect()
 
-    javascripts = ["copy-variable", "distribution-namespace-toggle", "template-url-toggle", "version-scheme-toggle"]
+    javascripts = ["copy-variable", "distribution-platform-fields", "template-url-toggle", "version-scheme-toggle"]
     if can_edit_policy and (quart.request.args.get("tab") in {"vote", "finish"}):
         javascripts.append("cc-bcc-exclusive")
         javascripts.append("publish-location-preview")
@@ -1596,7 +1596,7 @@ async def _render_expected_distributions_add(
             ],
             " on repository.apache.org.",
         ]
-        card_body.append(shared.distribution.html_platforms_without_namespace())
+        card_body.append(shared.distribution.html_platform_fields())
         await form.render_block(
             card_body,
             model_cls=shared.projects.AddExpectedDistributionsForm,

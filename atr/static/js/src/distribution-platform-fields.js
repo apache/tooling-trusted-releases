@@ -17,10 +17,16 @@
  *  under the License.
  */
 
-// Some platforms have no owner or namespace, so hide the field when one of
-// those is selected. This is only a convenience - the server validates the
-// namespace per platform regardless, so if the script doesn't run the field
-// just stays visible.
+// Each platform has its own names for the namespace and package fields, and
+// some have no namespace or no checksum field, so show the fields as the
+// selected platform knows them. This is only a convenience - the server
+// checks both per platform regardless, so if the script doesn't run the form
+// keeps its general wording and every field stays visible.
+
+// The label's own text comes first, ahead of any required marker
+function setLabel(label, text) {
+	if (label?.firstChild && text) label.firstChild.nodeValue = text;
+}
 
 document.addEventListener("DOMContentLoaded", () => {
 	const platforms = document.getElementById("distribution-platforms");
@@ -29,16 +35,31 @@ document.addEventListener("DOMContentLoaded", () => {
 	const row = input?.closest(".row");
 	if (!platforms || !select || !input || !row) return;
 
-	const withoutNamespace = JSON.parse(platforms.dataset.withoutNamespace);
+	const fields = JSON.parse(platforms.dataset.fields);
+	const namespaceLabel = row.querySelector("label");
+	const namespaceHelp = row.querySelector(".form-text");
+	// The form for a project's expected distributions has a field for several packages, with its own label
+	const packageLabel = document.querySelector("label[for='package']");
+	const checksum = document.getElementById("checksum");
+	const checksumRow = checksum?.closest(".row");
 
 	const apply = () => {
-		const hidden = withoutNamespace.includes(select.value);
+		const wording = fields[select.value];
+		if (!wording) return;
+		const hidden = wording.namespace === null;
 		// Toggle Bootstrap's .d-none rather than the hidden attribute: this is a
 		// .row element, and .row { display: flex } would otherwise win over the
 		// user-agent [hidden] rule and leave the field showing.
 		row.classList.toggle("d-none", hidden);
 		// A namespace left over from another platform would be refused
 		if (hidden) input.value = "";
+		setLabel(namespaceLabel, wording.namespace);
+		if (namespaceHelp && wording.namespace_help)
+			namespaceHelp.textContent = wording.namespace_help;
+		setLabel(packageLabel, wording.package);
+		// ATR compares a checksum on some platforms only, and refuses one on the others
+		checksumRow?.classList.toggle("d-none", !wording.checksum);
+		if (checksum && !wording.checksum) checksum.value = "";
 	};
 
 	select.addEventListener("change", apply);

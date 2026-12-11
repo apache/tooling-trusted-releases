@@ -31,11 +31,14 @@ import atr.models.distribution as models_distribution
 import atr.models.safe as safe
 import atr.models.sql as sql
 import atr.storage as storage
+import atr.storage.outcome as outcome
 import atr.storage.writers.distributions as distributions
 import atr.storage.writers.project as project_writer
 
+_CHECKSUM = "sha256:" + ("ab" * 32)
 _MAVEN = sql.DistributionPlatform.MAVEN
 _NAMESPACE = "org.apache.project"
+_OTHER_CHECKSUM = "sha256:" + ("cd" * 32)
 _PROJECT = safe.ProjectKey("project")
 _RELEASE = safe.ReleaseKey("project-1.0.0")
 _REPOSITORY = "https://repository.apache.org/content/repositories/orgapacheproject-1001"
@@ -87,6 +90,30 @@ async def test_change_version_replaces_the_row(sqlite_sessionmaker) -> None:
 
         (row,) = await data.distribution(release_key=str(_RELEASE)).all()
         assert (row.version, row.status, row.retries) == ("1.0", sql.DistributionStatus.CHECKING, 0)
+
+
+@pytest.mark.asyncio
+async def test_change_version_keeps_the_checksum(sqlite_sessionmaker) -> None:
+    docker = sql.DistributionPlatform.DOCKER_HUB
+    async with sqlite_sessionmaker() as data:
+        await _seed_release(data)
+        data.add(
+            _distribution(
+                "project",
+                sql.DistributionStatus.CHECKING,
+                platform=docker,
+                owner_namespace="library",
+                checksum=_CHECKSUM,
+            )
+        )
+        await data.commit()
+
+        await _release_manager(data).change_version(
+            _RELEASE, docker, "library", "project", "1.0.0", safe.VersionKey("1.0.0-jdk17")
+        )
+
+        (row,) = await data.distribution(release_key=str(_RELEASE)).all()
+        assert (row.version, row.checksum) == ("1.0.0-jdk17", _CHECKSUM)
 
 
 @pytest.mark.asyncio
@@ -343,6 +370,29 @@ async def test_expect_for_release_carries_staged_rows(sqlite_sessionmaker) -> No
             ("extra", "1.0.0rc1", True, True),
             ("unseen", "1.0.0", True, True),
         ]
+
+
+@pytest.mark.asyncio
+async def test_expect_for_release_looks_for_declared_rows(sqlite_sessionmaker) -> None:
+    async with sqlite_sessionmaker() as data:
+        await _seed_release(data)
+        data.add(
+            _distribution(
+                "project",
+                sql.DistributionStatus.DECLARED,
+                platform=sql.DistributionPlatform.NPM,
+                owner_namespace="",
+                staging=True,
+                checksum=_CHECKSUM,
+            )
+        )
+        await data.commit()
+
+        await _release_manager(data).expect_for_release_no_commit(_RELEASE)
+        await data.commit()
+
+        (row,) = await data.distribution(release_key=str(_RELEASE)).all()
+        assert (row.status, row.staging, row.checksum) == (sql.DistributionStatus.CHECKING, True, _CHECKSUM)
 
 
 @pytest.mark.asyncio
@@ -674,6 +724,136 @@ async def test_record_from_data_refuses_staging_outside_compose(sqlite_sessionma
 
 
 @pytest.mark.asyncio
+async def test_record_from_data_compares_the_checksum(sqlite_sessionmaker, monkeypatch) -> None:
+    _docker_hub_has(monkeypatch, _CHECKSUM)
+    async with sqlite_sessionmaker() as data:
+        await _seed_release(data)
+
+        with pytest.raises(storage.AccessError, match="not with the checksum") as exc_info:
+            await _release_manager(data).record_from_data(_RELEASE, False, _docker_data(_OTHER_CHECKSUM))
+        assert exc_info.value.status == 409
+        assert await data.distribution(release_key=str(_RELEASE)).all() == []
+
+        row, added, _metadata = await _release_manager(data).record_from_data(_RELEASE, False, _docker_data(_CHECKSUM))
+        assert (added, row.status, row.checksum) == (True, sql.DistributionStatus.FOUND, _CHECKSUM)
+
+
+@pytest.mark.asyncio
+async def test_record_from_data_declares_what_staging_cannot_show(sqlite_sessionmaker, monkeypatch) -> None:
+    fetch = mock.AsyncMock()
+    monkeypatch.setattr(distributions.distribution, "json_from_distribution_platform", fetch)
+    async with sqlite_sessionmaker() as data:
+        await _seed_release(data, phase=sql.ReleasePhase.RELEASE_CANDIDATE_DRAFT)
+        writer = _release_manager(data)
+
+        row, added, metadata = await writer.record_from_data(_RELEASE, True, _docker_data(None))
+        assert (added, metadata, row.status, row.staging) == (True, None, sql.DistributionStatus.DECLARED, True)
+        assert (row.last_checked, row.upload_date, row.is_staged, row.is_outstanding) == (None, None, False, False)
+
+        # Recorded again, as a workflow run again would, this time with its checksum
+        row, added, _metadata = await writer.record_from_data(_RELEASE, True, _docker_data(_CHECKSUM))
+        assert (added, row.status, row.checksum) == (False, sql.DistributionStatus.DECLARED, _CHECKSUM)
+
+        assert len(await data.distribution(release_key=str(_RELEASE)).all()) == 1
+        fetch.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_record_from_data_keeps_comparing_a_recorded_checksum(sqlite_sessionmaker, monkeypatch) -> None:
+    _docker_hub_has(monkeypatch, _CHECKSUM)
+    async with sqlite_sessionmaker() as data:
+        await _seed_release(data)
+        data.add(
+            _distribution(
+                "project",
+                sql.DistributionStatus.CHECKING,
+                platform=sql.DistributionPlatform.DOCKER_HUB,
+                owner_namespace="library",
+                checksum=_OTHER_CHECKSUM,
+            )
+        )
+        await data.commit()
+
+        with pytest.raises(storage.AccessError, match="not with the checksum"):
+            await _release_manager(data).record_from_data(_RELEASE, False, _docker_data(None))
+
+        (row,) = await data.distribution(release_key=str(_RELEASE)).all()
+        assert (row.status, row.checksum) == (sql.DistributionStatus.CHECKING, _OTHER_CHECKSUM)
+
+
+@pytest.mark.asyncio
+async def test_record_from_data_leaves_a_mismatch_pending_when_retrying(sqlite_sessionmaker, monkeypatch) -> None:
+    _docker_hub_has(monkeypatch, _CHECKSUM)
+    async with sqlite_sessionmaker() as data:
+        await _seed_release(data)
+
+        row, added, metadata = await _release_manager(data).record_from_data(
+            _RELEASE, False, _docker_data(_OTHER_CHECKSUM), allow_retries=True
+        )
+
+        assert (added, metadata) == (True, None)
+        assert (row.status, row.checksum) == (sql.DistributionStatus.CHECKING, _OTHER_CHECKSUM)
+
+
+@pytest.mark.asyncio
+async def test_record_from_data_refuses_a_checksum_against_a_found_release(sqlite_sessionmaker) -> None:
+    docker = sql.DistributionPlatform.DOCKER_HUB
+    async with sqlite_sessionmaker() as data:
+        await _seed_release(data, phase=sql.ReleasePhase.RELEASE_CANDIDATE_DRAFT)
+        data.add(_distribution("project", sql.DistributionStatus.FOUND, platform=docker, owner_namespace="library"))
+        await data.commit()
+        writer = _release_manager(data)
+
+        with pytest.raises(storage.AccessError, match="already recorded as a release") as exc_info:
+            await writer.record_from_data(_RELEASE, True, _docker_data(_CHECKSUM))
+        assert exc_info.value.status == 409
+
+        # Without a checksum there is nothing to set, and the call succeeds as before
+        row, added, _metadata = await writer.record_from_data(_RELEASE, True, _docker_data(None))
+        assert (added, row.status, row.checksum) == (False, sql.DistributionStatus.FOUND, None)
+
+
+@pytest.mark.asyncio
+async def test_record_from_data_refuses_an_algorithm_the_platform_does_not_publish(sqlite_sessionmaker) -> None:
+    async with sqlite_sessionmaker() as data:
+        await _seed_release(data, phase=sql.ReleasePhase.RELEASE_CANDIDATE_DRAFT)
+
+        with pytest.raises(storage.AccessError, match="Docker Hub publishes only sha256 checksums") as exc_info:
+            await _release_manager(data).record_from_data(_RELEASE, True, _docker_data("sha512:" + ("ab" * 64)))
+
+        assert exc_info.value.status == 400
+        assert await data.distribution(release_key=str(_RELEASE)).all() == []
+
+
+@pytest.mark.asyncio
+async def test_record_from_data_refuses_a_checksum_where_none_is_compared(sqlite_sessionmaker) -> None:
+    async with sqlite_sessionmaker() as data:
+        await _seed_release(data)
+        dd = models_distribution.Data(
+            platform=_MAVEN,
+            owner_namespace=safe.OwnerNamespace(_NAMESPACE),
+            package=safe.PackageName("core"),
+            version=safe.VersionKey("1.0.0"),
+            details=False,
+            checksum=safe.Checksum(_CHECKSUM),
+        )
+
+        with pytest.raises(storage.AccessError, match="does not compare checksums on Maven Central") as exc_info:
+            await _release_manager(data).record_from_data(_RELEASE, False, dd)
+
+        assert exc_info.value.status == 400
+
+
+@pytest.mark.asyncio
+async def test_look_up_needs_the_checksum_to_be_published(monkeypatch) -> None:
+    _docker_hub_has(monkeypatch, _CHECKSUM)
+
+    assert await distributions._look_up(_docker_data(_OTHER_CHECKSUM), False) is None
+    assert await distributions._look_up(_docker_data(_CHECKSUM), False) is not None
+    assert await distributions._look_up(_docker_data(None), False) is not None
+
+
+@pytest.mark.asyncio
 async def test_record_staging_leaves_an_outstanding_row(sqlite_sessionmaker) -> None:
     async with sqlite_sessionmaker() as data:
         await _seed_release(data)
@@ -878,6 +1058,23 @@ def _distribution(
         status=status,
         **fields,
     )
+
+
+def _docker_data(checksum: str | None) -> models_distribution.Data:
+    return models_distribution.Data(
+        platform=sql.DistributionPlatform.DOCKER_HUB,
+        package=safe.PackageName("project"),
+        version=safe.VersionKey("1.0.0"),
+        details=False,
+        checksum=safe.Checksum(checksum) if checksum else None,
+    )
+
+
+def _docker_hub_has(monkeypatch, checksum: str) -> None:
+    """Stand in for Docker Hub, which has the tag with this digest."""
+    shown = {"tag_last_pushed": "2026-01-02T00:00:00Z", "digest": checksum, "images": []}
+    fetch = mock.AsyncMock(return_value=outcome.Result(shown))
+    monkeypatch.setattr(distributions.distribution, "json_from_distribution_platform", fetch)
 
 
 def _expected(package: str, **fields) -> sql.ExpectedDistribution:

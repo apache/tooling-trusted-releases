@@ -43,6 +43,13 @@ _RETRY_LIMIT: Final[int] = 5
 _VERSION_PATTERN_TOKEN_NAMES: Final[frozenset[str]] = frozenset({"MAJOR_VERSION", "PROJECT_KEY", "VERSION"})
 
 
+def _checksum_published(dd: models.distribution.Data, result: models.basic.JSON) -> bool:
+    # A distribution recorded without a checksum is found by its version alone
+    if dd.checksum is None:
+        return True
+    return str(dd.checksum) in distribution.distribution_checksums(dd.platform, result, dd.version)
+
+
 def _distribution_api_error(dd: models.distribution.Data, error: Exception) -> storage.AccessError:
     if dd.platform == models.sql.DistributionPlatform.MAVEN:
         return storage.AccessError(
@@ -109,11 +116,7 @@ async def _expected_add_no_commit(
 
 async def _look_up(dd: models.distribution.Data, staging: bool) -> models.distribution.Metadata | None:
     # None if the platform doesn't have the package
-    api_url = distribution.get_api_url(dd, staging)
-    if dd.platform == models.sql.DistributionPlatform.MAVEN:
-        api_oc = await distribution.json_from_maven_xml(api_url, dd.version)
-    else:
-        api_oc = await distribution.json_from_distribution_platform(api_url, dd.platform, dd.version)
+    api_url, api_oc = await _platform_record(dd, staging)
     match api_oc:
         case outcome.Result(result):
             pass
@@ -123,6 +126,36 @@ async def _look_up(dd: models.distribution.Data, staging: bool) -> models.distri
     upload_date = distribution.distribution_upload_date(dd.platform, result, dd.version)
     if upload_date is None:
         return None
+    if not _checksum_published(dd, result):
+        log.info(f"The distribution at {api_url} does not have the checksum {dd.checksum}")
+        return None
+    return models.distribution.Metadata(
+        api_url=api_url,
+        result=result,
+        upload_date=upload_date,
+        web_url=distribution.distribution_web_url(dd.platform, result, dd.version),
+    )
+
+
+async def _look_up_or_problem(
+    dd: models.distribution.Data, staging: bool
+) -> models.distribution.Metadata | storage.AccessError:
+    # Returns a problem that a later attempt could get past, and raises any other
+    api_url, api_oc = await _platform_record(dd, staging)
+    match api_oc:
+        case outcome.Result(result):
+            pass
+        case outcome.Error(error):
+            log.error(f"Failed to get API response from {api_url}: {error}")
+            return _distribution_api_error(dd, error)
+    upload_date = distribution.distribution_upload_date(dd.platform, result, dd.version)
+    if upload_date is None:
+        raise storage.AccessError("Failed to get upload date from distribution platform", status=502)
+    if not _checksum_published(dd, result):
+        return storage.AccessError(
+            f"{dd.platform.value.name} has {dd.package} {dd.version}, but not with the checksum {dd.checksum}",
+            status=409,
+        )
     return models.distribution.Metadata(
         api_url=api_url,
         result=result,
@@ -136,6 +169,15 @@ def _package_name(platform: models.sql.DistributionPlatform, package: str) -> st
     if platform is models.sql.DistributionPlatform.PYPI:
         return re.sub(r"[-_.]+", "-", package).lower()
     return package
+
+
+async def _platform_record(
+    dd: models.distribution.Data, staging: bool
+) -> tuple[str, outcome.Outcome[models.basic.JSON]]:
+    api_url = distribution.get_api_url(dd, staging)
+    if dd.platform == models.sql.DistributionPlatform.MAVEN:
+        return api_url, await distribution.json_from_maven_xml(api_url, dd.version)
+    return api_url, await distribution.json_from_distribution_platform(api_url, dd.platform, dd.version)
 
 
 async def _staged_repository(url: str) -> models.distribution.StagedRepository:
@@ -170,6 +212,31 @@ def _validate_version_pattern(platform: models.sql.DistributionPlatform, pattern
         models.safe.VersionKey(probe)
     except ValueError as e:
         raise storage.AccessError(f"Version is not valid: {e}", status=400) from e
+
+
+async def _with_checksum(
+    data: db.Session, release_key: models.safe.ReleaseKey, dd: models.distribution.Data
+) -> models.distribution.Data:
+    # The data with the checksum to compare, which has to use an algorithm the platform publishes
+    if dd.checksum is not None:
+        algorithms = dd.platform.value.checksum_algorithms
+        if not algorithms:
+            raise storage.AccessError(f"ATR does not compare checksums on {dd.platform.value.name}", status=400)
+        if dd.checksum.algorithm not in algorithms:
+            published = " or ".join(algorithms)
+            raise storage.AccessError(f"{dd.platform.value.name} publishes only {published} checksums", status=400)
+        return dd
+    # Recording a distribution again without a checksum doesn't drop the one it was first recorded with
+    recorded = await data.distribution(
+        str(release_key),
+        dd.platform,
+        str(dd.owner_namespace or ""),
+        _package_name(dd.platform, str(dd.package)),
+        str(dd.version),
+    ).get()
+    if (recorded is None) or (not recorded.checksum):
+        return dd
+    return dd.model_copy(update={"checksum": models.safe.Checksum(recorded.checksum)})
 
 
 class GeneralPublic:
@@ -324,6 +391,8 @@ class ReleaseManager(CommitteeParticipant):
                 package=package,
                 version=str(new_version),
                 status=models.sql.DistributionStatus.CHECKING,
+                # The checksum belongs to the package, so it carries over to the new version
+                checksum=row.checksum or (taken.checksum if taken else None),
                 created_by=self.__asf_uid,
             )
         )
@@ -404,12 +473,17 @@ class ReleaseManager(CommitteeParticipant):
         upload_date: datetime.datetime | None,
         api_url: str | None = None,
         web_url: str | None = None,
+        checksum: str | None = None,
+        declared: bool = False,
     ) -> tuple[models.sql.Distribution, bool]:
         await self.__validate_release_in_committee(release_key)
         namespace = str(owner_namespace) if owner_namespace else (platform.value.default_owner_namespace or "")
         name = _package_name(platform, str(package))
         checked = datetime.datetime.now(datetime.UTC)
         existing = await self.__data.distribution(str(release_key), platform, namespace, name, str(version)).get()
+        status = models.sql.DistributionStatus.CHECKING if pending else models.sql.DistributionStatus.FOUND
+        if declared:
+            status = models.sql.DistributionStatus.DECLARED
         dist = models.sql.Distribution(
             platform=platform,
             release_key=str(release_key),
@@ -417,15 +491,22 @@ class ReleaseManager(CommitteeParticipant):
             package=name,
             version=str(version),
             staging=staging,
-            status=models.sql.DistributionStatus.CHECKING if pending else models.sql.DistributionStatus.FOUND,
+            status=status,
             retries=0,
-            last_checked=checked,
+            # A declared distribution hasn't been looked for
+            last_checked=None if declared else checked,
             upload_date=upload_date,
             api_url=api_url,
             web_url=web_url,
+            checksum=checksum,
             created_by=self.__asf_uid,
         )
         if staging and (existing is not None) and (not existing.staging):
+            if checksum and (checksum != existing.checksum):
+                # It was found without this checksum being compared
+                raise storage.AccessError(
+                    f"{name} {version} is already recorded as a release, so its checksum can't be set", status=409
+                )
             return existing, False
         if existing is None:
             self.__data.add(dist)
@@ -449,6 +530,7 @@ class ReleaseManager(CommitteeParticipant):
                 upload_date,
                 api_url,
                 web_url,
+                checksum,
             )
             if upgraded is not None:
                 self.__write_as.append_to_audit_log(
@@ -459,7 +541,8 @@ class ReleaseManager(CommitteeParticipant):
                 )
                 return upgraded, False
         if existing.status != models.sql.DistributionStatus.FOUND:
-            existing.last_checked = checked
+            existing.last_checked = existing.last_checked if declared else checked
+            existing.checksum = checksum or existing.checksum
             if pending:
                 if existing.status == models.sql.DistributionStatus.CHECKING:
                     existing.retries = existing.retries + 1
@@ -489,41 +572,30 @@ class ReleaseManager(CommitteeParticipant):
         default_namespace = dd.platform.value.default_owner_namespace
         if default_namespace and (not dd.owner_namespace):
             dd = dd.model_copy(update={"owner_namespace": models.safe.OwnerNamespace(default_namespace)})
-        api_url = distribution.get_api_url(dd, staging)
-        if dd.platform == models.sql.DistributionPlatform.MAVEN:
-            api_oc = await distribution.json_from_maven_xml(api_url, dd.version)
+        dd = await _with_checksum(self.__data, release_key, dd)
+        if staging and (dd.platform not in distribution.STAGEABLE_PLATFORMS):
+            # ATR can't see staging on this platform, so it records the package without looking for it,
+            # and looks for it once the vote has passed
+            dist, added = await self.record(
+                release_key=release_key,
+                platform=dd.platform,
+                owner_namespace=dd.owner_namespace,
+                package=dd.package,
+                version=dd.version,
+                staging=True,
+                pending=True,
+                upload_date=None,
+                checksum=str(dd.checksum) if dd.checksum else None,
+                declared=True,
+            )
+            return dist, added, None
+        looked_up = await _look_up_or_problem(dd, staging)
+        if isinstance(looked_up, storage.AccessError):
+            if not allow_retries:
+                raise looked_up
+            metadata = None
         else:
-            api_oc = await distribution.json_from_distribution_platform(api_url, dd.platform, dd.version)
-        match api_oc:
-            case outcome.Result(result):
-                pass
-            case outcome.Error(error):
-                log.error(f"Failed to get API response from {api_url}: {error}")
-                if allow_retries:
-                    dist, added = await self.record(
-                        release_key=release_key,
-                        platform=dd.platform,
-                        owner_namespace=dd.owner_namespace,
-                        package=dd.package,
-                        version=dd.version,
-                        staging=staging,
-                        pending=True,
-                        upload_date=None,
-                        api_url=None,
-                        web_url=None,
-                    )
-                    return dist, added, None
-                raise _distribution_api_error(dd, error)
-        upload_date = distribution.distribution_upload_date(dd.platform, result, dd.version)
-        if upload_date is None:
-            raise storage.AccessError("Failed to get upload date from distribution platform", status=502)
-        web_url = distribution.distribution_web_url(dd.platform, result, dd.version)
-        metadata = models.distribution.Metadata(
-            api_url=api_url,
-            result=result,
-            upload_date=upload_date,
-            web_url=web_url,
-        )
+            metadata = looked_up
         dist, added = await self.record(
             release_key=release_key,
             platform=dd.platform,
@@ -531,10 +603,11 @@ class ReleaseManager(CommitteeParticipant):
             package=dd.package,
             version=dd.version,
             staging=staging,
-            pending=False,
-            upload_date=upload_date,
-            api_url=api_url,
-            web_url=web_url,
+            pending=metadata is None,
+            upload_date=metadata.upload_date if metadata else None,
+            api_url=metadata.api_url if metadata else None,
+            web_url=metadata.web_url if metadata else None,
+            checksum=str(dd.checksum) if dd.checksum else None,
         )
         return dist, added, metadata
 
@@ -657,6 +730,7 @@ class ReleaseManager(CommitteeParticipant):
         upload_date: datetime.datetime | None,
         api_url: str | None,
         web_url: str | None,
+        checksum: str | None,
     ) -> models.sql.Distribution | None:
         tag = f"{release_key} {platform} {owner_namespace or ''} {package} {version}"
         existing = await self.__data.distribution(
@@ -673,6 +747,7 @@ class ReleaseManager(CommitteeParticipant):
             existing.upload_date = upload_date
             existing.api_url = api_url
             existing.web_url = web_url
+            existing.checksum = checksum or existing.checksum
             existing.created_by = self.__asf_uid
             await self.__data.commit()
             return existing

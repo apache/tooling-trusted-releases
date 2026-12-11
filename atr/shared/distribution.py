@@ -17,6 +17,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import datetime
 import enum
 import json
@@ -91,10 +93,28 @@ CHECKS_HELD_MESSAGE: Final = (
     " reveal the version to those platforms."
 )
 STAGING_REPOSITORY_OPEN: Final = "The staging repository {url} is still open. Close it before recording it."
+CHECKSUM_HELP: Final = (
+    "Optional. The algorithm, a colon and the hex digest, such as sha256:9f86d081... ATR"
+    " will match this against the published package."
+)
 OWNER_NAMESPACE_HELP: Final = (
     "For Maven Central, the groupId, such as org.apache.maven, which you can check on search.maven.org. "
     "For other platforms, the npm scope, Docker Hub namespace or Artifact Hub repository."
 )
+# What the namespace and package fields are called on each platform, and the help under the namespace.
+# The forms show the general wording above until distribution-platform-fields.js applies these
+_PLATFORM_FIELD_WORDING: Final[dict[sql.DistributionPlatform, tuple[str, str, str]]] = {
+    sql.DistributionPlatform.ARTIFACT_HUB: ("Repository", "The repository's name on Artifact Hub.", "Chart"),
+    sql.DistributionPlatform.DOCKER_HUB: ("Namespace", "Such as apache. Leave empty for library.", "Repository"),
+    sql.DistributionPlatform.MAVEN: (
+        "groupId",
+        "Such as org.apache.maven. You can check it on search.maven.org.",
+        "artifactId",
+    ),
+    sql.DistributionPlatform.NPM: ("", "", "Package"),
+    sql.DistributionPlatform.NPM_SCOPED: ("Scope", "Without the @.", "Package"),
+    sql.DistributionPlatform.PYPI: ("", "", "Package"),
+}
 
 
 class DistributionError(RuntimeError): ...
@@ -211,6 +231,7 @@ class DistributionRecordForm(form.Form):
     )
     package: safe.PackageName = form.label("Package", required=True)
     version: safe.VersionKey = form.label("Version", required=True)
+    checksum: safe.OptionalChecksum = form.label("Checksum", CHECKSUM_HELP)
     details: form.Bool = form.label(
         "Include details",
         "Include the details of the distribution in the response",
@@ -257,6 +278,34 @@ class UnignoreForm(form.Form):
     owner_namespace: str = form.label("Owner namespace", widget=form.Widget.HIDDEN)
     package: str = form.label("Package", widget=form.Widget.HIDDEN)
     version: str = form.label("Version", widget=form.Widget.HIDDEN)
+
+
+def distribution_checksums(
+    platform: sql.DistributionPlatform,
+    data: basic.JSON,
+    version_key: safe.VersionKey,
+) -> set[str]:
+    """The checksums the platform publishes for the version, each as algorithm:hex."""
+    version = str(version_key)
+    match platform:
+        case sql.DistributionPlatform.ARTIFACT_HUB:
+            digest = distribution.ArtifactHubResponse.model_validate(data).digest
+            return {f"sha256:{digest.lower().removeprefix('sha256:')}"} if digest else set()
+        case sql.DistributionPlatform.DOCKER_HUB:
+            docker = distribution.DockerResponse.model_validate(data)
+            digests = [docker.digest, *(image.digest for image in docker.images)]
+            return {digest.lower() for digest in digests if digest}
+        case sql.DistributionPlatform.NPM | sql.DistributionPlatform.NPM_SCOPED:
+            versions = distribution.NpmResponse.model_validate(data).versions
+            # Versions can be in the form "1.2.3" or "v1.2.3", as for the upload date
+            if not (found := versions.get(version) or versions.get(f"v{version}")):
+                return set()
+            checksums = _integrity_checksums(found.dist.integrity or "")
+            if found.dist.shasum:
+                checksums.add(f"sha1:{found.dist.shasum.lower()}")
+            return checksums
+        case sql.DistributionPlatform.MAVEN | sql.DistributionPlatform.PYPI:
+            return set()
 
 
 def distribution_upload_date(  # noqa: C901
@@ -398,9 +447,9 @@ def get_api_url(dd: distribution.Data, staging: bool | None = None):
     return api_url
 
 
-def html_platforms_without_namespace() -> htm.Element:
-    # Read by distribution-namespace-toggle.js, to hide the namespace field for these platforms
-    return htm.div(id="distribution-platforms", data_without_namespace=json.dumps(platforms_without_namespace()))
+def html_platform_fields() -> htm.Element:
+    # Read by distribution-platform-fields.js, to show each platform's own fields and names for them
+    return htm.div(id="distribution-platforms", data_fields=json.dumps(platform_fields()))
 
 
 def html_submitted_values_table(block: htm.Block, dd: distribution.Data) -> None:
@@ -547,13 +596,22 @@ def outstanding_message(distributions: Sequence[sql.Distribution]) -> str:
     return f"This release cannot be announced until {noun} {verb} found or ignored."
 
 
-def platforms_without_namespace() -> list[str]:
-    """The platforms, as the forms name them, which have no owner or namespace."""
-    return [
-        DistributionPlatform.from_sql(platform).value
-        for platform in sql.DistributionPlatform
-        if (not platform.value.requires_owner_namespace) and (not platform.value.default_owner_namespace)
-    ]
+def platform_fields() -> dict[str, dict[str, str | bool | None]]:
+    """What each platform, as the forms name it, calls its fields, and whether ATR compares a checksum on it.
+
+    A namespace of None has no field.
+    """
+    fields: dict[str, dict[str, str | bool | None]] = {}
+    for platform in sql.DistributionPlatform:
+        namespace, namespace_help, package = _PLATFORM_FIELD_WORDING[platform]
+        has_namespace = platform.value.requires_owner_namespace or bool(platform.value.default_owner_namespace)
+        fields[DistributionPlatform.from_sql(platform).value] = {
+            "namespace": namespace if has_namespace else None,
+            "namespace_help": namespace_help,
+            "package": package,
+            "checksum": platform.value.has_checksum,
+        }
+    return fields
 
 
 def release_rows(distributions: Sequence[sql.Distribution]) -> list[sql.Distribution]:
@@ -673,11 +731,26 @@ def summary(distributions: Sequence[sql.Distribution]) -> str:
     parts = [f"{found} of {util.plural(len(rows), 'distribution', include_count=True)} found"]
     if staged := sum(1 for row in rows if row.is_outstanding and row.staging):
         parts.append(f"{staged} staged and not yet found")
+    if declared := sum(1 for row in rows if row.status == sql.DistributionStatus.DECLARED):
+        parts.append(f"{declared} to look for after the vote")
     if not_found := sum(1 for row in rows if row.is_outstanding and (not row.staging)):
         parts.append(f"{not_found} not found")
     if ignored := sum(1 for row in rows if row.status == sql.DistributionStatus.IGNORED):
         parts.append(f"{ignored} ignored")
     return ", ".join(parts) + "."
+
+
+def _integrity_checksums(integrity: str) -> set[str]:
+    # Subresource Integrity is a space separated list of algorithm-base64 pairs
+    checksums: set[str] = set()
+    for entry in integrity.split():
+        algorithm, _, encoded = entry.partition("-")
+        try:
+            digest = base64.b64decode(encoded.partition("?")[0], validate=True)
+        except binascii.Error, ValueError:
+            continue
+        checksums.add(f"{algorithm.lower()}:{digest.hex()}")
+    return checksums
 
 
 async def _nexus_json(path: str, params: dict[str, str] | None = None) -> basic.JSON | None:
