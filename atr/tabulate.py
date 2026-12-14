@@ -14,6 +14,8 @@
 # KIND, either express or implied.  See the License for the
 # specific language governing permissions and limitations
 # under the License.
+import email.policy
+import email.utils
 import re
 import time
 from collections.abc import Generator
@@ -41,6 +43,8 @@ _NON_BINDING_STATUSES: Final = frozenset(
 
 # A signed decimal such as "+0.5" or "-.5", but not a version number such as "+1.86.0"
 _FRACTIONAL_VOTE_RE: Final = re.compile(r"(?:^|\s)([+-]\d*\.\d+)(?!\.?\d)")
+
+_SURROGATE_RE: Final = re.compile("[\ud800-\udfff]")
 
 SPF_ENVELOPE_FROM_RE: Final = re.compile(
     r"(?:^|[;\s])envelope-from\s*=\s*(\"[^\"]*\"|<[^>]*>|[^;\s]+)",
@@ -341,17 +345,6 @@ def _message_id_normalize(message_id: str) -> str:
     return message_id.strip().removeprefix("<").removesuffix(">")
 
 
-def _name_from_raw(from_raw: str) -> str:
-    angle = from_raw.find("<")
-    if angle <= 0:
-        return ""
-    name = from_raw[:angle].strip().strip('"')
-    via_index = name.find(" via ")
-    if via_index >= 0:
-        name = name[:via_index]
-    return name.strip()
-
-
 def _received_spf_envelope_from(received_spf: list[object]) -> str | None:
     for value in received_spf:
         if not isinstance(value, str):
@@ -494,11 +487,21 @@ def _vote_identity(
     cc: list[str],
     received_spf: list[object],
 ) -> tuple[bool, str, str, str | None]:
-    from_email_lower = util.email_from_uid(from_raw)
-    if not from_email_lower:
+    try:
+        addresses = email.policy.default.header_factory("from", from_raw).addresses
+    except Exception:
         return False, "", "", None
-    name = _name_from_raw(from_raw)
-    from_email_lower = from_email_lower.removesuffix(".invalid")
+    mailboxes = [
+        address
+        for address in addresses
+        if address.username and address.domain and (not _SURROGATE_RE.search(address.display_name + address.addr_spec))
+    ]
+    if len(mailboxes) != 1:
+        return False, "", "", None
+    name = mailboxes[0].display_name
+    from_email_lower = mailboxes[0].addr_spec.lower().removesuffix(".invalid")
+    if from_email_lower.replace("@", ".") in list_email:
+        name = name.removesuffix(f" via {mailboxes[0].username}")
     asf_uid = None
     if from_email_lower.endswith("@apache.org"):
         asf_uid = from_email_lower.split("@")[0]
@@ -509,7 +512,7 @@ def _vote_identity(
                 from_email_lower = envelope_from
             elif cc:
                 # Take the last CC, appended by ezmlm, and use that as the email. Otherwise, use their name
-                from_email_lower = util.email_from_uid(cc[-1]) or from_email_lower
+                from_email_lower = email.utils.parseaddr(cc[-1])[1].lower() or from_email_lower
         if from_email_lower in email_to_uid:
             asf_uid = email_to_uid[from_email_lower]
 

@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import email.utils
 import pathlib
@@ -63,6 +64,7 @@ class FoundationCommitter(GeneralPublic):
 
     async def send(self, message: mail.Message, category: mail.MailFooterCategory) -> tuple[str, list[str]]:
         models_mail.message_id_validate(message.message_id)
+        message = dataclasses.replace(message, sender_name=await self.__sender_name(message.email_sender))
         is_dev = config.is_dev_environment()
 
         if is_dev:
@@ -84,6 +86,12 @@ class FoundationCommitter(GeneralPublic):
         )
 
         return mid, errors
+
+    async def __sender_name(self, email_sender: str) -> str | None:
+        if email_sender != f"{self.__asf_uid}@apache.org":
+            return None
+        user = await self.__data.user(asf_uid=self.__asf_uid).get()
+        return user.name if (user is not None) else None
 
 
 class CommitteeParticipant(FoundationCommitter):
@@ -134,7 +142,7 @@ async def _dev_email_log_append(message: mail.Message, category: mail.MailFooter
         f"Envelope-Date: {timestamp}",
         f"Envelope-From: {message.email_sender}",
         f"Envelope-To: {', '.join(all_recipients)}",
-        f"From: {message.email_sender}",
+        f"From: {email.utils.formataddr((message.sender_name or '', message.email_sender))}",
         f"To: {message.email_to}",
         f"Subject: {message.subject}",
         f"Date: {email.utils.formatdate(usegmt=True)}",

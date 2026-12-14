@@ -1835,7 +1835,7 @@ async def thread_messages(  # noqa: C901
     messages: list[dict[str, Any]] = []
 
     async for url, status, content in get_urls_as_completed(email_urls):
-        if (status != 200) or (not content):
+        if (status != 200) or (not content) or (source and (url not in url_to_mid)):
             if strict:
                 if source:
                     raise FetchError(f"Failed to fetch email source from {url}: {status}", url=url)
@@ -1850,8 +1850,6 @@ async def thread_messages(  # noqa: C901
                 msg_dict = _thread_message_from_source(url_to_mid[url], content)
                 messages.append(msg_dict)
             except Exception as exc:
-                if strict:
-                    raise FetchError(f"Failed to parse email source from {url}: {exc}", url=url) from exc
                 log.warning(f"Failed to parse email source from {url}: {exc}")
         else:
             try:
@@ -2377,7 +2375,11 @@ def _thread_message_from_source(mid: str, content: bytes) -> dict[str, Any]:
     if (body_part is None) and (not message.is_multipart()):
         body_part = message
     if body_part is not None:
-        content_value = body_part.get_content()
+        try:
+            content_value = body_part.get_content()
+        except Exception as exc:
+            log.warning(f"Failed to decode the body of email {mid}: {exc}")
+            content_value = ""
         if isinstance(content_value, str):
             body_text = content_value
 

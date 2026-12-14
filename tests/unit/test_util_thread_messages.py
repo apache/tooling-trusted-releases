@@ -53,6 +53,14 @@ class FakeSession:
         return FakeResponse(self._payload)
 
 
+def test_thread_message_from_source_keeps_headers_of_undecodable_body() -> None:
+    source = b"Subject: [RESULT] [VOTE] Example\r\nContent-Type: text/plain; charset=x-unknown\r\n\r\nPassed.\r\n"
+
+    message = util._thread_message_from_source("mid", source)
+
+    assert (message["subject"], message["body"]) == ("[RESULT] [VOTE] Example", "")
+
+
 @pytest.mark.asyncio
 async def test_thread_messages_raises_on_partial_email_fetch_when_strict(
     monkeypatch: pytest.MonkeyPatch,
@@ -90,6 +98,28 @@ async def test_thread_messages_raises_on_partial_email_parse_when_strict(
 
 
 @pytest.mark.asyncio
+async def test_thread_messages_raises_on_unmatched_source_url_when_strict(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _fake_get_urls_as_completed(_urls):
+        yield (
+            "https://lists.apache.org/api/source.lua?id=ok&format=raw",
+            200,
+            b"From: <example.voter9@apache.org>\r\n\r\n+1\r\n",
+        )
+
+    monkeypatch.setattr(
+        util,
+        "create_secure_session",
+        lambda timeout=None, ipv4_only=False: FakeSession({"emails": [{"id": "ok"}]}),
+    )
+    monkeypatch.setattr(util, "get_urls_as_completed", _fake_get_urls_as_completed)
+
+    with pytest.raises(util.FetchError, match="Failed to fetch email source"):
+        _messages = [message async for message in util.thread_messages("threadid", strict=True, source=True)]
+
+
+@pytest.mark.asyncio
 async def test_thread_messages_skips_partial_email_fetches_when_not_strict(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -107,3 +137,23 @@ async def test_thread_messages_skips_partial_email_fetches_when_not_strict(
     messages = [message async for message in util.thread_messages("threadid", strict=False)]
 
     assert messages == [("ok", {"id": "ok", "epoch": 1})]
+
+
+@pytest.mark.asyncio
+async def test_thread_messages_skips_unparseable_source_when_strict(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _fake_get_urls_as_completed(_urls):
+        yield "https://lists.apache.org/api/source.lua?id=broken", 200, b'From: @, :> <,"@,[\r\n\r\n+1\r\n'
+        yield "https://lists.apache.org/api/source.lua?id=ok", 200, b"From: <example.voter9@apache.org>\r\n\r\n+1\r\n"
+
+    monkeypatch.setattr(
+        util,
+        "create_secure_session",
+        lambda timeout=None, ipv4_only=False: FakeSession({"emails": [{"id": "broken"}, {"id": "ok"}]}),
+    )
+    monkeypatch.setattr(util, "get_urls_as_completed", _fake_get_urls_as_completed)
+
+    messages = [message async for message in util.thread_messages("threadid", strict=True, source=True)]
+
+    assert [mid for mid, _message in messages] == ["ok"]

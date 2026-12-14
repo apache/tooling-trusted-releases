@@ -57,6 +57,7 @@ class Message:
     email_cc: list[str] = dataclasses.field(default_factory=list)
     email_bcc: list[str] = dataclasses.field(default_factory=list)
     message_id: str | None = None
+    sender_name: str | None = None
 
 
 def body_with_footer(body: str, category: MailFooterCategory, from_addr: str) -> str:
@@ -105,6 +106,7 @@ async def send(msg_data: Message, category: MailFooterCategory) -> tuple[str, li
         msg_data.body,
         msg_data.in_reply_to,
         msg_data.message_id,
+        msg_data.sender_name,
     )
     models_mail.message_id_validate(msg_data.message_id)
     from_addr = msg_data.email_sender
@@ -121,16 +123,18 @@ async def send(msg_data: Message, category: MailFooterCategory) -> tuple[str, li
     mid = msg_data.message_id if (msg_data.message_id is not None) else message_id_create()
 
     # Use EmailMessage with Address objects for CRLF injection protection
-    msg = message.EmailMessage(policy=policy.SMTPUTF8)
+    msg = message.EmailMessage(policy=policy.SMTP)
 
     try:
         from_local, from_domain = _split_address(from_addr)
-        msg["From"] = headerregistry.Address(username=from_local, domain=from_domain)
+        msg["From"] = headerregistry.Address(
+            display_name=msg_data.sender_name or "", username=from_local, domain=from_domain
+        )
         to_local, to_domain = _split_address(msg_data.email_to)
         msg["To"] = headerregistry.Address(username=to_local, domain=to_domain)
         if msg_data.email_cc:
             msg["Cc"] = _address_header(msg_data.email_cc)
-        # SMTPUTF8 rejects multiline subjects with ValueError.
+        # SMTP rejects multiline subjects with ValueError.
         # The handler below prevents these messages from being sent.
         msg["Subject"] = msg_data.subject
         msg["Date"] = utils.formatdate(usegmt=True)

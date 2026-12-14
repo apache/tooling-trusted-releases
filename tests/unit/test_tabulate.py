@@ -23,6 +23,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import atr.cache as cache
 import atr.db.interaction as interaction
 import atr.models.sql as sql
 import atr.models.tabulate as models_tabulate
@@ -148,6 +149,58 @@ async def test_vote_committee_returns_project_committee_for_podling_round_one(
     result = await tabulate.vote_committee("threadid", release)
 
     assert result is committee
+
+
+@pytest.mark.parametrize(
+    ("from_raw", "cc", "name", "asf_uid"),
+    [
+        (
+            '"Example <EX> Voter via dev" <dev@project.apache.org>',
+            '"Example <EX> Voter" <example.voter1@apache.org>',
+            "Example <EX> Voter",
+            "example.voter1",
+        ),
+        (
+            '"Example \\"Quoted\\" Voter via dev" <dev@project.apache.org>',
+            "<example.voter2@apache.org>",
+            'Example "Quoted" Voter',
+            "example.voter2",
+        ),
+        (
+            "Exämple Voter via dev <dev@project.apache.org>",
+            "<example.voter3@apache.org>",
+            "Exämple Voter",
+            "example.voter3",
+        ),
+    ],
+)
+def test_vote_identity_reads_list_rewritten_sender(from_raw: str, cc: str, name: str, asf_uid: str) -> None:
+    email_to_uid = {f"{asf_uid}@apache.org": asf_uid}
+
+    result = tabulate._vote_identity(from_raw, email_to_uid, "dev.project.apache.org", [cc], [])
+
+    assert result == (True, name, f"{asf_uid}@apache.org", asf_uid)
+
+
+@pytest.mark.parametrize(
+    ("from_raw", "expected"),
+    [
+        (
+            "Voter, Example <example.voter4@apache.org>",
+            (True, "Example", "example.voter4@apache.org", "example.voter4"),
+        ),
+        ('"example.voter5@apache.org"', (False, "", "", None)),
+        ("example.voter6@apache.org, : ä;", (False, "", "", None)),
+        ("example.voter7@b" + "(" * 500 + ")" * 500, (False, "", "", None)),
+        ("=?punycode?q?a-999999999999999999A?= <example.voter8@apache.org>", (False, "", "", None)),
+        ("example.voter9@=?utf-8?b?/w==?=", (False, "", "", None)),
+        ("=?utf-8?b?/w==?= <example.voter10@apache.org>", (False, "", "", None)),
+    ],
+)
+def test_vote_identity_reads_one_sender_mailbox(from_raw: str, expected: tuple[bool, str, str, str | None]) -> None:
+    email_to_uid = cache.EmailUidLookup({})
+
+    assert tabulate._vote_identity(from_raw, email_to_uid, "dev.project.apache.org", [""], []) == expected
 
 
 def test_vote_outcome_applies_the_default_minimum_to_a_saved_policy_without_one() -> None:

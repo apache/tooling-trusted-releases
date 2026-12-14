@@ -28,6 +28,7 @@ import pytest
 
 import atr.mail as mail
 import atr.models.mail as models_mail
+import atr.models.sql as sql
 import atr.storage.writers.mail as mail_writer
 import atr.util as util
 
@@ -211,6 +212,27 @@ async def test_foundation_committer_send_dev_uses_test_id_without_supplied_messa
     assert errors == []
     assert mid == util.DEV_TEST_MID
     assert write_as.append_to_audit_log.call_args.kwargs["mid"] == util.DEV_TEST_MID
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("email_sender", "sender_name"),
+    [("sender@apache.org", "Sender Example"), (mail.NOREPLY_EMAIL_ADDRESS, None)],
+)
+async def test_foundation_committer_send_names_only_own_address(
+    monkeypatch: MonkeyPatch, email_sender: str, sender_name: str | None
+) -> None:
+    monkeypatch.setattr("atr.storage.writers.mail.config.is_dev_environment", lambda: False)
+    send = mock.AsyncMock(return_value=("mid@apache.org", []))
+    monkeypatch.setattr("atr.storage.writers.mail.mail.send", send)
+    writer, _write_as = _mail_writer("Sender Example")
+
+    await writer.send(
+        mail.Message(email_sender=email_sender, email_to="recipient@apache.org", subject="Name test", body="Hello."),
+        mail.MailFooterCategory.NONE,
+    )
+
+    assert send.call_args[0][0].sender_name == sender_name
 
 
 @pytest.mark.asyncio
@@ -414,6 +436,26 @@ async def test_send_empty_cc_bcc_omits_cc_header(monkeypatch: MonkeyPatch) -> No
 
 
 @pytest.mark.asyncio
+async def test_send_encodes_sender_name(monkeypatch: MonkeyPatch) -> None:
+    mock_send_many = mock.AsyncMock(return_value=[])
+    monkeypatch.setattr("atr.mail._send_many", mock_send_many)
+
+    _, errors = await mail.send(
+        mail.Message(
+            email_sender="sender@apache.org",
+            email_to="recipient@apache.org",
+            subject="Name test",
+            body="Hello.",
+            sender_name="Exämple Sender",
+        ),
+        mail.MailFooterCategory.NONE,
+    )
+
+    assert errors == []
+    assert "From: =?utf-8?q?Ex=C3=A4mple?= Sender <sender@apache.org>" in mock_send_many.call_args[0][2]
+
+
+@pytest.mark.asyncio
 async def test_send_generated_message_id_round_trip(monkeypatch: MonkeyPatch) -> None:
     mock_send_many = mock.AsyncMock(return_value=[])
     monkeypatch.setattr("atr.mail._send_many", mock_send_many)
@@ -460,7 +502,7 @@ async def test_send_handles_non_ascii_headers(monkeypatch: MonkeyPatch) -> None:
     assert isinstance(msg_text, str)
 
     # Verify the subject is present in the message
-    assert "Subject: Test avec Accént" in msg_text
+    assert "Subject: Test avec =?utf-8?q?Acc=C3=A9nt?=" in msg_text
 
 
 @pytest.mark.asyncio
@@ -1071,9 +1113,10 @@ def test_split_address_rejects_null_byte() -> None:
         mail._split_address("user\x00@apache.org")
 
 
-def _mail_writer() -> tuple[mail_writer.FoundationCommitter, mock.MagicMock]:
+def _mail_writer(sender_name: str | None = None) -> tuple[mail_writer.FoundationCommitter, mock.MagicMock]:
     write = mock.MagicMock()
     write.authorisation.asf_uid = "sender"
     write_as = mock.MagicMock()
     data = mock.MagicMock()
+    data.user.return_value.get = mock.AsyncMock(return_value=sql.User(asfuid="sender", name=sender_name))
     return mail_writer.FoundationCommitter(write, write_as, data), write_as
