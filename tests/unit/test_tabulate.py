@@ -313,12 +313,6 @@ def test_vote_resolution_body_votes_uses_ppmc_binding_label() -> None:
     ]
 
 
-def test_vote_result_subject_formats_result_before_vote() -> None:
-    project = SimpleNamespace(display_name="Project")
-
-    assert tabulate.vote_result_subject(project, "1.0.0", "passed") == "[RESULT] [VOTE] Release Project 1.0.0 PASSED"
-
-
 @pytest.mark.asyncio
 async def test_votes_applies_identification_to_unlinked_senders_only(monkeypatch: pytest.MonkeyPatch) -> None:
     async def _thread_messages(

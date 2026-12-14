@@ -261,6 +261,10 @@ class VotePolicyForm(form.Form):
         " Must be an apache.org host or raw.githubusercontent.com.",
         default="",
     )
+    finish_vote_subject: str = form.label(
+        "Finish vote subject",
+        widget=form.Widget.CUSTOM,
+    )
     finish_vote_template: str = form.label(
         "Finish vote template",
         widget=form.Widget.CUSTOM,
@@ -280,6 +284,12 @@ class VotePolicyForm(form.Form):
     def validate_template_urls(cls, val: str) -> str:
         validation.validate_fetch_url(val)
         return val
+
+    @pydantic.field_validator("finish_vote_subject")
+    @classmethod
+    def validate_finish_vote_subject(cls, val: str) -> str:
+        validation.validate_email_subject(val)
+        return _validate_template_variables(val, construct.FINISH_VOTE_SUBJECT_VARIABLE_NAMES)
 
     @pydantic.field_validator("finish_vote_template")
     @classmethod

@@ -1082,6 +1082,7 @@ async def policy_get(
         policy_start_vote_subject=project.policy_start_vote_subject,
         policy_start_vote_template=project.policy_start_vote_template,
         policy_start_vote_template_url=project.policy_start_vote_template_url,
+        policy_finish_vote_subject=project.policy_finish_vote_subject,
         policy_finish_vote_template=project.policy_finish_vote_template,
         policy_finish_vote_template_url=project.policy_finish_vote_template_url,
         policy_vote_comment_template=project.policy_vote_comment_template,

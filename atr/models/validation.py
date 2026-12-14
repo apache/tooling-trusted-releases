@@ -146,6 +146,12 @@ def validate_download_path_suffix(template: str) -> None:
         raise ValueError(f"Publish location is not a valid path: {e}") from e
 
 
+def validate_email_subject(subject: str) -> None:
+    # The mailer refuses a header with a line break in it, so a subject is caught here before it is used
+    if ("\r" in subject) or ("\n" in subject):
+        raise ValueError("Email subject must be on one line.")
+
+
 def validate_github_repository_name(github_repository_name: str | None) -> None:
     if github_repository_name and ("/" in github_repository_name):
         raise ValueError("GitHub repository name must not contain a slash.")

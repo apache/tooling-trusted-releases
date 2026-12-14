@@ -33,6 +33,7 @@ _POLICY_BASE = {
     "vote_comment_template": "",
     "start_vote_subject": "",
     "start_vote_template": "",
+    "finish_vote_subject": "",
     "finish_vote_template": "",
 }
 

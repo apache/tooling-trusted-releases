@@ -86,6 +86,7 @@ _VOTE_OVERRIDES: Final[dict[str, tuple[str, sql.RecipientAction | None]]] = {
     "start_vote_subject": ("start_vote_subject", None),
     "start_vote_template": ("start_vote_template", None),
     "start_vote_template_url": ("start_vote_template_url", None),
+    "finish_vote_subject": ("finish_vote_subject", None),
     "finish_vote_template": ("finish_vote_template", None),
     "finish_vote_template_url": ("finish_vote_template_url", None),
     "result_cc": ("recipient_defaults", sql.RecipientAction.VOTE_RESULT),
@@ -822,6 +823,7 @@ def _asf_yaml_policy_fields(release_policy: sql.ReleasePolicy) -> dict[str, obje
         "start_vote_subject",
         "start_vote_template",
         "start_vote_template_url",
+        "finish_vote_subject",
         "finish_vote_template",
         "finish_vote_template_url",
         "vote_comment_template",
@@ -2271,6 +2273,7 @@ async def _render_vote_form(project: sql.Project, scope: _SettingsScope, *, read
         "start_vote_subject": settings.policy_start_vote_subject or "",
         "start_vote_template": settings.policy_start_vote_template or "",
         "start_vote_template_url": settings.policy_start_vote_template_url,
+        "finish_vote_subject": settings.policy_finish_vote_subject or "",
         "finish_vote_template": settings.policy_finish_vote_template or "",
         "finish_vote_template_url": settings.policy_finish_vote_template_url,
     }
@@ -2296,6 +2299,12 @@ async def _render_vote_form(project: sql.Project, scope: _SettingsScope, *, read
         template_variables=construct.vote_template_variables(),
         rows=18,
         documentation="Email template for messages to start a vote on a release.",
+    )
+    finish_vote_subject_widget = _input_with_variables(
+        field_name="finish_vote_subject",
+        value=_flash_or_stored(flash_error_data, "finish_vote_subject", settings.policy_finish_vote_subject or ""),
+        template_variables=construct.finish_vote_subject_template_variables(),
+        documentation="Subject line template for vote resolution emails.",
     )
     finish_vote_template_widget = _textarea_with_variables(
         field_name="finish_vote_template",
@@ -2337,6 +2346,7 @@ async def _render_vote_form(project: sql.Project, scope: _SettingsScope, *, read
                 "release_checklist": release_checklist_widget,
                 "start_vote_subject": start_vote_subject_widget,
                 "start_vote_template": start_vote_template_widget,
+                "finish_vote_subject": finish_vote_subject_widget,
                 "finish_vote_template": finish_vote_template_widget,
                 "result_cc": _result_recipients_widget(
                     project, settings, flash_error_data, readonly=readonly, dev_lists=dev_lists

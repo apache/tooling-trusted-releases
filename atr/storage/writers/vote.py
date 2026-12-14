@@ -695,6 +695,7 @@ class ReleaseManager(CommitteeParticipant):
         additional_bcc: list[str] | None = None,
         early_reason: str = "",
         unattended: bool = False,
+        result_subject: str | None = None,
     ) -> tuple[sql.Release, int | None, str, str | None]:
         security_override = isinstance(self, SecurityTeam)
         automatic_resolve_when_finished = automatic_resolve_when_finished and (not security_override)
@@ -764,6 +765,7 @@ class ReleaseManager(CommitteeParticipant):
                 additional_bcc=additional_bcc,
                 early_reason=early_reason,
                 unattended=unattended,
+                result_subject=result_subject,
             )
         if (
             (expected_vote_seq is not None)
@@ -813,6 +815,7 @@ class ReleaseManager(CommitteeParticipant):
             additional_cc=additional_cc,
             additional_bcc=additional_bcc,
             early_reason=completed_early_reason,
+            result_subject=result_subject,
         )
 
     async def __resolve_release(
@@ -830,6 +833,7 @@ class ReleaseManager(CommitteeParticipant):
         additional_cc: list[str] | None = None,
         additional_bcc: list[str] | None = None,
         early_reason: str | None = None,
+        result_subject: str | None = None,
     ) -> tuple[sql.Release, int | None, str, str | None]:
         security_override = isinstance(self, SecurityTeam)
         # Attach the existing release to the session
@@ -912,6 +916,7 @@ class ReleaseManager(CommitteeParticipant):
             additional_cc=additional_cc,
             additional_bcc=additional_bcc,
             early_reason=early_reason,
+            result_subject=result_subject,
         )
         if publish_enqueue_error is not None:
             if error_message is None:
@@ -956,6 +961,8 @@ class ReleaseManager(CommitteeParticipant):
         first_round_thread_url = None
         if voting_round == 1:
             first_round_thread_url = await self.__resolved_vote_thread_url(latest_vote_task)
+        subject_template = (await interaction.release_settings(release, self.__data)).policy_finish_vote_subject
+        cancel_subject = construct.finish_vote_subject(subject_template, release.project, release.version, "cancelled")
         await self.__data.commit()
         await self.__data.begin_immediate()
         try:
@@ -971,7 +978,7 @@ class ReleaseManager(CommitteeParticipant):
                 new_podling_thread_id=None,
             )
             success_message = self.__cancel_early_second_round(
-                release, early_second_round_thread, first_round_thread_url, vote_result
+                release, early_second_round_thread, first_round_thread_url, vote_result, cancel_subject
             )
             await self.__data.commit()
         except Exception:
@@ -1046,6 +1053,7 @@ class ReleaseManager(CommitteeParticipant):
         additional_cc: list[str] | None = None,
         additional_bcc: list[str] | None = None,
         early_reason: str | None = None,
+        result_subject: str | None = None,
     ) -> str | None:
         project = await self.__data.project(key=release.project_key, _committee=True).demand(
             storage.AccessError(f"Project '{release.project_key}' not found.", status=404)
@@ -1069,7 +1077,10 @@ class ReleaseManager(CommitteeParticipant):
         email_cc = _extend_unique(email_cc, additional_cc, seen)
         email_bcc = _extend_unique(email_bcc, additional_bcc, seen)
 
-        subject = tabulate.vote_result_subject(project, release.version, resolution)
+        # None means nobody wrote one (auto-resolve, API), so the project's template is used
+        if result_subject is None:
+            result_subject = (await interaction.release_settings(release, self.__data)).policy_finish_vote_subject
+        subject = construct.finish_vote_subject(result_subject, project, release.version, resolution)
         tasks = [
             self.__queue_send(
                 release,
@@ -1116,6 +1127,7 @@ class ReleaseManager(CommitteeParticipant):
         additional_bcc: list[str] | None = None,
         early_reason: str = "",
         unattended: bool = False,
+        result_subject: str | None = None,
     ) -> tuple[sql.Release, int | None, str, str | None]:
         security_override = isinstance(self, SecurityTeam)
         completed_early_reason: str | None = None
@@ -1268,6 +1280,7 @@ class ReleaseManager(CommitteeParticipant):
                 additional_cc=additional_cc,
                 additional_bcc=additional_bcc,
                 early_reason=completed_early_reason,
+                result_subject=result_subject,
             )
         if publish_enqueue_error is not None:
             if error_message is None:
@@ -1405,6 +1418,7 @@ class ReleaseManager(CommitteeParticipant):
         early_second_round_thread: tuple[str, str] | None,
         first_round_thread_url: str | None,
         vote_result: Literal["passed", "failed", "cancelled"],
+        subject: str,
     ) -> str:
         if early_second_round_thread is None:
             return f"Vote marked as {vote_result}"
@@ -1417,7 +1431,7 @@ class ReleaseManager(CommitteeParticipant):
             self.__queue_send(
                 release,
                 email_to=email_to,
-                subject=tabulate.vote_result_subject(release.project, release.version, "cancelled"),
+                subject=subject,
                 body=body,
                 in_reply_to=in_reply_to,
             )

@@ -73,6 +73,7 @@ class _FakePolicy:
             "vote_comment_template": "",
             "start_vote_subject": "",
             "start_vote_template": "",
+            "finish_vote_subject": "",
             "finish_vote_template": "",
             "announce_release_subject": "",
             "announce_release_template": "",

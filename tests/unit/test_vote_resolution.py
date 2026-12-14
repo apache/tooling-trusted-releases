@@ -752,7 +752,7 @@ async def test_resolve_page_allows_manual_continuation_when_archive_lookup_fails
     assert form_render.call_args.kwargs["defaults"] == {
         "email_body": "",
         "result_email_to": "dev@project.apache.org",
-        "result_subject": "[RESULT] [VOTE] Release Project 1.0.0 {{OUTCOME}}",
+        "result_subject": "[RESULT] [VOTE] Release Project 1.0.0 {{RESOLUTION}}",
         "vote_mode": sql.VoteMode.EMAIL,
         "vote_seq": None,
     }
@@ -779,7 +779,7 @@ async def test_resolve_page_allows_manual_continuation_when_tabulation_is_invali
     assert form_render.call_args.kwargs["defaults"] == {
         "email_body": "",
         "result_email_to": "dev@project.apache.org",
-        "result_subject": "[RESULT] [VOTE] Release Project 1.0.0 {{OUTCOME}}",
+        "result_subject": "[RESULT] [VOTE] Release Project 1.0.0 {{RESOLUTION}}",
         "vote_mode": sql.VoteMode.EMAIL,
         "vote_seq": None,
     }
@@ -812,7 +812,7 @@ async def test_resolve_page_allows_manual_continuation_when_thread_fetch_fails(
     assert form_render.call_args.kwargs["defaults"] == {
         "email_body": "",
         "result_email_to": "dev@project.apache.org",
-        "result_subject": "[RESULT] [VOTE] Release Project 1.0.0 {{OUTCOME}}",
+        "result_subject": "[RESULT] [VOTE] Release Project 1.0.0 {{RESOLUTION}}",
         "vote_mode": sql.VoteMode.EMAIL,
         "vote_seq": None,
     }
@@ -826,6 +826,7 @@ def test_resolve_page_cancel_form_requires_confirmation() -> None:
     with pytest.raises(ValueError):
         shared.resolve.CancelSubmitForm(
             csrf_token="csrf",
+            result_subject="[RESULT] [VOTE] Release Project 1.0.0 CANCELLED",
             email_body="The vote has been cancelled.",
             confirm_cancel="WRONG",
             vote_result="Cancelled",
@@ -835,6 +836,7 @@ def test_resolve_page_cancel_form_requires_confirmation() -> None:
 
     form = shared.resolve.CancelSubmitForm(
         csrf_token="csrf",
+        result_subject="[RESULT] [VOTE] Release Project 1.0.0 CANCELLED",
         email_body="The vote has been cancelled.",
         confirm_cancel="CONFIRM",
         vote_result="Cancelled",
@@ -1143,7 +1145,7 @@ async def test_send_resolution_cancelled_builds_cancelled_subject() -> None:
     data = _mock_data()
     writer = _writer_with_data(data)
     latest_vote_task = _latest_vote_task()
-    release = SimpleNamespace(project_key="project", version="1.0.0")
+    release = _candidate_release()
 
     error = await writer._ReleaseManager__send_resolution(
         release,
@@ -1155,7 +1157,24 @@ async def test_send_resolution_cancelled_builds_cancelled_subject() -> None:
     assert error is None
     data.add_all.assert_called_once()
     queued_task = data.add_all.call_args.args[0][0]
-    assert "CANCELLED" in queued_task.task_args["subject"]
+    assert queued_task.task_args["subject"] == "[RESULT] [VOTE] Release Project 1.0.0 CANCELLED"
+
+
+@pytest.mark.asyncio
+async def test_send_resolution_uses_the_subject_the_resolver_wrote() -> None:
+    data = _mock_data()
+    writer = _writer_with_data(data)
+
+    await writer._ReleaseManager__send_resolution(
+        _candidate_release(),
+        "passed",
+        "The vote passed.",
+        _latest_vote_task(),
+        result_subject="Result for {{PROJECT_NAME}} {{VERSION}}: {{RESOLUTION}}",
+    )
+
+    queued_task = data.add_all.call_args.args[0][0]
+    assert queued_task.task_args["subject"] == "Result for Project 1.0.0: PASSED"
     assert queued_task.task_args["email_to"] == "dev@project.apache.org"
     assert queued_task.task_args["email_cc"] == ["private@project.apache.org"]
     assert queued_task.task_args["email_bcc"] == ["secretary@project.apache.org"]
@@ -1827,6 +1846,7 @@ def _candidate_release(podling_thread_id: str | None = None) -> SimpleNamespace:
             short_display_name="Project",
             cycle_match=None,
             release_policy=None,
+            policy_finish_vote_subject=sql.PolicySettings().policy_finish_vote_subject_default,
             policy_finish_vote_template="{{ATR_TALLY}}",
             policy_finish_vote_template_url="",
             policy_recipients=lambda action: ("", [], []),

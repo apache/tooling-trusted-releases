@@ -38,7 +38,9 @@ import atr.paths as paths
 import atr.source as source
 import atr.util as util
 
-type Context = Literal["announce", "announce_subject", "checklist", "finish_vote", "vote", "vote_subject"]
+type Context = Literal[
+    "announce", "announce_subject", "checklist", "finish_vote", "finish_vote_subject", "vote", "vote_subject"
+]
 type TemplateKind = Literal["announce_release", "finish_vote", "start_vote", "vote_comment"]
 
 # A checklist is a page as well as part of an email, so a variable with no value is left empty in it
@@ -109,6 +111,15 @@ class _ChecklistValues(TypedDict):
     VERSION: str
 
 
+class _FinishVoteSubjectValues(TypedDict):
+    COMMITTEE: str
+    CYCLE: str
+    MAJOR_VERSION: str
+    PROJECT_NAME: str
+    RESOLUTION: str
+    VERSION: str
+
+
 class _FinishVoteValues(TypedDict):
     ATR_TALLY: str
     COMMITTEE: str
@@ -162,6 +173,7 @@ class _VoteValues(TypedDict):
 ANNOUNCE_SUBJECT_VARIABLE_NAMES: Final[frozenset[str]] = frozenset(_AnnounceSubjectValues.__required_keys__)
 ANNOUNCE_VARIABLE_NAMES: Final[frozenset[str]] = frozenset(_AnnounceValues.__required_keys__)
 CHECKLIST_VARIABLE_NAMES: Final[frozenset[str]] = frozenset(_ChecklistValues.__required_keys__)
+FINISH_VOTE_SUBJECT_VARIABLE_NAMES: Final[frozenset[str]] = frozenset(_FinishVoteSubjectValues.__required_keys__)
 FINISH_VOTE_VARIABLE_NAMES: Final[frozenset[str]] = frozenset(_FinishVoteValues.__required_keys__)
 VOTE_SUBJECT_VARIABLE_NAMES: Final[frozenset[str]] = frozenset(_VoteSubjectValues.__required_keys__)
 VOTE_VARIABLE_NAMES: Final[frozenset[str]] = frozenset(_VoteValues.__required_keys__)
@@ -190,6 +202,7 @@ TEMPLATE_DESCRIPTIONS: Final[dict[str, str]] = {
     "PROJECT_KEY": "ATR key for the project",
     "RELEASE_CHECKLIST": "Release checklist content",
     "REPOSITORY": "Source repository URLs",
+    "RESOLUTION": "Vote result in capitals - 'PASSED', 'FAILED' or 'CANCELLED'",
     "REVIEW_URL": "URL to review the release",
     "REVISION": "Revision number",
     "SHORT_DESCRIPTION": "Short project description",
@@ -393,6 +406,27 @@ def checklist_template_variables() -> list[tuple[str, str]]:
 
 def finish_vote_body(body: str, values: _FinishVoteValues) -> str:
     return re.sub(r"\n{3,}", "\n\n", _substitute(body, values, "finish_vote"))
+
+
+def finish_vote_subject(subject: str, project: sql.Project, version: str, resolution: str) -> str:
+    """The subject of a vote result email, from a template.
+
+    An empty resolution leaves its variable in place, for the resolve form to show
+    until someone picks a result.
+    """
+    values: _FinishVoteSubjectValues = {
+        "COMMITTEE": project.committee.display_name if project.committee else "",
+        "CYCLE": cycles.cycle_text(project, version),
+        "MAJOR_VERSION": major_version(version),
+        "PROJECT_NAME": project.short_display_name,
+        "RESOLUTION": resolution.upper() if resolution else "{{RESOLUTION}}",
+        "VERSION": version,
+    }
+    return _substitute(subject, values, "finish_vote_subject")
+
+
+def finish_vote_subject_template_variables() -> list[tuple[str, str]]:
+    return [(name, TEMPLATE_DESCRIPTIONS[name]) for name in sorted(FINISH_VOTE_SUBJECT_VARIABLE_NAMES)]
 
 
 def finish_vote_template_variables() -> list[tuple[str, str]]:
@@ -1058,6 +1092,8 @@ def _substitute(text: str, values: _AnnounceValues, context: Literal["announce"]
 def _substitute(text: str, values: _ChecklistValues, context: Literal["checklist"]) -> str: ...
 @overload
 def _substitute(text: str, values: _FinishVoteValues, context: Literal["finish_vote"]) -> str: ...
+@overload
+def _substitute(text: str, values: _FinishVoteSubjectValues, context: Literal["finish_vote_subject"]) -> str: ...
 @overload
 def _substitute(text: str, values: _VoteSubjectValues, context: Literal["vote_subject"]) -> str: ...
 @overload

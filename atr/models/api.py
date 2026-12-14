@@ -586,6 +586,7 @@ class PolicyGetResults(schema.Strict):
     policy_start_vote_subject: str
     policy_start_vote_template: str
     policy_start_vote_template_url: str
+    policy_finish_vote_subject: str
     policy_finish_vote_template: str
     policy_finish_vote_template_url: str
     policy_vote_comment_template: str
@@ -621,6 +622,7 @@ class PolicyArgsBase(schema.Strict):
     start_vote_subject: str | None = None
     start_vote_template: str | None = None
     start_vote_template_url: str | None = None
+    finish_vote_subject: str | None = None
     finish_vote_template: str | None = None
     finish_vote_template_url: str | None = None
     vote_comment_template: str | None = None
@@ -661,6 +663,9 @@ class PolicyArgsBase(schema.Strict):
 
         if self.rat_excludes_url is not None:
             validation.validate_fetch_url(self.rat_excludes_url)
+
+        if self.finish_vote_subject is not None:
+            validation.validate_email_subject(self.finish_vote_subject)
 
         for template_url in (
             self.announce_release_template_url,

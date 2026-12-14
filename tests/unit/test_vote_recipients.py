@@ -109,18 +109,21 @@ async def test_send_resolution_reuses_original_vote_recipients() -> None:
     data = mock.MagicMock()
     data.flush = mock.AsyncMock()
     data.commit = mock.AsyncMock()
-    data.project.return_value.demand = mock.AsyncMock(
-        return_value=SimpleNamespace(
-            key="project",
-            status=sql.ProjectStatus.ACTIVE,
-            is_active=True,
-            display_name="Project",
-        )
+    project = SimpleNamespace(
+        key="project",
+        status=sql.ProjectStatus.ACTIVE,
+        is_active=True,
+        display_name="Project",
+        short_display_name="Project",
+        committee=None,
+        cycle_match=None,
+        policy_finish_vote_subject=sql.PolicySettings().policy_finish_vote_subject_default,
     )
+    data.project.return_value.demand = mock.AsyncMock(return_value=project)
 
     writer = _writer_with_data(data)
     latest_vote_task = _latest_vote_task()
-    release = SimpleNamespace(project_key="project", version="1.0.0")
+    release = SimpleNamespace(project_key="project", version="1.0.0", project=project)
 
     error = await writer._ReleaseManager__send_resolution(
         release,

@@ -155,6 +155,7 @@ def test_resolve_submit_form_carries_round_two_flags() -> None:
         {
             "csrf_token": "token",
             "variant": "submit",
+            "result_subject": "[RESULT] [VOTE] Release Project 1.0.0 {{RESOLUTION}}",
             "email_body": "body",
             "vote_result": "Passed",
             "automatic_resolve_when_finished": "on",
@@ -170,6 +171,7 @@ def test_resolve_submit_form_carries_round_two_flags() -> None:
         {
             "csrf_token": "token",
             "variant": "submit",
+            "result_subject": "[RESULT] [VOTE] Release Project 1.0.0 {{RESOLUTION}}",
             "email_body": "body",
             "vote_result": "Passed",
             "vote_mode": sql.VoteMode.TRUSTED,

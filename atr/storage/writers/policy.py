@@ -58,6 +58,7 @@ _FINISH_FIELDS: Final = frozenset(
 )
 _VOTE_FIELDS: Final = frozenset(
     {
+        "finish_vote_subject",
         "finish_vote_template",
         "finish_vote_template_url",
         "min_hours",
@@ -76,6 +77,7 @@ _TEMPLATE_VARIABLE_NAMES: Final[dict[str, frozenset[str]]] = {
     "release_checklist": construct.CHECKLIST_VARIABLE_NAMES,
     "start_vote_subject": construct.VOTE_SUBJECT_VARIABLE_NAMES,
     "start_vote_template": construct.VOTE_VARIABLE_NAMES,
+    "finish_vote_subject": construct.FINISH_VOTE_SUBJECT_VARIABLE_NAMES,
     "finish_vote_template": construct.FINISH_VOTE_VARIABLE_NAMES,
 }
 
@@ -446,6 +448,7 @@ class ReleaseManager(CommitteeParticipant):
         self.__set_start_vote_subject(form.start_vote_subject or "", project, release_policy)
         self.__set_start_vote_template(form.start_vote_template or "", project, release_policy)
         release_policy.start_vote_template_url = form.start_vote_template_url.strip()
+        self.__set_finish_vote_subject(form.finish_vote_subject or "", project, release_policy)
         self.__set_finish_vote_template(form.finish_vote_template or "", project, release_policy)
         release_policy.finish_vote_template_url = form.finish_vote_template_url.strip()
 
@@ -561,6 +564,16 @@ class ReleaseManager(CommitteeParticipant):
         release_policy: models.sql.ReleasePolicy,
     ) -> None:
         release_policy.start_vote_template = _collapse_to_default(submitted_template, project.policy_start_vote_default)
+
+    def __set_finish_vote_subject(
+        self,
+        submitted_subject: str,
+        project: models.sql.Project,
+        release_policy: models.sql.ReleasePolicy,
+    ) -> None:
+        release_policy.finish_vote_subject = _collapse_to_default(
+            submitted_subject, project.policy_finish_vote_subject_default
+        )
 
     def __set_finish_vote_template(
         self,

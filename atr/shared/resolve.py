@@ -22,6 +22,7 @@ import pydantic
 import atr.constants as constants
 import atr.form as form
 import atr.models.sql as sql
+import atr.models.validation as validation
 import atr.util as util
 
 type CANCEL_SUBMIT = Literal["cancel_submit"]
@@ -42,6 +43,13 @@ class ResolveFormBase(form.Form):
             return None
         return value
 
+    # Each form has its own result_subject, so the field isn't on this class
+    @pydantic.field_validator("result_subject", check_fields=False)
+    @classmethod
+    def subject_on_one_line(cls, value: str) -> str:
+        validation.validate_email_subject(value)
+        return value
+
     @pydantic.model_validator(mode="after")
     def _validate_recipients(self) -> Self:
         util.validate_no_duplicate_recipients([*self.email_cc, *self.email_bcc])
@@ -50,6 +58,7 @@ class ResolveFormBase(form.Form):
 
 class CancelSubmitForm(ResolveFormBase):
     variant: CANCEL_SUBMIT = form.value(CANCEL_SUBMIT)
+    result_subject: str = form.label("Subject", widget=form.Widget.TEXT, required=True)
     email_body: str = form.label("Email body", widget=form.Widget.TEXTAREA, max_length=100_000, required=True)
     confirm_cancel: Literal["CONFIRM"] = form.label(
         "Confirm",
@@ -75,7 +84,12 @@ class SecondRoundForm(form.Form):
 
 class SubmitForm(ResolveFormBase):
     variant: SUBMIT = form.value(SUBMIT)
-    result_subject: str = form.label("Subject", widget=form.Widget.TEXT, default="", readonly=True)
+    result_subject: str = form.label(
+        "Subject",
+        "{{RESOLUTION}} is a placeholder - it will be replaced with the vote result you select when the email is sent.",
+        widget=form.Widget.TEXT,
+        required=True,
+    )
     email_body: str = form.label(
         "Body",
         "{{OUTCOME}} is a placeholder - it will be replaced with the vote result you select when the email is sent.",

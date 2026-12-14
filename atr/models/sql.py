@@ -1396,6 +1396,10 @@ Thanks,
         return "[VOTE] Release {{PROJECT_NAME}} {{VERSION}}"
 
     @property
+    def policy_finish_vote_subject_default(self) -> str:
+        return "[RESULT] [VOTE] Release {{PROJECT_NAME}} {{VERSION}} {{RESOLUTION}}"
+
+    @property
     def policy_finish_vote_default(self) -> str:
         return """Dear {{COMMITTEE}} participants,
 
@@ -1503,6 +1507,12 @@ Sincerely,
         if ((policy := self.release_policy) is None) or (policy.start_vote_template == ""):
             return self.policy_start_vote_default
         return policy.start_vote_template
+
+    @property
+    def policy_finish_vote_subject(self) -> str:
+        if ((policy := self.release_policy) is None) or (policy.finish_vote_subject == ""):
+            return self.policy_finish_vote_subject_default
+        return policy.finish_vote_subject
 
     @property
     def policy_finish_vote_template_url(self) -> str:
@@ -1839,6 +1849,7 @@ CYCLE_OVERRIDE_FIELDS: Final[frozenset[str]] = frozenset(
         "announce_release_template_url",
         "auto_archive_prior_release",
         "download_path_suffix",
+        "finish_vote_subject",
         "finish_vote_template",
         "finish_vote_template_url",
         "license_check_mode",
@@ -2749,6 +2760,7 @@ class ReleasePolicy(sqlmodel.SQLModel, table=True):
     start_vote_subject: str = sqlmodel.Field(default="")
     start_vote_template: str = sqlmodel.Field(default="")
     start_vote_template_url: str = sqlmodel.Field(default="")
+    finish_vote_subject: str = sqlmodel.Field(default="")
     finish_vote_template: str = sqlmodel.Field(default="")
     finish_vote_template_url: str = sqlmodel.Field(default="")
     announce_release_subject: str = sqlmodel.Field(default="")
@@ -2798,6 +2810,7 @@ class ReleasePolicy(sqlmodel.SQLModel, table=True):
             start_vote_subject=self.start_vote_subject,
             start_vote_template=self.start_vote_template,
             start_vote_template_url=self.start_vote_template_url,
+            finish_vote_subject=self.finish_vote_subject,
             finish_vote_template=self.finish_vote_template,
             finish_vote_template_url=self.finish_vote_template_url,
             announce_release_subject=self.announce_release_subject,

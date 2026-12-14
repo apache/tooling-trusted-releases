@@ -170,6 +170,8 @@ async def selected(
                 additional_cc=submit_form.email_cc,
                 additional_bcc=submit_form.email_bcc,
                 early_reason=submit_form.early_reason if isinstance(submit_form, shared.resolve.SubmitForm) else "",
+                # The writer fills in {{RESOLUTION}} and the other subject variables
+                result_subject=submit_form.result_subject.strip(),
             )
     except storage.AccessError as e:
         return await session.redirect(

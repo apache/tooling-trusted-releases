@@ -344,8 +344,11 @@ async def selected(  # noqa: C901
     if not is_security_team:
         skip.append("security_override")
 
-    if form_cls is shared.resolve.SubmitForm:
-        defaults["result_subject"] = tabulate.vote_result_subject(release.project, release.version, "{{OUTCOME}}")
+    # A cancel-only form already knows the result, so its subject has it filled in
+    subject_template = (await interaction.release_settings(release)).policy_finish_vote_subject
+    defaults["result_subject"] = construct.finish_vote_subject(
+        subject_template, release.project, release.version, "cancelled" if cancel_only else ""
+    )
 
     pre_submit: htm.Element | None = None
     if (not binding_sufficient) and (pass_fail_allowed or bypass_active):
