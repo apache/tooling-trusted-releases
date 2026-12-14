@@ -100,7 +100,7 @@ repos:
 #        - --profile=jinja
 #        - --reformat
 - repo: https://github.com/thibaudcolas/pre-commit-stylelint
-  rev: 2396e2ed32cb8dda1f2bf1414e2aff8eb47e3f0b  # frozen: v18.1.0
+  rev: 15ad78bc9325f6f9490f98a786dc2a1e7d5ffb3e  # frozen: v18.2.0
   hooks:
     - id: stylelint
       additional_dependencies: ['stylelint@16.14.1', 'stylelint-config-standard@37.0.0']
@@ -131,7 +131,7 @@ repos:
         - '--ignore-vuln'
         - 'PYSEC-2026-4406'
 - repo: https://github.com/oxc-project/mirrors-oxlint
-  rev: 092bf9c55e3f53ebe8a4729b28258b7fcf9adaf0  # frozen: v1.95.0
+  rev: 8f952d8d1d0fd09754f0c65016fecfaa4ed9d132  # frozen: v1.97.0
   hooks:
     - id: oxlint
       name: lint JS files with Oxlint
@@ -145,7 +145,7 @@ repos:
         - --deny=pedantic
         - --allow=unicorn/prefer-query-selector
 - repo: https://github.com/biomejs/pre-commit
-  rev: 53e7cebd064fffb1ad6fe11d5309e5348017ae32  # frozen: v2.6.9
+  rev: 3ca35879979221bf1f403d65f2243655a4da388f  # frozen: v2.6.10
   hooks:
     - id: biome-format
       name: format JS files with Biome
