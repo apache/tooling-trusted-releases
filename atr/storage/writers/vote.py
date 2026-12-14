@@ -32,6 +32,7 @@ import atr.db.interaction as interaction
 import atr.errors as errors
 import atr.log as log
 import atr.mail as mail
+import atr.models as models
 import atr.models.args as args
 import atr.models.results as results
 import atr.models.safe as safe
@@ -375,6 +376,42 @@ class ReleaseManager(CommitteeParticipant):
         self.__asf_uid = asf_uid
         self.__committee_key = committee_key
 
+    async def identify(
+        self,
+        project_key: safe.ProjectKey,
+        version_key: safe.VersionKey,
+        asf_eid: str,
+        voter_asf_uid: safe.AsfUid | None,
+    ) -> None:
+        checked_state = None
+        if voter_asf_uid is not None:
+            checked_state = await self.__check_identification(project_key, version_key, asf_eid, voter_asf_uid)
+        release = await self.__email_vote_release(project_key, version_key, "identified")
+        if (checked_state is not None) and (await self.__identification_state(release) != checked_state):
+            raise storage.AccessError("The vote changed while ATR was checking it, please try again", status=409)
+        via = sql.validate_instrumented_attribute
+        if voter_asf_uid is None:
+            await self.__data.execute(
+                sqlmodel.delete(sql.VoteIdentification).where(
+                    via(sql.VoteIdentification.release_key) == release.key,
+                    via(sql.VoteIdentification.asf_eid) == asf_eid,
+                )
+            )
+        else:
+            await self.__data.merge(
+                sql.VoteIdentification(
+                    release_key=release.key, asf_eid=asf_eid, voter_asf_uid=str(voter_asf_uid), asf_uid=self.__asf_uid
+                )
+            )
+        await self.__data.commit()
+        self.__write_as.append_to_audit_log(
+            asf_uid=self.__asf_uid,
+            project_key=str(project_key),
+            version_key=str(version_key),
+            asf_eid=asf_eid,
+            voter_asf_uid=str(voter_asf_uid) if (voter_asf_uid is not None) else None,
+        )
+
     async def interpret(
         self,
         project_key: safe.ProjectKey,
@@ -382,18 +419,7 @@ class ReleaseManager(CommitteeParticipant):
         asf_eid: str,
         choice: sql.VoteChoice | None,
     ) -> None:
-        await self.__data.begin_immediate()
-        self.__data.expire_all()
-        release = await self.__data.release(
-            project_key=str(project_key),
-            version=str(version_key),
-            phase=sql.ReleasePhase.RELEASE_CANDIDATE,
-            _project_release_policy=True,
-        ).demand(storage.AccessError("Release not found", status=404))
-        storage.ensure_project_active(release.project)
-        self.__write.ensure_release_writable(release)
-        if release.effective_vote_mode != sql.VoteMode.EMAIL:
-            raise storage.AccessError("Votes can only be interpreted in Email mode", status=409)
+        release = await self.__email_vote_release(project_key, version_key, "interpreted")
         via = sql.validate_instrumented_attribute
         if choice is None:
             await self.__data.execute(
@@ -1398,6 +1424,37 @@ class ReleaseManager(CommitteeParticipant):
         )
         return f"First round vote {outcome}. The second round vote already running on {email_to} was cancelled too"
 
+    async def __check_identification(
+        self, project_key: safe.ProjectKey, version_key: safe.VersionKey, asf_eid: str, voter_asf_uid: safe.AsfUid
+    ) -> tuple[int | None, frozenset[tuple[str, str]]]:
+        release = await self.__data.release(
+            project_key=str(project_key),
+            version=str(version_key),
+            phase=sql.ReleasePhase.RELEASE_CANDIDATE,
+            _project=True,
+            _committee=True,
+            _release_policy=True,
+            _project_release_policy=True,
+        ).demand(storage.AccessError("Release not found", status=404))
+        self.__ensure_email_vote_editable(release, "identified")
+        state = await self.__identification_state(release)
+        vote_task = await interaction.release_current_vote_task(release, self.__data)
+        details = await self.__email_vote_details(release, vote_task, dict(state[1]))
+        await self.__data.rollback()
+        if details is None:
+            raise storage.AccessError(
+                "ATR could not read the vote thread, so it cannot check this identification", status=503
+            )
+        if asf_eid not in {vote.asf_eid for vote in details.votes.values()}:
+            raise storage.AccessError("This email is not a vote in the current tally", status=409)
+        other_vote = details.votes.get(str(voter_asf_uid))
+        if (other_vote is not None) and (other_vote.asf_eid != asf_eid):
+            raise storage.AccessError(
+                f"{voter_asf_uid} already has a vote in this tally, so this email cannot be identified as theirs",
+                status=409,
+            )
+        return state
+
     async def __early_completion_reason(
         self,
         committee: sql.Committee,
@@ -1443,17 +1500,36 @@ class ReleaseManager(CommitteeParticipant):
             )
         return early_task.task_args["email_to"], early_mid
 
-    async def __email_vote_passes(self, release: sql.Release, vote_task: sql.Task) -> bool:
+    async def __email_vote_details(
+        self, release: sql.Release, vote_task: sql.Task | None, identifications: dict[str, str] | None = None
+    ) -> models.tabulate.VoteDetails | None:
         archive_url = await self.__resolved_vote_thread_url(vote_task)
         if archive_url is None:
-            return False
+            return None
         thread_id = archive_url.split("/")[-1]
         try:
             committee = await tabulate.vote_committee(thread_id, release)
-            details = await tabulate.vote_details(committee, thread_id, release)
+            return await tabulate.vote_details(committee, thread_id, release, identifications=identifications)
         except util.FetchError, ValueError:
-            return False
-        return details.passed
+            return None
+
+    async def __email_vote_passes(self, release: sql.Release, vote_task: sql.Task) -> bool:
+        details = await self.__email_vote_details(release, vote_task)
+        return (details is not None) and details.passed
+
+    async def __email_vote_release(
+        self, project_key: safe.ProjectKey, version_key: safe.VersionKey, verb: str
+    ) -> sql.Release:
+        await self.__data.begin_immediate()
+        self.__data.expire_all()
+        release = await self.__data.release(
+            project_key=str(project_key),
+            version=str(version_key),
+            phase=sql.ReleasePhase.RELEASE_CANDIDATE,
+            _project_release_policy=True,
+        ).demand(storage.AccessError("Release not found", status=404))
+        self.__ensure_email_vote_editable(release, verb)
+        return release
 
     async def __enqueue_automatic_svn_publish(
         self,
@@ -1496,6 +1572,12 @@ class ReleaseManager(CommitteeParticipant):
             return f"Automatic SVN publish was not queued: {exc}"
         return None
 
+    def __ensure_email_vote_editable(self, release: sql.Release, verb: str) -> None:
+        storage.ensure_project_active(release.project)
+        self.__write.ensure_release_writable(release)
+        if release.effective_vote_mode != sql.VoteMode.EMAIL:
+            raise storage.AccessError(f"Votes can only be {verb} in Email mode", status=409)
+
     async def __ensure_second_round_values(self, release: sql.Release, asf_fullname: str, vote_duration: int) -> None:
         """Refuse a podling's first round if its second round email couldn't be built.
 
@@ -1521,6 +1603,12 @@ class ReleaseManager(CommitteeParticipant):
         except construct.NoValueError as e:
             message = f"The second round vote email is built from the project's templates. {e}"
             raise storage.AccessError(message, status=409) from e
+
+    async def __identification_state(self, release: sql.Release) -> tuple[int | None, frozenset[tuple[str, str]]]:
+        identifications = await self.__data.vote_identification(release_key=release.key).all()
+        return release.current_vote_seq, frozenset(
+            (identification.asf_eid, identification.voter_asf_uid) for identification in identifications
+        )
 
     async def __pass_first_round(
         self,

@@ -1475,6 +1475,29 @@ class Session(sqlalchemy.ext.asyncio.AsyncSession):
 
         return Query(self, query)
 
+    def vote_identification(
+        self,
+        release_key: Opt[str] = NOT_SET,
+        asf_eid: Opt[str] = NOT_SET,
+        voter_asf_uid: Opt[str] = NOT_SET,
+        asf_uid: Opt[str] = NOT_SET,
+        created: Opt[datetime.datetime] = NOT_SET,
+    ) -> Query[sql.VoteIdentification]:
+        query = sqlmodel.select(sql.VoteIdentification)
+
+        if is_defined(release_key):
+            query = query.where(sql.VoteIdentification.release_key == release_key)
+        if is_defined(asf_eid):
+            query = query.where(sql.VoteIdentification.asf_eid == asf_eid)
+        if is_defined(voter_asf_uid):
+            query = query.where(sql.VoteIdentification.voter_asf_uid == voter_asf_uid)
+        if is_defined(asf_uid):
+            query = query.where(sql.VoteIdentification.asf_uid == asf_uid)
+        if is_defined(created):
+            query = query.where(sql.VoteIdentification.created == created)
+
+        return Query(self, query)
+
     def vote_interpretation(
         self,
         release_key: Opt[str] = NOT_SET,

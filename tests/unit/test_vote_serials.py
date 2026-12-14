@@ -378,6 +378,63 @@ async def test_expedited_vote_mode_constraint(sqlite_sessionmaker, update, exped
 
 
 @pytest.mark.asyncio
+async def test_identify_records_replaces_and_resets(sqlite_sessionmaker) -> None:
+    project_key = safe.ProjectKey("project")
+    version_key = safe.VersionKey("1.0.0")
+
+    async with sqlite_sessionmaker() as data:
+        await _seed_release(data, phase=sql.ReleasePhase.RELEASE_CANDIDATE, vote_mode=sql.VoteMode.EMAIL)
+        writer = _member_writer_with_data(data, SimpleNamespace(append_to_audit_log=mock.MagicMock()))
+        details = SimpleNamespace(votes={"jane@example.com": SimpleNamespace(asf_eid="eid")})
+        writer._ReleaseManager__email_vote_details = mock.AsyncMock(return_value=details)
+
+        await writer.identify(project_key, version_key, "eid", safe.AsfUid("alice"))
+        await writer.identify(project_key, version_key, "eid", safe.AsfUid("bob"))
+        identification = (await data.execute(sqlmodel.select(sql.VoteIdentification))).scalar_one()
+        assert identification.voter_asf_uid == "bob"
+        assert identification.asf_uid == "chair"
+
+        await writer.identify(project_key, version_key, "eid", None)
+        assert (await data.execute(sqlmodel.select(sql.VoteIdentification))).all() == []
+
+
+@pytest.mark.asyncio
+async def test_identify_rejects_a_voter_who_already_has_a_vote(sqlite_sessionmaker) -> None:
+    async with sqlite_sessionmaker() as data:
+        await _seed_release(data, phase=sql.ReleasePhase.RELEASE_CANDIDATE, vote_mode=sql.VoteMode.EMAIL)
+        writer = _member_writer_with_data(data, SimpleNamespace(append_to_audit_log=mock.MagicMock()))
+        details = SimpleNamespace(
+            votes={"jane@example.com": SimpleNamespace(asf_eid="eid"), "dave": SimpleNamespace(asf_eid="other")}
+        )
+        writer._ReleaseManager__email_vote_details = mock.AsyncMock(return_value=details)
+
+        with pytest.raises(storage.AccessError):
+            await writer.identify(safe.ProjectKey("project"), safe.VersionKey("1.0.0"), "eid", safe.AsfUid("dave"))
+        assert (await data.execute(sqlmodel.select(sql.VoteIdentification))).all() == []
+
+
+@pytest.mark.asyncio
+async def test_identify_rejects_when_identifications_change_during_the_check(sqlite_sessionmaker) -> None:
+    async with sqlite_sessionmaker() as data:
+        await _seed_release(data, phase=sql.ReleasePhase.RELEASE_CANDIDATE, vote_mode=sql.VoteMode.EMAIL)
+        writer = _member_writer_with_data(data, SimpleNamespace(append_to_audit_log=mock.MagicMock()))
+
+        async def _details_after_another_identification(_release, _vote_task, _identifications):
+            data.add(
+                sql.VoteIdentification(release_key="project-1.0.0", asf_eid="other", voter_asf_uid="dave", asf_uid="rm")
+            )
+            await data.commit()
+            return SimpleNamespace(votes={"jane@example.com": SimpleNamespace(asf_eid="eid")})
+
+        writer._ReleaseManager__email_vote_details = _details_after_another_identification
+
+        with pytest.raises(storage.AccessError):
+            await writer.identify(safe.ProjectKey("project"), safe.VersionKey("1.0.0"), "eid", safe.AsfUid("dave"))
+        identification = (await data.execute(sqlmodel.select(sql.VoteIdentification))).scalar_one()
+        assert identification.asf_eid == "other"
+
+
+@pytest.mark.asyncio
 async def test_interpret_records_replaces_and_resets(sqlite_sessionmaker) -> None:
     project_key = safe.ProjectKey("project")
     version_key = safe.VersionKey("1.0.0")

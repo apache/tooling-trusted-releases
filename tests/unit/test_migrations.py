@@ -145,6 +145,10 @@ _ROWS = {
         " VALUES ('p', 'tools', '1.0.0', '[\"p/tools-1.0.0/tools-1.0.0-src.zip\"]',"
         " '2026-12-01 00:00:00.000000', '2026-12-01 00:00:00.000000')",
     ),
+    "0160": (
+        "INSERT INTO voteidentification (release_key, asf_eid, voter_asf_uid, asf_uid, created)"
+        " VALUES ('p-1', 'eid', 'v', 'u', '2026-01-01 00:00:00')",
+    ),
 }
 
 _INSERT_COMMITTEE = (

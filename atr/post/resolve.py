@@ -29,6 +29,42 @@ import atr.web as web
 
 
 @post.typed
+async def identify(
+    session: web.Committer,
+    _resolve_identify: Literal["resolve/identify"],
+    project_key: safe.ProjectKey,
+    version_key: safe.VersionKey,
+    identify_form: shared.resolve.IdentifyForm,
+) -> web.WerkzeugResponse:
+    try:
+        voter_asf_uid = safe.AsfUid(identify_form.voter_asf_uid) if identify_form.voter_asf_uid else None
+    except ValueError as e:
+        return await session.redirect(
+            get.resolve.selected,
+            error=str(e),
+            project_key=str(project_key),
+            version_key=str(version_key),
+        )
+    try:
+        async with storage.write() as write:
+            warm = await write.as_project_release_manager(project_key)
+            await warm.vote.identify(project_key, version_key, identify_form.asf_eid, voter_asf_uid)
+    except storage.AccessError as e:
+        return await session.redirect(
+            get.resolve.selected,
+            error=str(e),
+            project_key=str(project_key),
+            version_key=str(version_key),
+        )
+    return await session.redirect(
+        get.resolve.selected,
+        project_key=str(project_key),
+        version_key=str(version_key),
+        success=f"Vote identified as {voter_asf_uid}" if (voter_asf_uid is not None) else "Vote identification reset",
+    )
+
+
+@post.typed
 async def interpret(
     session: web.Committer,
     _resolve_interpret: Literal["resolve/interpret"],

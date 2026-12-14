@@ -202,7 +202,44 @@
         <tbody>
           {% for asf_uid, vote_detail in tabulated_votes.items() %}
             <tr>
-              <td class="atr-nowrap">{{ vote_detail.asf_uid_or_email }}</td>
+              <td class="atr-nowrap">
+                {{ vote_detail.asf_uid_or_email }}
+                {% set identification = identifications.get(vote_detail.asf_eid) %}
+                {% if identification and (identification.voter_asf_uid == vote_detail.asf_uid_or_email) %}
+                  <div class="d-block small text-muted">{{ vote_detail.from_email }}</div>
+                  <div class="d-block small text-muted">identified by {{ identification.asf_uid }}</div>
+                  <form method="post"
+                        action="{{ as_url(post.resolve.identify, project_key=release.project.key, version_key=release.version) }}"
+                        class="mb-0">
+                    {{ csrf_input_fn()|safe }}
+
+                    <input type="hidden" name="asf_eid" value="{{ vote_detail.asf_eid }}" />
+                    <button type="submit"
+                            name="voter_asf_uid"
+                            value=""
+                            class="btn btn-sm btn-outline-secondary mt-1">Reset</button>
+                  </form>
+                {% elif vote_detail.asf_uid_or_email == vote_detail.from_email %}
+                  <form method="post"
+                        action="{{ as_url(post.resolve.identify, project_key=release.project.key, version_key=release.version) }}"
+                        class="mt-1 mb-0">
+                    {{ csrf_input_fn()|safe }}
+
+                    <input type="hidden" name="asf_eid" value="{{ vote_detail.asf_eid }}" />
+                    <div class="input-group input-group-sm flex-nowrap">
+                      <input type="text"
+                             name="voter_asf_uid"
+                             class="form-control"
+                             placeholder="ASF UID"
+                             aria-label="ASF UID of the voter"
+                             size="8"
+                             maxlength="256"
+                             required />
+                      <button type="submit" class="btn btn-outline-secondary">Identify</button>
+                    </div>
+                  </form>
+                {% endif %}
+              </td>
               <td class="atr-nowrap">{{ vote_detail.name }}</td>
               <td class="atr-nowrap text-center {% if vote_detail.status.value == 'Binding' %}fw-bold{% endif %} {% if vote_detail.vote.value == 'Yes' %}atr-green{% elif vote_detail.vote.value == 'No' %}atr-red{% endif %}">
                 {{ vote_detail.fraction or vote_detail.vote.value }}
@@ -252,6 +289,7 @@
           Some votes came from email addresses that are not linked to an ASF account, so ATR shows them as Contributor.
           If any of these voters are committers, ask them to link the address shown above to their account at
           <a href="https://id.apache.org/">id.apache.org</a>, then reload this page.
+          If you know who sent a vote, you can also enter their ASF UID, which records a temporary override for this tally only.
         </div>
       {% endif %}
       {% if summary %}

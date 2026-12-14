@@ -140,6 +140,7 @@ _BROWSABLE_MODELS: Final[tuple[type[sqlmodel.SQLModel], ...]] = (
     sql.User,
     sql.UserSession,
     sql.VoteCounter,
+    sql.VoteIdentification,
     sql.VoteInterpretation,
     sql.WorkflowJti,
     sql.WorkflowJwt,

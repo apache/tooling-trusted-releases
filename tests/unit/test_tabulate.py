@@ -320,6 +320,41 @@ def test_vote_result_subject_formats_result_before_vote() -> None:
 
 
 @pytest.mark.asyncio
+async def test_votes_applies_identification_to_unlinked_senders_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def _thread_messages(
+        _thread_id: str, *, strict: bool = False, source: bool = False
+    ) -> AsyncIterator[tuple[str, dict[str, object]]]:
+        for from_raw, mid, body in (
+            ("Jane Doe <jane@example.com>", "jane-1", "-1\n"),
+            ("Voter <one@apache.org>", "one", "+1\n"),
+            ("Jane Doe <jane@example.com>", "jane-2", "+1\n"),
+            ("Shared Mailbox <jane@example.com>", "jane-3", "0\n"),
+        ):
+            message = _vote_message(from_raw=from_raw, message_id=f"<{mid}@mail>", archive_mid=mid, epoch="1")
+            message["body"] = body
+            yield mid, message
+
+    committee = sql.Committee(key="example", committee_members=["jdoe", "one"], committers=["jdoe", "one"])
+    monkeypatch.setattr(tabulate.config, "is_dev_environment", lambda: False)
+    monkeypatch.setattr(
+        tabulate.cache, "email_uid_view_or_live", mock.AsyncMock(return_value=tabulate.cache.EmailUidLookup({}))
+    )
+    monkeypatch.setattr(tabulate.util, "thread_messages", _thread_messages)
+
+    _start_unixtime, tabulated_votes = await tabulate.votes(
+        committee,
+        "0123456789abcdef0123456789abcdef",
+        identifications={"jane-2": "jdoe", "one": "jdoe"},
+    )
+
+    assert set(tabulated_votes) == {"jdoe", "one", "jane@example.com"}
+    assert tabulated_votes["jdoe"].status == models_tabulate.VoteStatus.BINDING
+    assert tabulated_votes["jdoe"].vote == models_tabulate.Vote.YES
+    assert tabulated_votes["jdoe"].updated
+    assert tabulated_votes["jane@example.com"].status == models_tabulate.VoteStatus.CONTRIBUTOR
+
+
+@pytest.mark.asyncio
 async def test_votes_applies_interpretation_to_its_email_only(monkeypatch: pytest.MonkeyPatch) -> None:
     async def _thread_messages(
         _thread_id: str, *, strict: bool = False, source: bool = False

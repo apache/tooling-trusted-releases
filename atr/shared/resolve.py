@@ -59,6 +59,11 @@ class CancelSubmitForm(ResolveFormBase):
     vote_result: Literal["Cancelled"] = form.label("Vote result", default="Cancelled", widget=form.Widget.HIDDEN)
 
 
+class IdentifyForm(form.Form):
+    asf_eid: str = form.label("Email", widget=form.Widget.HIDDEN, max_length=256)
+    voter_asf_uid: str = form.label("ASF UID", default="", max_length=256)
+
+
 class InterpretForm(form.Form):
     asf_eid: str = form.label("Email", widget=form.Widget.HIDDEN, max_length=256)
     choice: Literal["+1", "0", "-1", ""] = form.label("Vote", widget=form.Widget.HIDDEN)

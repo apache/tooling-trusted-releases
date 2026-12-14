@@ -115,12 +115,19 @@ async def vote_details(
     release: sql.Release,
     *,
     excluded_message_ids: set[str] | None = None,
+    identifications: dict[str, str] | None = None,
 ) -> models.tabulate.VoteDetails:
+    if identifications is None:
+        identifications = {
+            identification.asf_eid: identification.voter_asf_uid
+            for identification in await interaction.vote_identifications(release.key)
+        }
     interpretations = await interaction.vote_interpretations(release.key)
     start_unixtime, tabulated_votes = await votes(
         committee,
         thread_id,
         excluded_message_ids=excluded_message_ids,
+        identifications=identifications,
         interpretations={interpretation.asf_eid: interpretation.choice for interpretation in interpretations},
         ballot_choices=await interaction.ballot_email_choices(release.key),
     )
@@ -230,6 +237,7 @@ async def votes(  # noqa: C901
     thread_id: str,
     *,
     excluded_message_ids: set[str] | None = None,
+    identifications: dict[str, str] | None = None,
     interpretations: dict[str, sql.VoteChoice] | None = None,
     ballot_choices: dict[tuple[str, str], sql.VoteChoice] | None = None,
 ) -> tuple[int | None, dict[str, models.tabulate.VoteEmail]]:
@@ -265,6 +273,8 @@ async def votes(  # noqa: C901
         ok, name, from_email_lower, asf_uid = _vote_identity(from_raw, email_to_uid, list_raw, cc, received_spf)
         if not ok:
             continue
+        if asf_uid is None:
+            asf_uid = (identifications or {}).get(msg.get("mid", ""))
 
         if asf_uid is not None:
             asf_uid_or_email = asf_uid
@@ -297,6 +307,10 @@ async def votes(  # noqa: C901
         if (fraction is not None) and (status == models.tabulate.VoteStatus.BINDING):
             status = models.tabulate.VoteStatus.FRACTIONAL
         quotation = " // ".join([c[1] for c in castings])
+        updated = asf_uid_or_email in tabulated_votes
+        if (asf_uid_or_email != from_email_lower) and (from_email_lower in tabulated_votes):
+            del tabulated_votes[from_email_lower]
+            updated = True
 
         vote_email = models.tabulate.VoteEmail(
             name=name,
@@ -308,7 +322,7 @@ async def votes(  # noqa: C901
             vote=vote_cast,
             fraction=fraction,
             quotation=quotation,
-            updated=asf_uid_or_email in tabulated_votes,
+            updated=updated,
         )
         tabulated_votes[asf_uid_or_email] = vote_email
     end = time.perf_counter_ns()
