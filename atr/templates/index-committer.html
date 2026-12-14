@@ -143,6 +143,11 @@
                       <span class="atr-phase-three atr-phase-label">{{ phase_labels[2] }}</span>
                     {% endif %}
                   </div>
+                  {% if releases_people[release.key] %}
+                    <div class="small text-muted mt-2">
+                      <i class="bi bi-person me-1" aria-hidden="true"></i>{{ releases_people[release.key]|join(", ") }}
+                    </div>
+                  {% endif %}
                 </div>
               </div>
             </a>

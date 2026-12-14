@@ -109,6 +109,32 @@ async def test_index_groups_releases_and_completed_flags(
             )
         )
         await data.commit()
+        for release_key, uid, day in [
+            ("alpha-1.0.0", "example.starter", 1),
+            ("alpha-1.0.0", "system", 2),
+            ("alpha-1.0.0", "example.uploader", 4),
+            ("alpha-1.0.0", "example.starter", 5),
+            ("delta-1.0.0", "example.hidden", 1),
+        ]:
+            data.add(
+                sql.Revision(
+                    release_key=release_key,
+                    asfuid=uid,
+                    phase=sql.ReleasePhase.RELEASE_CANDIDATE_DRAFT,
+                    created=datetime.datetime(2026, 1, day, tzinfo=datetime.UTC),
+                )
+            )
+        data.add(
+            sql.Task(
+                task_type=sql.TaskType.VOTE_INITIATE,
+                task_args={},
+                asf_uid="example.vote",
+                project_key="alpha",
+                version_key="1.0.0",
+                added=datetime.datetime(2026, 1, 3, tzinfo=datetime.UTC),
+            )
+        )
+        await data.commit()
 
     render = mock.AsyncMock(return_value="")
     monkeypatch.setattr(sessions, "read", mock.AsyncMock(return_value=sql.UserSession(uid="alice")))
@@ -129,3 +155,6 @@ async def test_index_groups_releases_and_completed_flags(
     assert by_key["beta"]["completed_releases"] is False
     assert by_key["delta"]["active_releases"] == []
     assert by_key["delta"]["completed_releases"] is False
+    assert render.await_args.kwargs["releases_people"] == {
+        "alpha-1.0.0": ["example.starter", "example.vote", "example.uploader"]
+    }

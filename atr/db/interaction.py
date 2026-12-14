@@ -29,6 +29,7 @@ import sqlmodel
 
 import atr.attestable as attestable
 import atr.config as config
+import atr.constants as constants
 import atr.cycles as cycles
 import atr.db as db
 import atr.errors as errors
@@ -1327,6 +1328,36 @@ async def releases_in_progress_count_by_project(data: db.Session) -> dict[str, i
         .group_by(via(sql.Release.project_key))
     )
     return {project_key: count for project_key, count in await data.execute(query)}
+
+
+async def releases_people(releases: Sequence[sql.Release]) -> dict[str, list[str]]:
+    if not releases:
+        return {}
+    via = sql.validate_instrumented_attribute
+    keys = [release.key for release in releases]
+    revisions = (
+        sqlmodel.select(via(sql.Release.key), via(sql.Revision.asfuid), via(sql.Revision.created))
+        .join(sql.Revision, via(sql.Revision.release_key) == via(sql.Release.key))
+        .where(via(sql.Release.key).in_(keys))
+    )
+    votes = (
+        sqlmodel.select(via(sql.Release.key), via(sql.Task.asf_uid), via(sql.Task.added))
+        .join(
+            sql.Task,
+            sqlalchemy.and_(
+                via(sql.Task.project_key) == via(sql.Release.project_key),
+                via(sql.Task.version_key) == via(sql.Release.version),
+            ),
+        )
+        .where(via(sql.Release.key).in_(keys), via(sql.Task.task_type) == sql.TaskType.VOTE_INITIATE)
+    )
+    async with db.session() as data:
+        rows = [*(await data.execute(revisions)).all(), *(await data.execute(votes)).all()]
+    people: dict[str, list[str]] = {key: [] for key in keys}
+    for key, uid, _when in sorted(rows, key=lambda row: row[2]):
+        if uid and (uid != constants.SYSTEM_SERVICE_UID) and (uid not in people[key]):
+            people[key].append(uid)
+    return people
 
 
 def task_mid_get(latest_vote_task: sql.Task) -> str | None:

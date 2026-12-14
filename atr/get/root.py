@@ -25,6 +25,7 @@ import sqlmodel
 import atr.blueprints.get as get
 import atr.config as config
 import atr.db as db
+import atr.db.interaction as interaction
 import atr.htm as htm
 import atr.log as log
 import atr.models.sql as sql
@@ -114,12 +115,14 @@ async def index(_session: web.Public, _root: Literal[""]) -> quart_response.Resp
             completed_keys = set((await data.execute(completed_stmt)).scalars().all())
 
         all_projects = []
+        visible_releases: list[sql.Release] = []
         for project in user_projects:
             active_releases = releases_by_project.get(project.key, [])
             for release in active_releases:
                 db.set_committed_value(release, "project", project)
             if not user.can_view_embargoed_release(project.committee, uid, is_member=session_data.is_member):
                 active_releases = [r for r in active_releases if (not r.is_embargoed)]
+            visible_releases.extend(active_releases)
             all_projects.append(
                 {
                     "project": project,
@@ -134,6 +137,7 @@ async def index(_session: web.Public, _root: Literal[""]) -> quart_response.Resp
             phase_sequence=phase_sequence,
             phase_index_map=phase_index_map,
             format_datetime=util.format_datetime,
+            releases_people=await interaction.releases_people(visible_releases),
         )
 
     # Public view
