@@ -183,6 +183,9 @@ async def selected(  # noqa: C901
     email_context_summary = _email_context_summary_rows(details.votes) if (details is not None) else []
     interpretations = await interaction.vote_interpretations(release.key)
     interpreted_by = {interpretation.asf_eid: interpretation.asf_uid for interpretation in interpretations}
+    unlinked_addresses = (details is not None) and any(
+        (vote.asf_uid_or_email == vote.from_email) for vote in details.votes.values()
+    )
 
     defaults: dict[str, object] = {
         "vote_mode": release.effective_vote_mode,
@@ -418,6 +421,7 @@ async def selected(  # noqa: C901
         email_context_summary=email_context_summary,
         email_context_votes=email_context_votes,
         interpreted_by=interpreted_by,
+        unlinked_addresses=unlinked_addresses,
         trusted_ballots=trusted_ballot_rows,
         trusted_has_vote_serial=trusted_has_vote_serial,
         trusted_outcome=trusted_outcome,
