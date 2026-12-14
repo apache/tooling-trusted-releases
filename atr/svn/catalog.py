@@ -143,6 +143,7 @@ async def catalogue_commit(commit: dict) -> None:
         return
     date = _commit_date(commit)
     revision = _revision(commit)
+    committer = _committer(commit)
     # Resolve against ATR's projects in a read session first, so decomposition and
     # project lookups stay out of the storage writer
     async with db.session() as data:
@@ -154,10 +155,10 @@ async def catalogue_commit(commit: dict) -> None:
     # that only depends on having seen the release, not on having recorded it
     async with storage.write_as_system(storage.WriteAsDistCatalogService) as wadcs:
         if config.get().DIST_CATALOG_WRITE:
-            seen, retired = await _apply_changes(wadcs, releases, supersessions, archives, date)
+            seen, retired = await _apply_changes(wadcs, releases, supersessions, archives, date, revision, committer)
             await _drop_catalogued_held(wadcs, rules, added)
-            await _hold(wadcs, held, date)
-            await _join_held(wadcs, joinable)
+            await _hold(wadcs, held, date, revision, committer)
+            await _join_held(wadcs, joinable, revision, committer)
             await _archive_held(wadcs, changes.deleted_dirs, changes.removed_files, date, revision)
             superseded_keys = {f"{s.project_key!s}-{s.version_key!s}" for s in supersessions}
         else:
@@ -186,15 +187,23 @@ async def catalogued_release(data: db.Session, project_key: str, version: str) -
     return min(matches, key=lambda match: match.key, default=None)
 
 
-def held_artifacts(area: str, subproject: str | None, version: str, files: list[str]) -> list[release.ArtifactInput]:
+def held_artifacts(
+    area: str, subproject: str | None, version: str, files: list[str], commits: dict[str, dict[str, int | str]]
+) -> list[release.ArtifactInput]:
     # The artifacts of a release held for review, from its stored paths, built the way a commit's
     # own files are so it's catalogued no differently once it has a project
     bundle = _held_bundle(area, subproject, version, files)
-    return _artifacts(bundle) if (bundle is not None) else []
+    return _with_commits(_artifacts(bundle), commits) if (bundle is not None) else []
 
 
 async def resolve_held(
-    rules: dist.DistRules, data: db.Session, area: str, subproject: str | None, version: str, files: list[str]
+    rules: dist.DistRules,
+    data: db.Session,
+    area: str,
+    subproject: str | None,
+    version: str,
+    files: list[str],
+    commits: dict[str, dict[str, int | str]],
 ) -> ResolvedRelease | None:
     # Where a release held for review would be catalogued were its commit read now: the project,
     # version and artifacts, by the same resolution a commit's own releases get. None when it
@@ -203,7 +212,10 @@ async def resolve_held(
     bundle = _held_bundle(area, subproject, version, files)
     if bundle is None:
         return None
-    return (await _resolve_release(rules, data, bundle)).catalogue
+    resolved = (await _resolve_release(rules, data, bundle)).catalogue
+    if resolved is None:
+        return None
+    return resolved._replace(artifacts=_with_commits(resolved.artifacts, commits))
 
 
 async def _any_on_dist(
@@ -225,6 +237,8 @@ async def _apply_changes(
     supersessions: list[_SupersededDraft],
     archives: list[_ResolvedArchive],
     date: datetime.datetime,
+    revision: int | None,
+    committer: str | None,
 ) -> tuple[list[ResolvedRelease], list[_ResolvedArchive]]:
     # An external publish overtook a draft ATR still held. Wipe the draft first, so
     # cataloguing the published release below finds a clear version rather than the
@@ -232,10 +246,15 @@ async def _apply_changes(
     superseded_failed = await _apply_supersessions(wadcs, supersessions)
     catalogued: list[ResolvedRelease] = []
     retired: list[_ResolvedArchive] = []
-    for project_key, version_key, artifacts in releases:
+    for project_key, version_key, resolved_artifacts in releases:
         if f"{project_key!s}-{version_key!s}" in superseded_failed:
             # The stale draft is still there, so cataloguing would only be skipped
             continue
+        # Files listed from a copied directory came in with this commit too
+        artifacts = [
+            dataclasses.replace(artifact, svn_revision=revision, svn_committer=committer)
+            for artifact in resolved_artifacts
+        ]
         try:
             error = await wadcs.release_catalogue_release(project_key, version_key, date, artifacts)
         except Exception:
@@ -386,6 +405,11 @@ async def _committed_by_atr(revision: object) -> bool:
         return False
 
 
+def _committer(commit: dict) -> str | None:
+    value = commit.get("committer")
+    return value if (isinstance(value, str) and value) else None
+
+
 def _companion(siblings: set[str], artifact: str, suffixes: tuple[str, ...]) -> str | None:
     for suffix in suffixes:
         if (artifact + suffix) in siblings:
@@ -488,13 +512,21 @@ async def _held_left_dist(
     return not await _any_on_dist(deciding, removed_dirs, removed_files, revision)
 
 
-async def _hold(wadcs: storage.WriteAsDistCatalogService, held: list[_ReleaseFiles], date: datetime.datetime) -> None:
+async def _hold(
+    wadcs: storage.WriteAsDistCatalogService,
+    held: list[_ReleaseFiles],
+    date: datetime.datetime,
+    revision: int | None,
+    committer: str | None,
+) -> None:
     # A release with no project to take it is kept for a person to file, so it isn't lost when
     # the commit that published it has gone by
     for rel_files in held:
         files = [f"{dirpath}/{name}" for dirpath, name, _ in rel_files.files]
         try:
-            await wadcs.dist_held_hold(rel_files.committee, rel_files.subproject, rel_files.version, files, date)
+            await wadcs.dist_held_hold(
+                rel_files.committee, rel_files.subproject, rel_files.version, files, date, revision, committer
+            )
         except Exception:
             log.exception(f"dist watcher failed to hold {_held_label(rel_files)} for review")
 
@@ -535,13 +567,20 @@ async def _joinable(without_source: list[_ReleaseFiles]) -> list[_ReleaseFiles]:
     return [b for b in without_source if (b.committee, b.subproject, b.version.lower()) in waiting]
 
 
-async def _join_held(wadcs: storage.WriteAsDistCatalogService, without_source: list[_ReleaseFiles]) -> None:
+async def _join_held(
+    wadcs: storage.WriteAsDistCatalogService,
+    without_source: list[_ReleaseFiles],
+    revision: int | None,
+    committer: str | None,
+) -> None:
     # Files added with no source beside them (binaries a day after the source, say) make no
     # release of their own, but they belong on one still waiting for a project
     for rel_files in without_source:
         files = [f"{dirpath}/{name}" for dirpath, name, _ in rel_files.files]
         try:
-            await wadcs.dist_held_join(rel_files.committee, rel_files.subproject, rel_files.version, files)
+            await wadcs.dist_held_join(
+                rel_files.committee, rel_files.subproject, rel_files.version, files, revision, committer
+            )
         except Exception:
             log.exception(f"dist watcher failed to add files to {_held_label(rel_files)} held for review")
 
@@ -978,6 +1017,24 @@ def _structural_changes(rules: dist.DistRules, changed: dict) -> _StructuralChan
         deleted_dirs=deleted_dirs,
         without_source=[bundle for bundle in added.values() if not bundle.has_source],
     )
+
+
+def _with_commits(
+    artifacts: list[release.ArtifactInput], commits: dict[str, dict[str, int | str]]
+) -> list[release.ArtifactInput]:
+    stamped: list[release.ArtifactInput] = []
+    for artifact in artifacts:
+        commit = commits.get(f"{artifact.download_path_suffix}/{artifact.artifact_path}", {})
+        revision = commit.get("revision")
+        committer = commit.get("committer")
+        stamped.append(
+            dataclasses.replace(
+                artifact,
+                svn_revision=revision if isinstance(revision, int) else None,
+                svn_committer=committer if isinstance(committer, str) else None,
+            )
+        )
+    return stamped
 
 
 def _airflow_bundle_area(rules: dist.DistRules, bundle: _ReleaseFiles) -> str | None:

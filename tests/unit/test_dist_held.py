@@ -143,13 +143,15 @@ async def test_holding_hands_the_writer_the_release_as_the_commit_wrote_it() -> 
     bundle.files.append(("incubator/casbin/jcasbin-2.0.0-incubating", "jcasbin-src.zip", classify.FileType.SOURCE))
     wadcs = mock.MagicMock()
     wadcs.dist_held_hold = mock.AsyncMock()
-    await catalog._hold(wadcs, [bundle], _RELEASED)
+    await catalog._hold(wadcs, [bundle], _RELEASED, 101, "alice")
     wadcs.dist_held_hold.assert_awaited_once_with(
         "casbin",
         "jcasbin",
         "2.0.0-incubating",
         ["incubator/casbin/jcasbin-2.0.0-incubating/jcasbin-src.zip"],
         _RELEASED,
+        101,
+        "alice",
     )
 
 
@@ -544,10 +546,28 @@ def test_a_held_release_rebuilds_into_the_artifacts_a_commit_would_give() -> Non
     directory = "incubator/casbin/jcasbin-2.0.0-incubating"
     name = "apache-casbin-jcasbin-2.0.0-incubating-src.tar.gz"
     files = [f"{directory}/{name}", f"{directory}/{name}.asc", f"{directory}/{name}.sha512"]
-    (artifact,) = catalog.held_artifacts("casbin", "jcasbin", "2.0.0-incubating", files)
+    (artifact,) = catalog.held_artifacts("casbin", "jcasbin", "2.0.0-incubating", files, {})
     assert (artifact.artifact_path, artifact.download_path_suffix) == (name, directory)
     assert artifact.classification == classify.FileType.SOURCE.value
     assert (artifact.signature_path, artifact.checksum_path) == (f"{name}.asc", f"{name}.sha512")
+    assert (artifact.svn_revision, artifact.svn_committer) == (None, None)
+
+
+@pytest.mark.asyncio
+async def test_a_held_release_keeps_the_commit_of_each_file_for_filing_later(sessionmaker) -> None:
+    directory = "incubator/casbin/jcasbin-2.0.0"
+    source, binary = f"{directory}/jcasbin-2.0.0-src.zip", f"{directory}/jcasbin-2.0.0-bin.zip"
+    async with sessionmaker() as data:
+        writer = _writer(data)
+        await writer.hold("casbin", "jcasbin", "2.0.0", [source], _RELEASED, 101, "alice")
+        await writer.join("casbin", "jcasbin", "2.0.0", [binary], 102, "bob")
+        # The source published again in a later commit is put down to that one
+        row = await writer.hold("casbin", "jcasbin", "2.0.0", [source], _RELEASED, 103, "carol")
+    artifacts = catalog.held_artifacts(row.area, row.subproject, row.version, row.files, row.commits)
+    assert sorted((a.artifact_path, a.svn_revision, a.svn_committer) for a in artifacts) == [
+        ("jcasbin-2.0.0-bin.zip", 102, "bob"),
+        ("jcasbin-2.0.0-src.zip", 103, "carol"),
+    ]
 
 
 @pytest.mark.asyncio

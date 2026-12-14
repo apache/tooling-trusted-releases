@@ -81,6 +81,12 @@ async def _artifact_names(data: db.Session, release_key: str) -> list[str]:
     return sorted(row.artifact_path for row in result.scalars().all())
 
 
+async def _commits(data: db.Session, release_key: str) -> list[tuple[str, int | None, str | None]]:
+    via = sql.validate_instrumented_attribute
+    result = await data.execute(sqlmodel.select(sql.Artifact).where(via(sql.Artifact.release_key) == release_key))
+    return sorted((row.artifact_path, row.svn_revision, row.svn_committer) for row in result.scalars().all())
+
+
 async def _events(data: db.Session, release_key: str) -> list[sql.LifecycleEvent]:
     via = sql.validate_instrumented_attribute
     result = await data.execute(
@@ -154,3 +160,45 @@ async def test_recatalogue_leaves_a_current_release_untouched(sessionmaker) -> N
         assert await _artifact_names(data, release_key) == ["apache-one-1.0.0.tar.gz"]
         events = await _events(data, release_key)
         assert [event.event for event in events] == [sql.LifecycleEventType.RELEASE]
+
+
+@pytest.mark.asyncio
+async def test_catalogued_files_record_the_commit_that_put_them_on_dist(sessionmaker) -> None:
+    project_key = safe.ProjectKey("alpha-one")
+    version = safe.VersionKey("1.0.0")
+    release_key = "alpha-one-1.0.0"
+    first_seen = datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC)
+    seen_again = datetime.datetime(2026, 2, 1, tzinfo=datetime.UTC)
+
+    original = [
+        release.ArtifactInput(
+            artifact_path="apache-one-1.0.0.tar.gz",
+            classification="source",
+            download_path_suffix="alpha/one/1.0.0",
+            svn_revision=101,
+            svn_committer="alice",
+        )
+    ]
+    recut = [
+        release.ArtifactInput(
+            artifact_path="apache-one-1.0.0.tar.gz",
+            classification="source",
+            download_path_suffix="alpha/one/1.0.0",
+            svn_revision=205,
+            svn_committer="bob",
+        )
+    ]
+
+    async with sessionmaker() as data:
+        await _seed_project(data, "alpha", "alpha-one")
+        writer = _writer(data)
+
+        assert await writer.catalogue_release(project_key, version, first_seen, original) is None
+        data.expire_all()
+        assert await _commits(data, release_key) == [("apache-one-1.0.0.tar.gz", 101, "alice")]
+
+        # A release published again after it was archived takes the commit that brought it back
+        assert await writer.archive(project_key, version) is None
+        assert await writer.catalogue_release(project_key, version, seen_again, recut) is None
+        data.expire_all()
+        assert await _commits(data, release_key) == [("apache-one-1.0.0.tar.gz", 205, "bob")]

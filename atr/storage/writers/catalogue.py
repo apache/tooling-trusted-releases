@@ -42,7 +42,7 @@ import atr.svn as svn
 # SQLite allows 999 bound variables by default, and an artifact key is three of them
 _DELETE_CHUNK: Final[int] = 300
 
-type ArtifactFacts = tuple[str | None, int | None, str | None, str | None]
+type ArtifactFacts = tuple[str | None, int | None, str | None, str | None, str | None]
 
 
 class ArtifactMove(NamedTuple):
@@ -687,6 +687,7 @@ class FoundationAdmin:
                 facts[(row.project_key, row.version, row.artifact_path)] = (
                     row.key_fingerprint,
                     row.svn_revision,
+                    row.svn_committer,
                     row.signature_sha3_256,
                     row.signature_path,
                 )
@@ -696,8 +697,9 @@ class FoundationAdmin:
         facts = preserved.get((row.project_key, row.version, row.artifact_path))
         if facts is None:
             return
-        fingerprint, svn_revision, signature_sha3, signature_path = facts
+        fingerprint, svn_revision, svn_committer, signature_sha3, signature_path = facts
         row.svn_revision = svn_revision
+        row.svn_committer = svn_committer
         if row.signature_path != signature_path:
             return
         row.key_fingerprint = fingerprint

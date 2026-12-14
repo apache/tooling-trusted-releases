@@ -197,6 +197,8 @@ class FoundationAdmin:
         version: str,
         files: list[str],
         released: datetime.datetime,
+        revision: int | None = None,
+        committer: str | None = None,
     ) -> sql.DistHeldRelease:
         # One row per release, whatever spelling of the version a commit writes. A later commit
         # publishing more of a release still waiting joins its files to the row and clears its
@@ -204,6 +206,7 @@ class FoundationAdmin:
         # committee to review where there is one, unless that committee has said the name isn't
         # theirs and its earlier releases are still waiting on the admins
         row = await self.__row(area, subproject, version)
+        commits = _commits(files, revision, committer)
         if row is None:
             owner = await self.__data.committee(key=area).get()
             disowned = await self.__data.dist_held_release(area=area, subproject=subproject, committee_key=None).all()
@@ -213,10 +216,13 @@ class FoundationAdmin:
                 subproject=subproject,
                 version=version,
                 files=sorted(set(files)),
+                commits=commits,
                 released=released,
             )
         else:
             row.files = sorted({*row.files, *files})
+            # A file published again is put down to the later commit
+            row.commits = {**row.commits, **commits}
             row.archived = None
         self.__data.add(row)
         try:
@@ -236,12 +242,21 @@ class FoundationAdmin:
         )
         return row
 
-    async def join(self, area: str, subproject: str | None, version: str, files: list[str]) -> bool:
+    async def join(
+        self,
+        area: str,
+        subproject: str | None,
+        version: str,
+        files: list[str],
+        revision: int | None = None,
+        committer: str | None = None,
+    ) -> bool:
         # Add files to the release's row where it has one, and say whether it had one
         row = await self.__row(area, subproject, version)
         if row is None:
             return False
         row.files = sorted({*row.files, *files})
+        row.commits = {**row.commits, **_commits(files, revision, committer)}
         self.__data.add(row)
         try:
             await self.__data.commit()
@@ -290,3 +305,13 @@ class FoundationAdmin:
             .limit(1)
             .get()
         )
+
+
+def _commits(files: list[str], revision: int | None, committer: str | None) -> dict[str, dict[str, int | str]]:
+    # The commit each of the files came in with, leaving out what the watcher didn't see
+    commit: dict[str, int | str] = {}
+    if revision is not None:
+        commit["revision"] = revision
+    if committer is not None:
+        commit["committer"] = committer
+    return {path: commit for path in files} if commit else {}

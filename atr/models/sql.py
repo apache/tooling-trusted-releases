@@ -769,6 +769,11 @@ class DistHeldRelease(sqlmodel.SQLModel, table=True):
     files: list[str] = sqlmodel.Field(
         default_factory=list, sa_column=sqlalchemy.Column(sqlalchemy.JSON, nullable=False)
     )
+    # The commit that put each file there, by path, as {"revision": 123, "committer": "uid"}. Per
+    # file, since files can join from later commits
+    commits: dict[str, dict[str, int | str]] = sqlmodel.Field(
+        default_factory=dict, sa_column=sqlalchemy.Column(sqlalchemy.JSON, nullable=False)
+    )
     # When the commit that published it was made
     released: datetime.datetime = sqlmodel.Field(sa_column=sqlalchemy.Column(UTCDateTime, nullable=False))
     # When it left dist, by the rule that archives a catalogued release; null while it is on
@@ -2720,6 +2725,9 @@ class Artifact(sqlmodel.SQLModel, table=True):
     classification: str | None = sqlmodel.Field(default=None, **example("source"))
     # Per-artifact SVN revision - not all artifacts in a release are added in the same commit
     svn_revision: int | None = sqlmodel.Field(default=None, index=True, **example(12345))
+    # ASF UID of whoever committed svn_revision, for files ATR didn't publish. ATR commits its own
+    # as the tool, so who published those is on the release
+    svn_committer: str | None = sqlmodel.Field(default=None, **example("user"))
     # True when the artifact came through ATR rather than being catalogued from dist
     managed: bool = sqlmodel.Field(default=False)
     # When the artifact was published: the release date for ATR, the commit date for a

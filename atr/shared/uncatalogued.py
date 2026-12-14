@@ -286,7 +286,7 @@ def _fileable(row: sql.DistHeldRelease) -> bool:
         safe.VersionKey(row.version)
     except ValueError:
         return False
-    return bool(catalog.held_artifacts(row.area, row.subproject, row.version, row.files))
+    return bool(catalog.held_artifacts(row.area, row.subproject, row.version, row.files, row.commits))
 
 
 def _files(group: Group) -> htm.Element:
@@ -393,7 +393,9 @@ async def _resolved(rows: list[sql.DistHeldRelease], key: str) -> dict[int, cata
     async with db.session() as data:
         rules = await dist_rules.load(data)
         for row in rows:
-            found = await catalog.resolve_held(rules, data, row.area, row.subproject, row.version, row.files)
+            found = await catalog.resolve_held(
+                rules, data, row.area, row.subproject, row.version, row.files, row.commits
+            )
             if (row.id is not None) and (found is not None) and (str(found.project_key) == key):
                 resolved[row.id] = found
     return resolved
@@ -463,7 +465,7 @@ async def _standing(
         existing = await catalog.catalogued_release(data, str(project_key), row.version)
         if (existing is None) or (row.id is None):
             continue
-        artifacts = catalog.held_artifacts(row.area, row.subproject, row.version, row.files)
+        artifacts = catalog.held_artifacts(row.area, row.subproject, row.version, row.files, row.commits)
         names = {artifact.artifact_path for artifact in artifacts}
         has = await data.artifact(release_key=existing.key, _unannounced=True).all()
         if names and (existing.phase == sql.ReleasePhase.RELEASE) and (names <= {a.artifact_path for a in has}):

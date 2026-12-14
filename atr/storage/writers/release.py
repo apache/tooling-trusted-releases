@@ -99,6 +99,9 @@ class ArtifactInput:
     signature_path: str | None = None
     checksum_path: str | None = None
     sbom_path: str | None = None
+    # The commit that put the file on dist and who made it, where the caller saw it
+    svn_revision: int | None = None
+    svn_committer: str | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1961,6 +1964,8 @@ class FoundationAdmin(FoundationCommitter):
                     signature_path=artifact.signature_path,
                     checksum_path=artifact.checksum_path,
                     sbom_path=artifact.sbom_path,
+                    svn_revision=artifact.svn_revision,
+                    svn_committer=artifact.svn_committer,
                     download_path_suffix=artifact.download_path_suffix,
                     managed=False,
                     dated=dated,

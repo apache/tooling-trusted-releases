@@ -234,6 +234,7 @@ class Session(sqlalchemy.ext.asyncio.AsyncSession):
         checksum_path: Opt[str | None] = NOT_SET,
         classification: Opt[str | None] = NOT_SET,
         svn_revision: Opt[int | None] = NOT_SET,
+        svn_committer: Opt[str | None] = NOT_SET,
         download_path_suffix: Opt[str | None] = NOT_SET,
         managed: Opt[bool] = NOT_SET,
         _release: bool = False,
@@ -270,6 +271,8 @@ class Session(sqlalchemy.ext.asyncio.AsyncSession):
             query = query.where(sql.Artifact.classification == classification)
         if is_defined(svn_revision):
             query = query.where(sql.Artifact.svn_revision == svn_revision)
+        if is_defined(svn_committer):
+            query = query.where(sql.Artifact.svn_committer == svn_committer)
         if is_defined(download_path_suffix):
             query = query.where(sql.Artifact.download_path_suffix == download_path_suffix)
         if is_defined(managed):
@@ -513,7 +516,7 @@ class Session(sqlalchemy.ext.asyncio.AsyncSession):
         archived: Opt[datetime.datetime | None] = NOT_SET,
         created: Opt[datetime.datetime] = NOT_SET,
     ) -> Query[sql.DistHeldRelease]:
-        # files is a JSON list, so it has no filter
+        # files and commits are JSON, so they have no filter
         query = sqlmodel.select(sql.DistHeldRelease)
 
         if is_defined(id):
