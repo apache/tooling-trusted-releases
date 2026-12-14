@@ -38,7 +38,7 @@ import atr.tasks.task as task
 INPUT_POLICY_KEYS: Final[list[str]] = []
 INPUT_EXTRA_ARGS: Final[list[str]] = ["suffixed_file_existence"]
 CHECK_VERSION: Final[str] = "3"
-REVIEW_VERSION: Final = "5"
+REVIEW_VERSION: Final = "6"
 RISK_THRESHOLD: Final = 0.6
 _DEADLINE_SECONDS: Final = 540
 
@@ -130,9 +130,7 @@ async def _check_core_logic_find_sboms(recorder: checks.Recorder, sbom_expected_
 
 
 def _headline(names: list[str]) -> str:
-    listed = ", ".join(names[:3])
-    remainder = f" (and {len(names) - 3} more)" if (len(names) > 3) else ""
-    return f"Packages {listed}{remainder}"
+    return f"Packages {_listed(names)}"
 
 
 def _license_name(component: streaming.LicensedComponent) -> str:
@@ -142,27 +140,38 @@ def _license_name(component: streaming.LicensedComponent) -> str:
 
 
 async def _licenses(recorder: checks.Recorder, inventory: streaming.Inventory) -> None:
-    flagged = []
-    any_unknown = False
+    # One result for each scope. An optional component can still ship with the release, so it's
+    # as much a concern as a required one, but an excluded one never does
+    flagged: dict[str, list[str]] = {}
+    unknown: set[str] = set()
     for component in inventory.licensed_components:
         choices = [licenses.assess(expression, explicit) for expression, explicit in component.licenses]
         rejected = [choice for choice in choices if (choice.category == atr.sbom.models.licenses.Category.X)]
         if not rejected:
             continue
-        flagged.append(_license_name(component))
-        any_unknown |= any(choice.any_unknown for choice in rejected)
-    if not flagged:
-        return
-    flagged.sort()
-    unknown = " (including unrecognised licences)" if any_unknown else ""
-    await recorder.concern(
-        f"{_headline(flagged)} have Category X licences{unknown}",
-        {
-            "finding": "licenses",
+        flagged.setdefault(component.scope, []).append(_license_name(component))
+        if any(choice.any_unknown for choice in rejected):
+            unknown.add(component.scope)
+    for scope in ("required", "optional", "excluded"):
+        names = sorted(flagged.get(scope, []))
+        if not names:
+            continue
+        suffix = " (including unrecognised licences)" if (scope in unknown) else ""
+        data = {
+            # The SBOM report reads the "licenses" finding as the required components alone
+            "finding": "licenses" if (scope == "required") else f"licenses-{scope}",
+            "scope": scope,
             "licensed_components": len(inventory.licensed_components),
-            "license_count": len(flagged),
-        },
-    )
+            "license_count": len(names),
+        }
+        headline = f"{_headline(names)} have" if (scope == "required") else _scoped_headline(scope, names)
+        record = recorder.note if (scope == "excluded") else recorder.concern
+        await record(f"{headline} Category X licences{suffix}", data)
+
+
+def _listed(names: list[str]) -> str:
+    remainder = f" (and {len(names) - 3} more)" if (len(names) > 3) else ""
+    return f"{', '.join(names[:3])}{remainder}"
 
 
 async def _risks(recorder: checks.Recorder, inventory: streaming.Inventory) -> None:
@@ -209,3 +218,10 @@ async def _risks(recorder: checks.Recorder, inventory: streaming.Inventory) -> N
             "attribution": "ecosyste.ms (CC BY-SA 4.0) with inferred Apache Gitbox mirrors; no deps.dev source veto",
         },
     )
+
+
+def _scoped_headline(scope: str, names: list[str]) -> str:
+    # "Optional component a declares" or "Excluded components a, b, c (and 2 more) declare"
+    if len(names) == 1:
+        return f"{scope.capitalize()} component {names[0]} declares"
+    return f"{scope.capitalize()} components {_listed(names)} declare"

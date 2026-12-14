@@ -122,7 +122,7 @@ async def test_review_aggregates_x_and_unknown_licenses_separately_from_risk(rev
         "Packages npm/a@1, unknown, x@2 have Category X licences (including unrecognised licences)"
     )
     data = recorder.messages[0][2]
-    assert data == {"finding": "licenses", "licensed_components": 5, "license_count": 3}
+    assert data == {"finding": "licenses", "scope": "required", "licensed_components": 5, "license_count": 3}
     assert [message[2]["finding"] for message in recorder.messages] == ["licenses", "risk"]
     assert "risks" not in data
     assert "licenses" not in recorder.messages[1][2]
@@ -212,7 +212,51 @@ async def test_review_license_summary_preserves_total_and_headline(review_input)
     assert len(recorder.messages) == 1
     _status, message, data = recorder.messages[0]
     assert message == "Packages p000, p001, p002 (and 102 more) have Category X licences"
-    assert data == {"finding": "licenses", "licensed_components": 105, "license_count": 105}
+    assert data == {"finding": "licenses", "scope": "required", "licensed_components": 105, "license_count": 105}
+
+
+async def test_review_groups_category_x_licences_by_scope(review_input) -> None:
+    path, recorder, args = review_input
+    document = json.loads(_LICENSED)
+    gpl = [{"license": {"id": "GPL-3.0-only"}}]
+    document["components"] = [
+        {"name": "required", "scope": "required", "licenses": gpl},
+        {"name": "unscoped", "licenses": gpl},
+        {"name": "odd", "scope": "sometimes", "licenses": gpl},
+        {"name": "numbered", "scope": 1, "licenses": gpl},
+        {"name": "optional", "version": "1", "scope": "optional", "licenses": gpl},
+        {"name": "optional-too", "scope": "optional", "licenses": gpl},
+        {"name": "excluded", "scope": "excluded", "licenses": [{"license": {"name": "Custom licence"}}]},
+        # Any required appearance of a package stands for it, licensed or not
+        {"name": "twice", "scope": "optional", "licenses": gpl},
+        {"name": "twice", "licenses": gpl},
+        {"name": "unlicensed-here", "scope": "excluded", "licenses": gpl},
+        {"name": "unlicensed-here"},
+        # A component with no licences isn't read closely enough to fail the review
+        {"name": 5, "version": 6},
+    ]
+    path.write_text(json.dumps(document))
+    assert await sbom.review(args) is None
+    assert [(status, message) for status, message, _data in recorder.messages] == [
+        (
+            sql.CheckResultStatus.CONCERN,
+            "Packages numbered, odd, required (and 3 more) have Category X licences",
+        ),
+        (
+            sql.CheckResultStatus.CONCERN,
+            "Optional components optional-too, optional@1 declare Category X licences",
+        ),
+        (
+            sql.CheckResultStatus.NOTE,
+            "Excluded component excluded declares Category X licences (including unrecognised licences)",
+        ),
+    ]
+    assert [data["finding"] for _status, _message, data in recorder.messages] == [
+        "licenses",
+        "licenses-optional",
+        "licenses-excluded",
+    ]
+    assert [data["license_count"] for _status, _message, data in recorder.messages] == [6, 2, 1]
 
 
 @pytest.mark.parametrize("error", [OSError("unreadable"), streaming.LimitError("limit")])

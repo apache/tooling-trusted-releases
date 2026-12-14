@@ -235,6 +235,80 @@ def test_check_category_b_is_an_error_in_a_source_release() -> None:
     ]
 
 
+def test_check_optional_category_x_is_a_warning_and_excluded_is_left_out() -> None:
+    # The release manager has to make sure an optional dependency isn't shipped, so it's a warning.
+    # An excluded one isn't part of the release at all
+    gpl = [{"license": {"id": "GPL-3.0-only"}}]
+    _good, warnings, errors = licenses.check(
+        sboms.with_components(
+            {"type": "library", "name": "optional", "scope": "optional", "licenses": gpl},
+            {"type": "library", "name": "required", "scope": "required", "licenses": gpl},
+            {"type": "library", "name": "excluded", "scope": "excluded", "licenses": gpl},
+            {
+                "type": "library",
+                "name": "excluded-b",
+                "scope": "excluded",
+                "licenses": [{"license": {"id": "EPL-2.0"}}],
+            },
+        ),
+        is_source_release=True,
+    )
+
+    assert [(issue.component_name, issue.scope) for issue in warnings] == [("optional", "optional")]
+    assert [issue.component_name for issue in errors] == ["required"]
+
+
+def test_check_judges_a_package_by_its_most_binding_scope() -> None:
+    # A package that is required anywhere ships, whatever its licensed appearance says
+    gpl = [{"license": {"id": "GPL-3.0-only"}}]
+    _good, warnings, errors = licenses.check(
+        sboms.with_components(
+            {"type": "library", "name": "twice", "version": "1", "scope": "excluded", "licenses": gpl},
+            {"type": "library", "name": "twice", "version": "1"},
+            {"type": "library", "name": "both", "version": "1", "scope": "optional", "licenses": gpl},
+            {"type": "library", "name": "both", "version": "1", "scope": "excluded"},
+        ),
+    )
+
+    assert [(issue.component_name, issue.scope) for issue in errors] == [("twice", "required")]
+    assert [(issue.component_name, issue.scope) for issue in warnings] == [("both", "optional")]
+
+
+def test_check_keeps_components_with_no_identity_apart() -> None:
+    # Nothing says two unnamed components are the same package, so a required one doesn't make
+    # an optional one ship. The CycloneDX library wants a name, so these have an empty one
+    gpl = [{"license": {"id": "GPL-3.0-only"}}]
+    _good, warnings, errors = licenses.check(
+        sboms.with_components(
+            {"type": "library", "name": "", "scope": "required"},
+            {"type": "library", "name": "", "scope": "optional", "licenses": gpl},
+        ),
+    )
+
+    assert [issue.scope for issue in warnings] == ["optional"]
+    assert errors == []
+
+
+def test_check_matches_a_package_named_only_by_its_purl() -> None:
+    # The purl fills in the missing name and version, so both appearances are one package
+    gpl = [{"license": {"id": "GPL-3.0-only"}}]
+    _good, warnings, errors = licenses.check(
+        sboms.with_components(
+            {
+                "type": "library",
+                "name": "",
+                "purl": "pkg:maven/org.example/lib@1.0",
+                "scope": "optional",
+                "licenses": gpl,
+            },
+            {"type": "library", "purl": "pkg:maven/org.example/lib@1.0", "name": "lib", "version": "1.0"},
+        ),
+    )
+
+    assert warnings == []
+    assert [(issue.component_name, issue.scope) for issue in errors] == [("unknown", "required")]
+
+
 def test_check_reports_the_licence_as_the_component_declared_it() -> None:
     good, _warnings, _errors = licenses.check(
         sboms.with_components(

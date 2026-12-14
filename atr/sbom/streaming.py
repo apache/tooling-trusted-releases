@@ -19,6 +19,7 @@
 import dataclasses
 import decimal
 import pathlib
+from collections.abc import Callable
 from typing import Any, BinaryIO, Final
 
 import aiohttp
@@ -26,6 +27,7 @@ import blake3
 import ijson
 import packageurl
 
+import atr.sbom.licenses as licenses
 import atr.sbom.maintenance as maintenance
 
 MAX_COMPONENTS: Final = 1000000
@@ -39,7 +41,9 @@ _MAX_MEMBERS: Final = 10000
 _MAX_MEMBER_CHARS: Final = 1024 * 1024
 _MAX_STRING: Final = 1024 * 1024
 _SCALARS: Final = frozenset({"null", "boolean", "number", "string"})
-_COMPONENT_FIELDS: Final = frozenset({"name", "purl", "type", "version"})
+_COMPONENT_FIELDS: Final = frozenset({"name", "purl", "scope", "type", "version"})
+# CycloneDX reads a missing scope as required, and so does ATR with a scope it does not recognise
+_SCOPES: Final = frozenset({"required", "optional", "excluded"})
 _LICENSE_EVENTS: Final[dict[tuple[str | None, ...], frozenset[str]]] = {
     ("licenses",): frozenset({"start_array", "end_array"}),
     ("licenses", None): frozenset({"start_map", "end_map"}),
@@ -144,6 +148,11 @@ class LicensedComponent:
     version: str | None
     purl: str | None
     licenses: list[tuple[str, bool]]
+    scopes: set[str] = dataclasses.field(default_factory=set)
+
+    @property
+    def scope(self) -> str:
+        return licenses.binding_scope(self.scopes)
 
 
 class LimitError(Exception):
@@ -229,6 +238,10 @@ class Walk:
     declared: dict[str, Any] = dataclasses.field(default_factory=dict)
     licensed: dict[tuple[str | None, str, str | None], LicensedComponent] = dataclasses.field(default_factory=dict)
     licenses: int = 0
+    # Packages seen as required in an appearance with no licences, which still make them required
+    required: set[tuple[str | None, str, str | None]] = dataclasses.field(default_factory=set)
+    # Licensed components with no purl, name or version, which can't be matched to one another
+    anonymous: list[LicensedComponent] = dataclasses.field(default_factory=list)
 
     def feed(self, event: str, value: Any) -> None:
         position = self.cursor.advance(event, value)
@@ -247,7 +260,9 @@ class Walk:
         if (not isinstance(version, str)) or (not version):
             raise MalformedError("Missing CycloneDX specVersion")
         self.inventory.purls = sorted(self.purls)
-        self.inventory.licensed_components = list(self.licensed.values())
+        for key in self.required & self.licensed.keys():
+            self.licensed[key].scopes.add("required")
+        self.inventory.licensed_components = [*self.licensed.values(), *self.anonymous]
         return self.inventory
 
     def _choice(self, component: dict[str, Any], event: str) -> None:
@@ -311,17 +326,27 @@ class Walk:
             raise LimitError("SBOM exceeds the 10,000 package identity analysis limit")
 
     def _retain(self, component: dict[str, Any], purl: packageurl.PackageURL | None) -> None:
+        scope = component.get("scope")
+        if scope not in _SCOPES:
+            scope = "required"
         declarations = component.get("licenses")
         if not declarations:
+            if scope == "required":
+                # A component with no licences never had its name or version checked, so an odd one
+                # is read as missing rather than failing the SBOM
+                key = _component_key(component, purl, lambda value: value if isinstance(value, str) else None)
+                if key is not None:
+                    self.required.add(key)
             return
-        identity = str(purl) if purl else None
-        name = _text(component.get("name")) or (purl.name if purl else None) or "Unnamed component"
-        version = _text(component.get("version")) or (purl.version if purl else None)
-        retained = self.licensed.get((identity, name, version))
-        if retained is None:
-            retained = self.licensed[identity, name, version] = LicensedComponent(name, version, identity, [])
-            if len(self.licensed) > MAX_PACKAGES:
-                raise LimitError("SBOM exceeds the 10,000 licensed component analysis limit")
+        key = _component_key(component, purl, _text)
+        if key is None:
+            retained = LicensedComponent(licenses.UNNAMED_COMPONENT, None, None, [])
+            self.anonymous.append(retained)
+        elif (retained := self.licensed.get(key)) is None:
+            retained = self.licensed[key] = LicensedComponent(key[1], key[2], key[0], [])
+        if (len(self.licensed) + len(self.anonymous)) > MAX_PACKAGES:
+            raise LimitError("SBOM exceeds the 10,000 licensed component analysis limit")
+        retained.scopes.add(scope)
         new = [item for item in declarations if item not in retained.licenses]
         self.licenses += len(new)
         if self.licenses > MAX_PACKAGES:
@@ -384,6 +409,13 @@ def _component(path: JsonPath) -> bool:
 
 def _component_array(path: JsonPath) -> bool:
     return bool(path) and (path[-1] == "components") and ((len(path) == 1) or _component(path[:-1]))
+
+
+def _component_key(
+    component: dict[str, Any], purl: packageurl.PackageURL | None, text: Callable[[Any], str | None]
+) -> tuple[str | None, str, str | None] | None:
+    # Keyed the same way as the licence check, so that both give a package the same scope
+    return licenses.package_key(purl, text(component.get("name")), text(component.get("version")))
 
 
 def _license_suffix(path: JsonPath, pending: dict[JsonPath, dict[str, Any]]) -> JsonPath | None:

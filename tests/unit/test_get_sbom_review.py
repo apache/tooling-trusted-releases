@@ -87,6 +87,43 @@ async def test_license_concern_uses_full_score_table_without_duplicate_evidence(
         assert "License Category" not in page
 
 
+async def test_optional_category_x_is_its_own_concern_and_a_warning(monkeypatch):
+    required = _finding({"finding": "licenses", "license_count": 2, "licensed_components": 10})
+    optional = _finding({"finding": "licenses-optional", "license_count": 1, "licensed_components": 10})
+    score = results.SBOMToolScore(
+        kind="sbom_tool_score",
+        project_key=safe.ProjectKey("test"),
+        version_key=safe.VersionKey("1.0"),
+        revision_number=safe.RevisionNumber("00001"),
+        file_path=safe.RelPath("sbom.cdx.json"),
+        warnings=[],
+        errors=[],
+        outdated=None,
+        cli_errors=None,
+        license_warnings=[
+            licenses.Issue(
+                component_name="recipes",
+                component_version="1",
+                license_expression="GPL-3.0-only",
+                category=licenses.Category.X,
+                scope="optional",
+            ).model_dump_json()
+        ],
+    )
+    page = await _page(
+        monkeypatch,
+        {"licenses": required, "licenses-optional": optional},
+        sql.TaskStatus.COMPLETED,
+        score=score,
+    )
+    assert "2 concerns recorded" in page
+    assert 'href="#sbom-review-licenses">Category X licences in 2 dependencies.</a>' in page
+    assert 'href="#sbom-review-licenses">Category X licences in 1 optional dependency.</a>' in page
+    assert page.count("Category X licences in 1 optional dependency.") == 2
+    assert "Optional dependency with category X license" in page
+    assert "Ensure the following dependencies are not shipped." in page
+
+
 @pytest.mark.parametrize("truncated", [False, True])
 def test_maintenance_shows_all_stored_rows_coverage_and_sources(truncated):
     data = {

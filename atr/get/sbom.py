@@ -73,7 +73,7 @@ async def quality(
         block.p["This SBOM could not be read, so its components cannot be shown."]
     else:
         _components_section(block, breakdown)
-    _license_section(block, task, findings.get("licenses"))
+    _license_section(block, task, findings.get("licenses"), findings.get("licenses-optional"))
     _maintenance_section(block, findings.get("risk"), review_task, release.is_embargoed)
 
     block.h2["Quality"]
@@ -242,11 +242,20 @@ def _license_category_style(category: sbom.models.licenses.Category) -> str:
             return ".bg-danger"
 
 
-def _license_group_label(category: sbom.models.licenses.Category, any_unknown: bool) -> str:
-    return f"Category {category!s} (unrecognised license)" if any_unknown else f"Category {category!s}"
+def _license_group_label(category: sbom.models.licenses.Category, any_unknown: bool, optional: bool) -> str:
+    if optional:
+        label = f"Optional dependency with category {category!s} license"
+    else:
+        label = f"Category {category!s}"
+    return f"{label} (unrecognised license)" if any_unknown else label
 
 
-def _license_section(block: htm.Block, task: sql.Task | None, finding: sql.CheckResult | None = None) -> None:
+def _license_section(
+    block: htm.Block,
+    task: sql.Task | None,
+    finding: sql.CheckResult | None = None,
+    optional_finding: sql.CheckResult | None = None,
+) -> None:
     block.h3("#sbom-review-licenses")["Licenses"]
     # The licence issues come from the score, so without one there is nothing to list
     task_result = _score_result(task)
@@ -263,6 +272,8 @@ def _license_section(block: htm.Block, task: sql.Task | None, finding: sql.Check
     ]
     if finding is not None:
         block.p[_review_badge(), _review_label("licenses", finding)]
+    if optional_finding is not None:
+        block.p[_review_badge(), _review_label("licenses-optional", optional_finding)]
     if task_result is None:
         block.p[_score_unavailable(task)]
         return
@@ -296,11 +307,16 @@ def _license_table(
     warning_rows = [
         htm.tr[
             htm.td[
-                label if (len(components) == 0) else htm.details[htm.summary[label], htm.div[_detail_table(components)]]
+                label
+                if (len(components) == 0)
+                else htm.details[
+                    htm.summary[label],
+                    htm.div[htm.p(".mb-1")[text] if text else None, _detail_table(components)],
+                ]
             ],
             htm.td[f"{count!s} {f'({new!s} new, {updated!s} changed)' if (new or updated) else ''}"],
         ]
-        for label, count, new, updated, components in _license_tally(items, prev)
+        for label, count, new, updated, components, text in _license_tally(items, prev)
     ]
     block.table(".table.table-sm.table-bordered.table-striped")[
         htm.thead[htm.tr[htm.th["License Category"], htm.th["Count"]]],
@@ -312,14 +328,17 @@ def _license_table(
 def _license_tally(
     items: list[sbom.models.licenses.Issue],
     old_issues: list[sbom.models.licenses.Issue] | None,
-) -> list[tuple[str, int, int | None, int | None, list[str | None]]]:
-    counts: dict[tuple[sbom.models.licenses.Category, bool], int] = {}
-    components: dict[tuple[sbom.models.licenses.Category, bool], list[str | None]] = {}
-    new_counts: dict[tuple[sbom.models.licenses.Category, bool], int] = {}
-    updated_counts: dict[tuple[sbom.models.licenses.Category, bool], int] = {}
+) -> list[tuple[str, int, int | None, int | None, list[str | None], str | None]]:
+    # Grouped by category, whether the license was recognised, and whether it's an optional
+    # Category X dependency, which comes with a reminder not to ship it
+    counts: dict[tuple[sbom.models.licenses.Category, bool, bool], int] = {}
+    components: dict[tuple[sbom.models.licenses.Category, bool, bool], list[str | None]] = {}
+    new_counts: dict[tuple[sbom.models.licenses.Category, bool, bool], int] = {}
+    updated_counts: dict[tuple[sbom.models.licenses.Category, bool, bool], int] = {}
     old_map = {lic.component_name: (lic.license_expression, lic.category) for lic in old_issues} if old_issues else None
     for item in items:
-        key = (item.category, item.any_unknown)
+        optional = (item.scope == "optional") and (item.category == sbom.models.licenses.Category.X)
+        key = (item.category, item.any_unknown, optional)
         counts[key] = counts.get(key, 0) + 1
         text = str(item)
         name = text[0].upper() + text[1:]
@@ -343,8 +362,9 @@ def _license_tally(
             new_counts.get(key, 0) if (old_issues is not None) else None,
             updated_counts.get(key, 0) if (old_issues is not None) else None,
             components.get(key, []),
+            "Ensure the following dependencies are not shipped." if key[2] else None,
         )
-        for key, count in sorted(counts.items(), key=lambda kv: (kv[0][0].value, kv[0][1]))
+        for key, count in sorted(counts.items(), key=lambda kv: (kv[0][0].value, *kv[0][1:]))
     ]
 
 
@@ -576,8 +596,10 @@ def _review_badge(status: sql.CheckResultStatus = sql.CheckResultStatus.CONCERN)
 
 def _review_label(kind: str, finding: sql.CheckResult) -> str:
     data = finding.data
-    if kind == "licenses":
-        return f"Category X licences in {util.plural(data['license_count'], 'dependency', 'dependencies')}."
+    if kind in {"licenses", "licenses-optional"}:
+        which = "optional " if (kind == "licenses-optional") else ""
+        count = util.plural(data["license_count"], f"{which}dependency", f"{which}dependencies")
+        return f"Category X licences in {count}."
     if kind == "risk":
         return f"{util.plural(data['risk_count'], 'package')} with maintenance risk above {data['threshold']:g}."
     return finding.message
@@ -607,12 +629,13 @@ def _review_summary(
             htm.tr[
                 htm.td(".text-nowrap")[_review_badge(findings[kind].status)],
                 htm.td[
-                    htm.a(href=report_url if (kind == "exception") else f"#sbom-review-{kind}")[
-                        _review_label(kind, findings[kind])
-                    ]
+                    # Both licence findings are explained in the one licences section
+                    htm.a(
+                        href=report_url if (kind == "exception") else f"#sbom-review-{kind.removesuffix('-optional')}"
+                    )[_review_label(kind, findings[kind])]
                 ],
             ]
-            for kind in ("licenses", "risk", "structure", "exception")
+            for kind in ("licenses", "licenses-optional", "risk", "structure", "exception")
             if kind in findings
         ]
         if rows:

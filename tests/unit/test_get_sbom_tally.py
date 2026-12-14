@@ -51,8 +51,28 @@ def test_license_tally_omits_comparison_counts_without_a_previous_release() -> N
     assert row[3] is None
 
 
+def test_license_tally_groups_optional_category_x_on_its_own_with_a_reminder() -> None:
+    items = [
+        _issue("optional", "GPL-3.0-only", models.licenses.Category.X, scope="optional"),
+        _issue("required", "GPL-3.0-only", models.licenses.Category.X),
+        _issue("weak", "EPL-2.0", models.licenses.Category.B, scope="optional"),
+    ]
+
+    tally = {row[0]: row for row in sbom._license_tally(items, None)}
+
+    assert sorted(tally) == ["Category B", "Category X", "Optional dependency with category X license"]
+    optional = tally["Optional dependency with category X license"]
+    assert optional[4] == ["Component optional@1.0 declares license GPL-3.0-only"]
+    assert optional[5] == "Ensure the following dependencies are not shipped."
+    assert tally["Category X"][5] is None
+
+
 def _issue(
-    name: str, expression: str, category: models.licenses.Category, any_unknown: bool = False
+    name: str,
+    expression: str,
+    category: models.licenses.Category,
+    any_unknown: bool = False,
+    scope: str | None = None,
 ) -> models.licenses.Issue:
     return models.licenses.Issue(
         component_name=name,
@@ -60,4 +80,5 @@ def _issue(
         license_expression=expression,
         category=category,
         any_unknown=any_unknown,
+        scope=scope,
     )

@@ -25,6 +25,7 @@ from cyclonedx.model.license import DisjunctiveLicense, License, LicenseExpressi
 if TYPE_CHECKING:
     from cyclonedx.model.bom import Bom
     from cyclonedx.model.component import Component
+    from packageurl import PackageURL
 
 from . import constants, models
 from .spdx import license_expression_atoms
@@ -34,6 +35,7 @@ from .spdx import license_expression_atoms
 _NAME_NOISE: Final[frozenset[str]] = frozenset({"the", "license", "licence", "licenses", "licences", "version", "v"})
 _NAME_SPLIT: Final[re.Pattern[str]] = re.compile(r"[^0-9a-z]+")
 _NAME_VERSION: Final[re.Pattern[str]] = re.compile(r"^v(\d.*)$")
+UNNAMED_COMPONENT: Final[str] = "Unnamed component"
 
 # How sternly ATR views each category, so that min() finds the friendliest of a set and max() the sternest
 _CATEGORY_SEVERITY: Final[dict[models.licenses.Category, int]] = {
@@ -41,6 +43,15 @@ _CATEGORY_SEVERITY: Final[dict[models.licenses.Category, int]] = {
     models.licenses.Category.B: 1,
     models.licenses.Category.X: 2,
 }
+
+
+def binding_scope(scopes: set[str]) -> str:
+    # The scope that stands for a package seen with each of scopes. Any required appearance means
+    # it ships, so required wins, then optional
+    for scope in ("required", "optional", "excluded"):
+        if scope in scopes:
+            return scope
+    return "required"
 
 
 def check(
@@ -55,12 +66,15 @@ def check(
     components: list[Component] = list(bom_value.components)
     if bom_value.metadata and bom_value.metadata.component:
         components = [bom_value.metadata.component, *components]
-
     for component in components:
         components.extend(component.components)
+    scopes = _merged_scopes(components)
+
+    for component in components:
         name = component.name or "unknown"
         version = component.version
-        scope = component.scope
+        key = package_key(component.purl, component.name, component.version)
+        scope = scopes[key] if (key is not None) else _own_scope(component)
         type = component.type
 
         if not component.licenses:
@@ -85,9 +99,17 @@ def check(
             if reading.category == models.licenses.Category.A:
                 if include_all:
                     good.append(issue)
+            elif scope == "excluded":
+                # An excluded component isn't part of the release, so its licence isn't a warning or an
+                # error. The review check still records a Category X one as a note
+                continue
             elif reading.category == models.licenses.Category.B:
                 # Category B may ship in a binary but not in source, so a source release makes it an error
                 (errors if is_source_release else warnings).append(issue)
+            elif scope == "optional":
+                # An optional dependency may be left out of what the release ships, which the
+                # release manager has to make sure of
+                warnings.append(issue)
             else:
                 errors.append(issue)
 
@@ -139,6 +161,19 @@ def expression(license_choice: License) -> str | None:
     return None
 
 
+def package_key(
+    purl: PackageURL | None, name: str | None, version: str | None
+) -> tuple[str | None, str, str | None] | None:
+    # The package a component is, so that its appearances meet. A purl fills in a missing name or
+    # version. A component with no purl, name or version can't be told apart from another like it,
+    # so it gets None and stands on its own
+    name = name or (purl.name if purl else None)
+    version = version or (purl.version if purl else None)
+    if (purl is None) and (name is None) and (version is None):
+        return None
+    return (str(purl) if purl else None), (name or UNNAMED_COMPONENT), version
+
+
 def _atom_category(atom: str) -> models.licenses.Category | None:
     # None where ATR does not recognise the licence at all, which the caller treats as sternly as X
     folded = _folded_atom(atom)
@@ -162,6 +197,15 @@ def _folded_atom(atom: str) -> str:
     return (resolved if (resolved is not None) else atom).casefold()
 
 
+def _merged_scopes(components: list[Component]) -> dict[tuple[str | None, str, str | None], str]:
+    seen: dict[tuple[str | None, str, str | None], set[str]] = {}
+    for component in components:
+        key = package_key(component.purl, component.name, component.version)
+        if key is not None:
+            seen.setdefault(key, set()).add(_own_scope(component))
+    return {key: binding_scope(scopes) for key, scopes in seen.items()}
+
+
 def _name_to_id() -> dict[str, str]:
     index: dict[str, str] = {}
     for license_id, name in constants.licenses.LICENSE_NAMES.items():
@@ -172,6 +216,11 @@ def _name_to_id() -> dict[str, str]:
         for license_id in license_ids:
             index.setdefault(_normalised_name(license_id), license_id)
     return index
+
+
+def _own_scope(component: Component) -> str:
+    # A missing scope is required, as CycloneDX reads it
+    return component.scope.value if (component.scope is not None) else "required"
 
 
 def _resolved_category(category: models.licenses.Category | None) -> models.licenses.Category:

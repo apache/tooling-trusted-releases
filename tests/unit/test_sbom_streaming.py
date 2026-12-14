@@ -53,16 +53,25 @@ _LICENSED = {
             "licenses": [{"license": {"id": "Apache-2.0"}}],
             "components": [{"purl": "pkg:npm/%40scope/x@2", "licenses": [{"expression": "ISC"}]}],
         },
-        {"type": "library", "purl": "pkg:maven/org.example/lib@1.0", "licenses": [{"license": {"name": "BSD"}}]},
+        {
+            "type": "library",
+            "purl": "pkg:maven/org.example/lib@1.0",
+            "scope": "optional",
+            "licenses": [{"license": {"name": "BSD"}}],
+        },
         {"type": "library", "name": "bare", "licenses": []},
-        {"licenses": [{"license": {"name": "Unlicense"}}]},
+        {"scope": "excluded", "licenses": [{"license": {"name": "Unlicense"}}]},
     ],
 }
 _LICENSED_COMPONENTS = [
-    streaming.LicensedComponent("named", "2", None, [("MIT", False), ("Custom", False), ("MIT OR GPL-2.0-only", True)]),
-    streaming.LicensedComponent("x", "2", "pkg:npm/%40scope/x@2", [("ISC", True)]),
-    streaming.LicensedComponent("lib", "1.0", "pkg:maven/org.example/lib@1.0", [("Apache-2.0", False), ("BSD", False)]),
-    streaming.LicensedComponent("Unnamed component", None, None, [("Unlicense", False)]),
+    streaming.LicensedComponent(
+        "named", "2", None, [("MIT", False), ("Custom", False), ("MIT OR GPL-2.0-only", True)], {"required"}
+    ),
+    streaming.LicensedComponent("x", "2", "pkg:npm/%40scope/x@2", [("ISC", True)], {"required"}),
+    streaming.LicensedComponent(
+        "lib", "1.0", "pkg:maven/org.example/lib@1.0", [("Apache-2.0", False), ("BSD", False)], {"required", "optional"}
+    ),
+    streaming.LicensedComponent("Unnamed component", None, None, [("Unlicense", False)], {"excluded"}),
 ]
 _NESTED = {
     "bomFormat": "CycloneDX",
@@ -216,6 +225,28 @@ def test_sbom_inventory_and_hash(
     assert digest == "blake3:" + blake3.blake3(data).hexdigest()
 
 
+def test_sbom_keeps_licensed_components_with_no_identity_apart(tmp_path: pathlib.Path) -> None:
+    gpl = [{"license": {"id": "GPL-3.0-only"}}]
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.6",
+        "components": [
+            {"type": "library", "scope": "required", "licenses": gpl},
+            {"type": "library", "scope": "optional", "licenses": gpl},
+            # A purl names the package even where the name and version are left out
+            {"type": "library", "purl": "pkg:npm/left-pad@1.3.0", "scope": "optional", "licenses": gpl},
+            {"type": "library", "purl": "pkg:npm/left-pad@1.3.0", "name": "left-pad", "version": "1.3.0"},
+        ],
+    }
+    inventory, _digest = streaming.sbom(_write(tmp_path, json.dumps(document).encode()))
+
+    assert [(component.name, component.scope) for component in inventory.licensed_components] == [
+        ("left-pad", "required"),
+        ("Unnamed component", "required"),
+        ("Unnamed component", "optional"),
+    ]
+
+
 @pytest.mark.parametrize(
     ("name", "value", "data"),
     [
@@ -287,7 +318,9 @@ def test_sbom_repeated_components_share_limits(tmp_path: pathlib.Path, monkeypat
     component = {"purl": "pkg:npm/a", "licenses": [{"expression": "MIT"}]}
     document = {"bomFormat": "CycloneDX", "specVersion": "1.6", "components": [component] * 3}
     inventory, _ = streaming.sbom(_write(tmp_path, json.dumps(document).encode()))
-    assert inventory.licensed_components == [streaming.LicensedComponent("a", None, "pkg:npm/a", [("MIT", True)])]
+    assert inventory.licensed_components == [
+        streaming.LicensedComponent("a", None, "pkg:npm/a", [("MIT", True)], {"required"})
+    ]
 
 
 @pytest.mark.parametrize(
