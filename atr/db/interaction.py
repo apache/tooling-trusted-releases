@@ -279,6 +279,20 @@ async def automated_release_signing_keys(caller_data: db.Session | None = None) 
         ]
 
 
+async def ballot_email_choices(
+    release_key: str,
+    caller_data: db.Session | None = None,
+) -> dict[tuple[str, str], sql.VoteChoice]:
+    async with db.ensure_session(caller_data) as data:
+        query = (
+            sqlmodel.select(sql.BallotPaper)
+            .where(sql.BallotPaper.release_key == release_key)
+            .where(sql.BallotPaper.vote_mode == sql.VoteMode.EMAIL)
+        )
+        result = await data.execute(query)
+        return {(ballot.receipt_message_id, ballot.voter_asf_uid): ballot.choice for ballot in result.scalars().all()}
+
+
 async def ballot_receipt_message_ids(
     release_key: str,
     vote_seq: int,

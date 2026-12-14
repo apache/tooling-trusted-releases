@@ -122,6 +122,7 @@ async def vote_details(
         thread_id,
         excluded_message_ids=excluded_message_ids,
         interpretations={interpretation.asf_eid: interpretation.choice for interpretation in interpretations},
+        ballot_choices=await interaction.ballot_email_choices(release.key),
     )
     summary = vote_summary(tabulated_votes)
     min_hours = (await interaction.release_settings(release)).policy_min_hours
@@ -230,6 +231,7 @@ async def votes(  # noqa: C901
     *,
     excluded_message_ids: set[str] | None = None,
     interpretations: dict[str, sql.VoteChoice] | None = None,
+    ballot_choices: dict[tuple[str, str], sql.VoteChoice] | None = None,
 ) -> tuple[int | None, dict[str, models.tabulate.VoteEmail]]:
     """Tabulate votes."""
     excluded_message_ids_normalized = {
@@ -288,16 +290,10 @@ async def votes(  # noqa: C901
         if not castings:
             continue
 
-        if len(castings) == 1:
-            vote_cast = castings[0][0]
-        else:
-            vote_cast = models.tabulate.Vote.UNKNOWN
+        receipt_message_id = _message_id_normalize(msg.get("message-id", ""))
+        ballot_choice = (ballot_choices or {}).get((receipt_message_id, asf_uid_or_email))
         interpretation = (interpretations or {}).get(msg.get("mid", ""))
-        fraction = None
-        if interpretation is not None:
-            vote_cast = models.tabulate.Vote[interpretation.name]
-        else:
-            fraction = _vote_fraction(castings)
+        vote_cast, fraction = _vote_reading(castings, ballot_choice, interpretation)
         if (fraction is not None) and (status == models.tabulate.VoteStatus.BINDING):
             status = models.tabulate.VoteStatus.FRACTIONAL
         quotation = " // ".join([c[1] for c in castings])
@@ -473,10 +469,8 @@ def _vote_continue(line: str) -> bool:
     return False
 
 
-def _vote_fraction(castings: list[tuple[models.tabulate.Vote, str]]) -> str | None:
-    if len(castings) != 1:
-        return None
-    match = _FRACTIONAL_VOTE_RE.search(castings[0][1])
+def _vote_fraction(line: str) -> str | None:
+    match = _FRACTIONAL_VOTE_RE.search(line)
     return match.group(1) if (match is not None) else None
 
 
@@ -566,6 +560,20 @@ def _email_tally_block(
     yield from _vote_resolution_body_votes(
         tabulated_votes, summary, binding_label, non_binding_label, binding_member_label=binding_member_label
     )
+
+
+def _vote_reading(
+    castings: list[tuple[models.tabulate.Vote, str]],
+    ballot_choice: sql.VoteChoice | None,
+    interpretation: sql.VoteChoice | None,
+) -> tuple[models.tabulate.Vote, str | None]:
+    choice = interpretation if (interpretation is not None) else ballot_choice
+    if choice is not None:
+        return models.tabulate.Vote[choice.name], None
+    readings = {(vote, _vote_fraction(line)) for vote, line in castings}
+    if len(readings) != 1:
+        return models.tabulate.Vote.UNKNOWN, None
+    return readings.pop()
 
 
 def _vote_resolution_body_votes(

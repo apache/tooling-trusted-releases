@@ -232,6 +232,21 @@ def test_vote_outcome_format_passes_with_three_binding_plus_one() -> None:
     assert passed is True
 
 
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ("+1 (binding) (one) Voter One\n\n+1 (binding)\n", (models_tabulate.Vote.YES, None)),
+        ("+1\n\nMy -1 on RC1 is resolved\n", (models_tabulate.Vote.UNKNOWN, None)),
+        ("+0.5\n\n0\n", (models_tabulate.Vote.UNKNOWN, None)),
+        ("+0.5\n\nso, +0.5\n", (models_tabulate.Vote.ABSTAIN, "+0.5")),
+    ],
+)
+def test_vote_reading_needs_its_vote_lines_to_agree(
+    body: str, expected: tuple[models_tabulate.Vote, str | None]
+) -> None:
+    assert tabulate._vote_reading(tabulate._vote_castings(body), None, None) == expected
+
+
 def test_vote_resolution_body_votes_formats_plural_binding_summary() -> None:
     summary = {
         "binding_votes": 9,
@@ -316,7 +331,7 @@ async def test_votes_applies_interpretation_to_its_email_only(monkeypatch: pytes
                 archive_mid=f"archive-{voter}",
                 epoch="1",
             )
-            message["body"] = "+1 (binding)\n\n- cargo +1.86.0 test --workspace\n"
+            message["body"] = "+1 (binding)\n\nMy -1 on RC1 is resolved\n"
             yield f"archive-doc-{voter}", message
 
     monkeypatch.setattr(tabulate.config, "is_dev_environment", lambda: False)
@@ -329,6 +344,7 @@ async def test_votes_applies_interpretation_to_its_email_only(monkeypatch: pytes
         None,
         "0123456789abcdef0123456789abcdef",
         interpretations={"archive-one": sql.VoteChoice.YES},
+        ballot_choices={("one@apache.org", "one"): sql.VoteChoice.NO},
     )
 
     assert tabulated_votes["one"].vote == models_tabulate.Vote.YES
@@ -446,6 +462,37 @@ async def test_votes_excludes_receipts_by_rfc_message_id_only(monkeypatch: pytes
     assert "receipt-voter" not in tabulated_votes
     assert tabulated_votes["other-voter"].vote == models_tabulate.Vote.YES
     assert tabulated_votes["mid-only-voter"].asf_eid == "receipt-mid@apache.org"
+
+
+@pytest.mark.asyncio
+async def test_votes_takes_the_vote_from_the_ballot_of_its_sender(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def _thread_messages(
+        _thread_id: str, *, strict: bool = False, source: bool = False
+    ) -> AsyncIterator[tuple[str, dict[str, object]]]:
+        for voter in ("one", "two"):
+            message = _vote_message(
+                from_raw=f"Voter <{voter}@apache.org>",
+                message_id="<receipt-mid@apache.org>",
+                archive_mid=f"archive-{voter}",
+                epoch="1",
+            )
+            message["body"] = "+1 (binding)\n\nMy -1 on RC1 is resolved\n"
+            yield f"archive-doc-{voter}", message
+
+    monkeypatch.setattr(tabulate.config, "is_dev_environment", lambda: False)
+    monkeypatch.setattr(
+        tabulate.cache, "email_uid_view_or_live", mock.AsyncMock(return_value=tabulate.cache.EmailUidLookup({}))
+    )
+    monkeypatch.setattr(tabulate.util, "thread_messages", _thread_messages)
+
+    _start_unixtime, tabulated_votes = await tabulate.votes(
+        None,
+        "0123456789abcdef0123456789abcdef",
+        ballot_choices={("receipt-mid@apache.org", "one"): sql.VoteChoice.YES},
+    )
+
+    assert tabulated_votes["one"].vote == models_tabulate.Vote.YES
+    assert tabulated_votes["two"].vote == models_tabulate.Vote.UNKNOWN
 
 
 def _make_release(*, committee: SimpleNamespace, podling_thread_id: str | None) -> SimpleNamespace:
