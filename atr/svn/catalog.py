@@ -438,7 +438,7 @@ async def _expand_copied(
             # Each listed file is keyed the same way as a named one, so the filename can refine
             # the directory's version and a release keys alike however it was published
             path = f"{_RELEASE_PREFIX}{relpath}/{name}"
-            change = _decompose_change(rules, path)
+            change = rules.decompose_path(path)
             if change is not None:
                 _record_decomposed(path, "A", change, listed, set(), {})
     without_source: list[_ReleaseFiles] = []
@@ -452,35 +452,6 @@ async def _expand_copied(
         else:
             without_source.append(bundle)
     return without_source
-
-
-def _decompose_change(rules: dist.DistRules, path: str) -> tuple[str, dist.Decomposed, bool, str | None] | None:
-    # release/<committee>/... only; returns committee, decomposition, is_dir and
-    # the filename (None for a directory). A podling's directory under the Incubator is its own
-    # area, so incubator/<podling>/... reads as <podling>/... and the podling is the committee
-    if not path.startswith(_RELEASE_PREFIX):
-        return None
-    is_dir = path.endswith("/")
-    rel = path.removeprefix(_RELEASE_PREFIX).rstrip("/")
-    if not rel:
-        return None
-    parts = rel.split("/")
-    committee = parts[0]
-    rest = parts[1:]
-    # A file directly under incubator/ has no podling directory to read
-    if (committee == dist.INCUBATOR_AREA) and (len(rest) > (0 if is_dir else 1)):
-        committee, rest = rest[0], rest[1:]
-    if not rest:
-        return None
-    if is_dir:
-        decomposed = rules.decompose(committee, tuple(rest), None)
-        filename = None
-    else:
-        filename = rest[-1]
-        decomposed = rules.decompose(committee, tuple(rest[:-1]), filename)
-    if decomposed is None:
-        return None
-    return committee, decomposed, is_dir, filename
 
 
 def _held_bundle(area: str, subproject: str | None, version: str, files: list[str]) -> _ReleaseFiles | None:
@@ -994,7 +965,7 @@ def _structural_changes(rules: dist.DistRules, changed: dict) -> _StructuralChan
             if removed_file is not None:
                 removed_files.append(removed_file)
             continue
-        change = _decompose_change(rules, path)
+        change = rules.decompose_path(path)
         if change is None:
             continue
         _record_decomposed(path, flags, change, added, removed_dirs, copied)

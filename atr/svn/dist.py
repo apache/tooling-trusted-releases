@@ -122,6 +122,34 @@ class DistRules:
             return decomposed
         return dataclasses.replace(decomposed, version=decomposed.version.lower(), written_version=decomposed.version)
 
+    def decompose_path(self, path: str) -> tuple[str, Decomposed, bool, str | None] | None:
+        # release/<committee>/... only; returns committee, decomposition, is_dir and
+        # the filename (None for a directory). A podling's directory under the Incubator is its own
+        # area, so incubator/<podling>/... reads as <podling>/... and the podling is the committee
+        if not path.startswith(RELEASE_PREFIX):
+            return None
+        is_dir = path.endswith("/")
+        rel = path.removeprefix(RELEASE_PREFIX).rstrip("/")
+        if not rel:
+            return None
+        parts = rel.split("/")
+        committee = parts[0]
+        rest = parts[1:]
+        # A file directly under incubator/ has no podling directory to read
+        if (committee == INCUBATOR_AREA) and (len(rest) > (0 if is_dir else 1)):
+            committee, rest = rest[0], rest[1:]
+        if not rest:
+            return None
+        if is_dir:
+            decomposed = self.decompose(committee, tuple(rest), None)
+            filename = None
+        else:
+            filename = rest[-1]
+            decomposed = self.decompose(committee, tuple(rest[:-1]), filename)
+        if decomposed is None:
+            return None
+        return committee, decomposed, is_dir, filename
+
     def project_remap(self, committee: str, subproject: str | None) -> str | None:
         # The project key a dist-path remaps to when the bare-name match can't reach it, or None.
         # Per-entry only - a blanket rule mis-hits (camel-karaf is Camel's)

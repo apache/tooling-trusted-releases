@@ -82,6 +82,8 @@ import atr.shared.uncatalogued as uncatalogued
 import atr.storage as storage
 import atr.strings as strings
 import atr.svn as svn
+import atr.svn.dist as dist
+import atr.svn.dist_rules as dist_rules
 import atr.tasks as tasks
 import atr.template as template
 import atr.util as util
@@ -91,6 +93,8 @@ import atr.web as web
 ROUTES_MODULE: Final[Literal[True]] = True
 
 _CATALOG_OVERWRITE_CONFIRMATION: Final = "OVERWRITE PMC CATALOG DATA"
+# The most paths a rule change lists before it gives a count of the rest
+_DIST_RULE_CHANGES_SHOWN: Final = 500
 _EMBARGO_DENIAL_DAYS: Final = 30
 _EMBARGO_DENIAL_LIMIT: Final = 250
 _GIB: Final[int] = 1024 * 1024 * 1024
@@ -199,6 +203,16 @@ class AddDistRuleForm(form.Form):
     note: str = form.label("Note", "Why the rule exists.", default="", widget=form.Widget.TEXTAREA)
 
 
+class AddDistRuleConfirmForm(form.Form):
+    # The add form's values, carried through the page that lists the paths the rule changes
+    kind: sql.DistRuleKind = form.label("Kind", widget=form.Widget.HIDDEN)
+    committee: str = form.label("Committee", default="", widget=form.Widget.HIDDEN)
+    subproject: str = form.label("Subproject", default="", widget=form.Widget.HIDDEN)
+    pattern: str = form.label("Pattern", default="", widget=form.Widget.HIDDEN)
+    target: str = form.label("Target", default="", widget=form.Widget.HIDDEN)
+    note: str = form.label("Note", default="", widget=form.Widget.HIDDEN)
+
+
 class BrowseAsUserForm(form.Form):
     variant: BROWSE_AS = form.value(BROWSE_AS)
     uid: str = form.label("ASF UID", "Enter the ASF UID to browse as.")
@@ -237,6 +251,8 @@ class DeleteReleaseConfirmForm(form.Form):
 
 class DistRuleActionForm(form.Form):
     rule_id: form.Int = form.label("Rule ID", widget=form.Widget.HIDDEN)
+    # Set by the page that lists the paths the action changes
+    confirmed: bool = form.label("Confirmed", default=False, widget=form.Widget.HIDDEN)
 
 
 class DistributionImportForm(form.Form):
@@ -2526,7 +2542,13 @@ async def dist_rule_delete_post(
     _dist_rules: Literal["dist-rules"],
     _delete: Literal["delete"],
     action_form: DistRuleActionForm,
-) -> web.WerkzeugResponse:
+) -> str | web.WerkzeugResponse:
+    if not action_form.confirmed:
+        changes = await _dist_rule_changes_setting(action_form.rule_id, False)
+        if changes:
+            return await _dist_rule_action_confirm_page(
+                "Delete a dist watcher rule", changes, util.as_url(dist_rule_delete_post), action_form.rule_id
+            )
     async with storage.write(session) as write:
         await write.as_foundation_admin().dist_rule.delete(action_form.rule_id)
     await quart.flash("Deleted the rule.", "success")
@@ -2539,7 +2561,13 @@ async def dist_rule_disable_post(
     _dist_rules: Literal["dist-rules"],
     _disable: Literal["disable"],
     action_form: DistRuleActionForm,
-) -> web.WerkzeugResponse:
+) -> str | web.WerkzeugResponse:
+    if not action_form.confirmed:
+        changes = await _dist_rule_changes_setting(action_form.rule_id, False)
+        if changes:
+            return await _dist_rule_action_confirm_page(
+                "Disable a dist watcher rule", changes, util.as_url(dist_rule_disable_post), action_form.rule_id
+            )
     async with storage.write(session) as write:
         await write.as_foundation_admin().dist_rule.set_enabled(action_form.rule_id, False)
     await quart.flash("Disabled the rule.", "success")
@@ -2552,33 +2580,61 @@ async def dist_rule_enable_post(
     _dist_rules: Literal["dist-rules"],
     _enable: Literal["enable"],
     action_form: DistRuleActionForm,
-) -> web.WerkzeugResponse:
+) -> str | web.WerkzeugResponse:
+    if not action_form.confirmed:
+        changes = await _dist_rule_changes_setting(action_form.rule_id, True)
+        if changes:
+            return await _dist_rule_action_confirm_page(
+                "Enable a dist watcher rule", changes, util.as_url(dist_rule_enable_post), action_form.rule_id
+            )
     async with storage.write(session) as write:
-        await write.as_foundation_admin().dist_rule.set_enabled(action_form.rule_id, True)
+        try:
+            await write.as_foundation_admin().dist_rule.set_enabled(action_form.rule_id, True)
+        except storage.AccessError as exc:
+            await quart.flash(str(exc), "error")
+            return await session.redirect(catalog_get, tab="dist-rules")
     await quart.flash("Enabled the rule.", "success")
     return await session.redirect(catalog_get, tab="dist-rules")
 
 
 @admin.typed
+async def dist_rules_add_confirm_post(
+    session: web.Committer,
+    _dist_rules: Literal["dist-rules"],
+    _add: Literal["add"],
+    _confirm: Literal["confirm"],
+    confirm_form: AddDistRuleConfirmForm,
+) -> web.WerkzeugResponse:
+    return await _dist_rule_add(session, confirm_form)
+
+
+@admin.typed
 async def dist_rules_add_post(
     session: web.Committer, _dist_rules: Literal["dist-rules"], add_form: AddDistRuleForm
-) -> web.WerkzeugResponse:
+) -> str | web.WerkzeugResponse:
     error = _dist_rule_validation_error(add_form)
     if error is not None:
         await quart.flash(error, "error")
         return await session.redirect(catalog_get, tab="dist-rules")
-    async with storage.write(session) as write:
-        wafa = write.as_foundation_admin()
-        await wafa.dist_rule.add(
-            kind=add_form.kind,
-            committee=_blank_to_none(add_form.committee),
-            subproject=_blank_to_none(add_form.subproject),
-            pattern=_blank_to_none(add_form.pattern),
-            target=_blank_to_none(add_form.target),
-            note=_blank_to_none(add_form.note),
-        )
-    await quart.flash("Added the rule.", "success")
-    return await session.redirect(catalog_get, tab="dist-rules")
+    proposed = dist_rules.Row(
+        str(add_form.kind),
+        _blank_to_none(add_form.committee),
+        _blank_to_none(add_form.subproject),
+        _blank_to_none(add_form.pattern),
+        _blank_to_none(add_form.target),
+    )
+    changes = await _dist_rule_changes_adding(proposed)
+    if not changes:
+        return await _dist_rule_add(session, add_form)
+    title = "Add a dist watcher rule"
+    confirm = await form.render(
+        model_cls=AddDistRuleConfirmForm,
+        action=util.as_url(dist_rules_add_confirm_post),
+        submit_label="Continue",
+        cancel_url=util.as_url(catalog_get, tab="dist-rules"),
+        defaults=add_form.model_dump(exclude={"csrf_token"}),
+    )
+    return await _dist_rule_confirm_page(title, changes, confirm)
 
 
 @admin.typed
@@ -3885,10 +3941,99 @@ async def _delete_releases(session: web.Committer, releases_to_delete: list[str]
         await quart.flash(f"Failed to delete {util.plural(fail_count, 'release')}:\n{errors_str}", "error")
 
 
+async def _dist_rule_action_confirm_page(
+    title: str, changes: list[dist_rules.Change], action: str, rule_id: int
+) -> str:
+    confirm = await form.render(
+        model_cls=DistRuleActionForm,
+        action=action,
+        submit_label="Continue",
+        cancel_url=util.as_url(catalog_get, tab="dist-rules"),
+        defaults={"rule_id": rule_id, "confirmed": True},
+    )
+    return await _dist_rule_confirm_page(title, changes, confirm)
+
+
+async def _dist_rule_add(
+    session: web.Committer, values: AddDistRuleForm | AddDistRuleConfirmForm
+) -> web.WerkzeugResponse:
+    # The confirm page carries the add form's values in hidden fields, so they're checked again here
+    error = _dist_rule_validation_error(values)
+    if error is not None:
+        await quart.flash(error, "error")
+        return await session.redirect(catalog_get, tab="dist-rules")
+    async with storage.write(session) as write:
+        try:
+            await write.as_foundation_admin().dist_rule.add(
+                kind=values.kind,
+                committee=_blank_to_none(values.committee),
+                subproject=_blank_to_none(values.subproject),
+                pattern=_blank_to_none(values.pattern),
+                target=_blank_to_none(values.target),
+                note=_blank_to_none(values.note),
+            )
+        except storage.AccessError as exc:
+            await quart.flash(str(exc), "error")
+            return await session.redirect(catalog_get, tab="dist-rules")
+    await quart.flash("Added the rule.", "success")
+    return await session.redirect(catalog_get, tab="dist-rules")
+
+
 def _dist_rule_cell(value: str | None) -> htm.Element:
     if value:
         return htpy.span[value]
     return htpy.span(".text-muted")["—"]
+
+
+async def _dist_rule_changes_adding(proposed: dist_rules.Row) -> list[dist_rules.Change]:
+    async with db.session() as data:
+        rules = await data.dist_rule(enabled=True).all()
+        return await dist_rules.changes(data, [*(dist_rules.as_row(rule) for rule in rules), proposed])
+
+
+async def _dist_rule_changes_setting(rule_id: int, enabled: bool) -> list[dist_rules.Change]:
+    # The rules in force with one rule switched on or off. Deleting a rule leaves them as
+    # disabling it does
+    async with db.session() as data:
+        rules = [rule for rule in await data.dist_rule(enabled=True).all() if rule.id != rule_id]
+        if enabled:
+            rules.append(
+                await data.dist_rule(id=rule_id).demand(exceptions.NotFound(f"Dist rule {rule_id} not found."))
+            )
+        return await dist_rules.changes(data, [dist_rules.as_row(rule) for rule in rules])
+
+
+def _dist_rule_changes_table(changes: list[dist_rules.Change]) -> htm.Element:
+    shown = changes[:_DIST_RULE_CHANGES_SHOWN]
+    table = htpy.table(".table.table-sm.small")[
+        htpy.thead[htpy.tr[htpy.th["Path"], htpy.th["Read now as"], htpy.th["Read after as"]]],
+        htpy.tbody[
+            [
+                htpy.tr[
+                    htpy.td[htpy.code[change.path.removeprefix(dist.RELEASE_PREFIX)]],
+                    htpy.td[_dist_rule_reading(change.before)],
+                    htpy.td[_dist_rule_reading(change.after)],
+                ]
+                for change in shown
+            ]
+        ],
+    ]
+    if len(changes) <= len(shown):
+        return table
+    return htpy.div[table, htpy.p(".text-muted")[f"And {len(changes) - len(shown)} more."]]
+
+
+async def _dist_rule_confirm_page(title: str, changes: list[dist_rules.Change], confirm: htm.Element) -> str:
+    page = htm.Block()
+    page.h1[title]
+    page.p[
+        f"This changes how the dist watcher reads {util.plural(len(changes), 'dist path')} ATR knows: "
+        "catalogued artifacts, and files of releases waiting to be filed. "
+        "Continue only if each of these is meant to change."
+    ]
+    page.append(_dist_rule_changes_table(changes))
+    page.append(confirm)
+    return await template.render("admin-blank.html", title=title, content=page.collect())
 
 
 def _dist_rule_kinds_reference() -> htm.Element:
@@ -3903,22 +4048,32 @@ def _dist_rule_kinds_reference() -> htm.Element:
     ]
 
 
-def _dist_rule_validation_error(add_form: AddDistRuleForm) -> str | None:
+def _dist_rule_reading(reading: dist_rules.Reading | None) -> htm.Element:
+    if reading is None:
+        return htpy.span(".text-muted")["Not part of a release"]
+    decomposed = reading.decomposed
+    name = f"{reading.area}/{decomposed.subproject}" if decomposed.subproject else reading.area
+    version = decomposed.written_version or decomposed.version or "no version"
+    target = f", remapped to {reading.target}" if reading.target else ""
+    return htpy.span[f"{name} {version}", htpy.span(".text-muted")[f" (version from {decomposed.source}{target})"]]
+
+
+def _dist_rule_validation_error(values: AddDistRuleForm | AddDistRuleConfirmForm) -> str | None:
     # A project remap rewrites a committee/subproject to a target; the rest key on a pattern. A
     # committee bucket also names the committee it's scoped to
-    if add_form.kind is sql.DistRuleKind.PROJECT_REMAP:
-        if not add_form.committee.strip():
+    if values.kind is sql.DistRuleKind.PROJECT_REMAP:
+        if not values.committee.strip():
             return "A project remap needs a committee."
-        if not add_form.target.strip():
+        if not values.target.strip():
             return "A project remap needs a target project key."
         return None
-    if add_form.kind is sql.DistRuleKind.COMMITTEE_BUCKET:
-        if not add_form.committee.strip():
+    if values.kind is sql.DistRuleKind.COMMITTEE_BUCKET:
+        if not values.committee.strip():
             return "A committee bucket needs a committee."
-        if not add_form.pattern.strip():
+        if not values.pattern.strip():
             return "A committee bucket needs a pattern."
         return None
-    if not add_form.pattern.strip():
+    if not values.pattern.strip():
         return "This rule kind needs a pattern."
     return None
 

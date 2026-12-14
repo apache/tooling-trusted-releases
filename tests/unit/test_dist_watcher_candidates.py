@@ -161,7 +161,7 @@ def test_a_podlings_directory_under_the_incubator_is_read_as_its_own_area() -> N
 
 
 def test_a_file_directly_under_the_incubator_has_no_podling_area() -> None:
-    change = catalog._decompose_change(dist_rules.empty(), "release/incubator/asyncband-1.0.0-incubating-src.tar.gz")
+    change = dist_rules.empty().decompose_path("release/incubator/asyncband-1.0.0-incubating-src.tar.gz")
     assert (change is not None) and (change[0] == "incubator")
 
 

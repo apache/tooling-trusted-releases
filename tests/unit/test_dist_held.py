@@ -35,6 +35,7 @@ import atr.models.sql as sql
 import atr.shared.uncatalogued as uncatalogued
 import atr.storage as storage
 import atr.storage.writers.dist_held as dist_held
+import atr.storage.writers.dist_rule as dist_rule
 import atr.svn.catalog as catalog
 import atr.svn.dist_rules as dist_rules
 
@@ -671,6 +672,118 @@ async def test_filing_against_a_rule_that_points_elsewhere_is_refused(sessionmak
     assert not outcome.done
     assert "casbin-other" in outcome.message
     wafa.release.catalogue_release.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_filing_is_refused_where_its_remap_would_change_how_another_path_is_read(
+    sessionmaker, monkeypatch
+) -> None:
+    # A remap of jcasbin also claims a jcasbin directory nested under another name, so tools 1.0
+    # would be read as a jcasbin release. Nothing is written
+    wafa = await _filing(sessionmaker, monkeypatch, projects=["casbin"])
+    async with sessionmaker() as data:
+        data.add(
+            sql.Artifact(
+                project_key="casbin",
+                version="1.0",
+                artifact_path="casbin-tools-1.0-src.zip",
+                download_path_suffix="incubator/casbin/tools/jcasbin",
+            )
+        )
+        await data.commit()
+    outcome = await uncatalogued.file(uncatalogued.AdminFiler(wafa), "casbin", "jcasbin", "casbin", None)
+    assert not outcome.done
+    assert "incubator/casbin/tools/jcasbin/casbin-tools-1.0-src.zip" in outcome.message
+    wafa.project.create.assert_not_awaited()
+    wafa.dist_rule.add.assert_not_awaited()
+    wafa.release.catalogue_release.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_filing_ignores_a_disabled_remap_of_the_name(sessionmaker, monkeypatch) -> None:
+    # A disabled remap to casbin doesn't stop jcasbin being filed under a new project of its own
+    wafa = await _filing(sessionmaker, monkeypatch, projects=["casbin"])
+    async with sessionmaker() as data:
+        data.add(
+            sql.DistRule(
+                kind=sql.DistRuleKind.PROJECT_REMAP,
+                committee="casbin",
+                subproject="jcasbin",
+                target="casbin",
+                enabled=False,
+            )
+        )
+        await data.commit()
+    outcome = await uncatalogued.file(uncatalogued.AdminFiler(wafa), "casbin", "jcasbin", None, "Casbin Java")
+    assert outcome.done, outcome.message
+    wafa.project.create.assert_awaited_once()
+    assert wafa.release.catalogue_release.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_filing_is_not_refused_for_a_path_already_filed_under_the_project(sessionmaker, monkeypatch) -> None:
+    # jcasbin 1.0 was filed under casbin by hand. The remap changes only which project its reading
+    # names, and that is the project it is already under
+    wafa = await _filing(sessionmaker, monkeypatch, projects=["casbin"])
+    async with sessionmaker() as data:
+        data.add(
+            sql.Artifact(
+                project_key="casbin",
+                version="1.0.0",
+                artifact_path="j-1.0.0-src.zip",
+                download_path_suffix="incubator/casbin/jcasbin-1.0.0",
+            )
+        )
+        await data.commit()
+    outcome = await uncatalogued.file(uncatalogued.AdminFiler(wafa), "casbin", "jcasbin", "casbin", None)
+    assert outcome.done, outcome.message
+    wafa.dist_rule.add.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_a_name_has_one_enabled_remap_and_a_disabled_one_is_checked_on_enabling(sessionmaker) -> None:
+    async with sessionmaker() as data:
+        disabled = sql.DistRule(
+            kind=sql.DistRuleKind.PROJECT_REMAP,
+            committee="casbin",
+            subproject="jcasbin",
+            target="casbin",
+            enabled=False,
+        )
+        data.add(disabled)
+        await data.commit()
+        await data.refresh(disabled)
+        write = mock.MagicMock()
+        write.authorisation.asf_uid = "system"
+        writer = dist_rule.FoundationAdmin(write, mock.MagicMock(), data)
+        # The disabled remap is ignored, so a new one of the name can be added
+        added = await writer.add(sql.DistRuleKind.PROJECT_REMAP, "casbin", "jcasbin", None, "casbin-jcasbin", None)
+        disabled_id, added_id = disabled.id, added.id
+        assert (disabled_id is not None) and (added_id is not None)
+        with pytest.raises(storage.AccessError, match="already remaps"):
+            await writer.add(sql.DistRuleKind.PROJECT_REMAP, "casbin", "jcasbin", None, "casbin", None)
+        # The disabled one can't be enabled while the new one is in force
+        with pytest.raises(storage.AccessError, match=f"Dist rule {added_id} already remaps"):
+            await writer.set_enabled(disabled_id, True)
+        await writer.set_enabled(added_id, False)
+        await writer.set_enabled(disabled_id, True)
+        # Another name in the area is free to have its own
+        await writer.add(sql.DistRuleKind.PROJECT_REMAP, "casbin", "pycasbin", None, "casbin", None)
+        rules = await data.dist_rule(enabled=True).all()
+    assert sorted((rule.subproject, rule.target) for rule in rules) == [("jcasbin", "casbin"), ("pycasbin", "casbin")]
+
+
+def test_a_remap_of_a_module_component_changes_how_its_modules_are_read() -> None:
+    # The watcher collapses sling modules to their component before it looks for a remap, so the
+    # rule changes shown before one is added must do the same
+    path = "release/sling/org.apache.sling.auth.core-1.6.4-source-release.zip"
+    after = dist_rules.snapshot(
+        [dist_rules.Row(str(sql.DistRuleKind.PROJECT_REMAP), "sling", "auth", None, "sling-auth")]
+    )
+    changes = dist_rules._changes(dist_rules.empty(), after, [path])
+    assert [(change.path, change.after.target if change.after else None) for change in changes] == [
+        (path, "sling-auth")
+    ]
 
 
 @pytest.mark.asyncio

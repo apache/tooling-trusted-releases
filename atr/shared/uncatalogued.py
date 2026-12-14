@@ -180,11 +180,17 @@ async def file(
         refusal = Outcome(False, f"None of the releases of {name} has a valid version and an artifact to file.")
     if refusal is not None:
         return refusal
+    pending = [row for row in fileable if row.id not in filed]
+    # A new project may yet be reached without a remap once it exists, but whether it will isn't
+    # known until it does, so the remap is checked as though it were needed
+    if (remap is None) and ((making is not None) or (len(await _resolved(pending, key)) < len(pending))):
+        refusal = await _remap_refusal(filer, name, area, subproject, key)
+        if refusal is not None:
+            return refusal
     if making is not None:
         await filer.create_project(area, making, project_key)
     # The watcher is asked where each release goes here and again when cataloguing, since the
     # remap written between the two changes the answer
-    pending = [row for row in fileable if row.id not in filed]
     if (remap is None) and (len(await _resolved(pending, key)) < len(pending)):
         await filer.add_remap(area, subproject, project_key, [row.version for row in pending])
     failed = [f"{row.version} (no valid version or artifact)" for row in rows if row not in fileable]
@@ -313,6 +319,13 @@ def _held(
     return data.dist_held_release(area=area, subproject=subproject, committee_key=waiting_on)
 
 
+def _only_target(change: dist_rules.Change) -> bool:
+    # Whether the path keeps its area, name and version, so that only the remap's project moves
+    if (change.before is None) or (change.after is None):
+        return False
+    return change.before._replace(target=None) == change.after._replace(target=None)
+
+
 async def _refusal(
     data: db.Session,
     filer: Filer,
@@ -338,6 +351,39 @@ async def _refusal(
     if (making is not None) and (await data.committee(key=area).get() is None):
         return Outcome(False, f"There is no committee {area} to own a new project.")
     return None
+
+
+async def _remap_refusal(filer: Filer, name: str, area: str, subproject: str | None, key: str) -> Outcome | None:
+    # Why the remap sending the name to the project can't be written: it would change how the
+    # dist watcher reads a path besides the name's own waiting files. A rule like that is for the
+    # admins to weigh up on the dist watcher rules page, where they see every path it changes
+    proposed = dist_rules.Row(str(sql.DistRuleKind.PROJECT_REMAP), area, subproject, None, key)
+    async with db.session() as data:
+        rules = await data.dist_rule(enabled=True).all()
+        changes = await dist_rules.changes(data, [*(dist_rules.as_row(rule) for rule in rules), proposed])
+        held = await data.dist_held_release(area=area, subproject=subproject).all()
+        # Unannounced ones too, since the changes are read from every artifact
+        filed = await data.artifact(project_key=key, _unannounced=True).all()
+    own = {f"{dist.RELEASE_PREFIX}{path}" for row in held for path in row.files}
+    # A path already catalogued under the project, and read the same apart from the remap, ends up
+    # where it already is
+    under_project = {
+        f"{dist.RELEASE_PREFIX}{artifact.download_path_suffix}/{artifact.artifact_path}"
+        for artifact in filed
+        if artifact.download_path_suffix is not None
+    }
+    others = [
+        change.path.removeprefix(dist.RELEASE_PREFIX)
+        for change in changes
+        if (change.path not in own) and not ((change.path in under_project) and _only_target(change))
+    ]
+    if not others:
+        return None
+    message = (
+        f"A dist watcher rule sending {name} to {key} would also change how ATR reads "
+        f"{util.plural(len(others), 'other dist path')}, such as {others[0]}, so nothing was filed."
+    )
+    return Outcome(False, message, needs_issue=filer.waiting_on is not None)
 
 
 async def _resolved(rows: list[sql.DistHeldRelease], key: str) -> dict[int, catalog.ResolvedRelease]:

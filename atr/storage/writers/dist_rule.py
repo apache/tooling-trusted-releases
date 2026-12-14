@@ -40,6 +40,7 @@ class FoundationAdmin:
         target: str | None,
         note: str | None,
     ) -> sql.DistRule:
+        await self.__refuse_second_remap(kind, committee, subproject, rule_id=None)
         row = sql.DistRule(
             kind=kind,
             committee=committee,
@@ -68,6 +69,8 @@ class FoundationAdmin:
 
     async def set_enabled(self, rule_id: int, enabled: bool) -> sql.DistRule:
         row = await self.__demand(rule_id)
+        if enabled and (not row.enabled):
+            await self.__refuse_second_remap(row.kind, row.committee, row.subproject, rule_id=row.id)
         row.enabled = enabled
         self.__data.add(row)
         await self.__data.commit()
@@ -79,3 +82,17 @@ class FoundationAdmin:
     async def __demand(self, rule_id: int) -> sql.DistRule:
         error = storage.AccessError(f"Dist rule {rule_id} not found.", status=404)
         return await self.__data.dist_rule(id=rule_id).demand(error)
+
+    async def __refuse_second_remap(
+        self, kind: sql.DistRuleKind, committee: str | None, subproject: str | None, rule_id: int | None
+    ) -> None:
+        # Two remaps of one name in force leave its project to whichever row loads last, so a name
+        # has one enabled remap at most. A disabled one is ignored until it's enabled again
+        if kind is not sql.DistRuleKind.PROJECT_REMAP:
+            return
+        rules = await self.__data.dist_rule(kind=kind, committee=committee, subproject=subproject, enabled=True).all()
+        existing = next((rule for rule in rules if rule.id != rule_id), None)
+        if existing is not None:
+            raise storage.AccessError(
+                f"Dist rule {existing.id} already remaps that name to {existing.target}", status=409
+            )

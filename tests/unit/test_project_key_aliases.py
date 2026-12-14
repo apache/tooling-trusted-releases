@@ -101,7 +101,7 @@ async def test_dist_paths_resolve_to_repaired_project(
     project = sql.Project(key=canonical_key, name="Apache Existing", committee=committee)
     data.add(project)
     await data.commit()
-    change = catalog._decompose_change(_RULES, f"release/{path}")
+    change = _RULES.decompose_path(f"release/{path}")
     assert change is not None
     dist_committee, decomposed, _is_dir, _filename = change
     subproject = dist.module_component(dist_committee, decomposed.subproject) or decomposed.subproject
