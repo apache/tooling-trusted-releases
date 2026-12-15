@@ -18,6 +18,8 @@
 import datetime
 import re
 
+import strictyaml
+
 import atr.catalog_site as catalog_site
 import atr.models.api as api
 import atr.models.safe as safe
@@ -811,6 +813,7 @@ def _release(
     archived: datetime.datetime | None = None,
     is_archived: bool = False,
     phase: sql.ReleasePhase = sql.ReleasePhase.RELEASE,
+    vote_thread_url: str | None = None,
 ) -> sql.Release:
     return sql.Release(
         key=f"{project_key}-{version}",
@@ -821,6 +824,7 @@ def _release(
         released=released,
         archived=archived,
         is_archived=is_archived,
+        vote_thread_url=vote_thread_url,
     )
 
 
@@ -881,6 +885,25 @@ def test_activity_document_keeps_a_recent_release_that_has_since_been_archived()
         {"date": "2026-09-22", "project": "example", "version": "2.0.0"},
     ]
     assert document["archivals"] == [{"date": "2026-10-17", "project": "example", "version": "2.0.0"}]
+
+
+def test_activity_document_gives_the_vote_thread_where_atr_holds_one() -> None:
+    now = datetime.datetime(2026, 10, 22, 12, 0, tzinfo=datetime.UTC)
+    day = datetime.timedelta(days=1)
+    thread = "https://lists.apache.org/thread/abc123"
+    releases = [
+        _release("example", "2.0.0", now - 30 * day, archived=now - 5 * day, is_archived=True, vote_thread_url=thread),
+        _release("example", "2.1.0", now - 20 * day),
+    ]
+
+    document = catalog_site._activity_document(_committee(), releases, now)
+
+    assert document["releases"] == [
+        {"date": "2026-10-02", "project": "example", "version": "2.1.0"},
+        {"date": "2026-09-22", "project": "example", "version": "2.0.0", "vote_thread_url": thread},
+    ]
+    assert document["archivals"] == [{"date": "2026-10-17", "project": "example", "version": "2.0.0"}]
+    assert f"vote_thread_url: {thread}" in strictyaml.as_document(document, catalog_site._ACTIVITY_SCHEMA).as_yaml()
 
 
 def test_activity_document_with_nothing_to_report_still_has_its_header() -> None:

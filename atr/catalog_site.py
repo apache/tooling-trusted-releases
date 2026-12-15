@@ -225,7 +225,12 @@ _ACTIVITY_FILE: Final = "activity"
 _ACTIVITY_ARCHIVAL_WINDOW: Final = datetime.timedelta(days=90)
 # strictyaml needs telling that an empty section is a list, or it refuses to write one
 _ACTIVITY_ENTRY: Final = strictyaml.Map(
-    {strictyaml.Optional("date"): strictyaml.Str(), "project": strictyaml.Str(), "version": strictyaml.Str()}
+    {
+        strictyaml.Optional("date"): strictyaml.Str(),
+        "project": strictyaml.Str(),
+        "version": strictyaml.Str(),
+        strictyaml.Optional("vote_thread_url"): strictyaml.Str(),
+    }
 )
 _ACTIVITY_SCHEMA: Final = strictyaml.Map(
     {
@@ -502,7 +507,7 @@ def _activity_document(
         # An archived release still counts as released if that happened inside the window
         released_recently = (release.released is not None) and (release.released >= since)
         if (not release.is_archived) or released_recently:
-            current.append((release.released, _activity_event(release, release.released)))
+            current.append((release.released, _activity_release(release)))
         if release.is_archived and (release.archived is not None) and (release.archived >= since):
             archived.append((release.archived, _activity_event(release, release.archived)))
     return {
@@ -519,6 +524,13 @@ def _activity_event(release: sql.Release, when: datetime.datetime | None) -> dic
     event = {"project": release.project_key, "version": release.version}
     if (date := _date_only(when)) is not None:
         event = {"date": date, **event}
+    return event
+
+
+def _activity_release(release: sql.Release) -> dict[str, str]:
+    event = _activity_event(release, release.released)
+    if release.vote_thread_url:
+        event["vote_thread_url"] = release.vote_thread_url
     return event
 
 
