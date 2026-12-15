@@ -380,9 +380,9 @@ class WriteAsKeysReflectionService(WriteAsSystemService):
         self.__write = write
         self.__data = data
 
-    async def reflect_committee_keys(self, committee_key: str, keys_file_text: str) -> datatypes.KeysReflection:
+    async def reflect_committee_keys(self, committee_key: str, keys_files: dict[str, str]) -> datatypes.KeysReflection:
         admin = WriteAsCommitteeAdmin(self.__write, self.__data, committee_key)
-        return await admin.keys.reflect_from_svn(keys_file_text)
+        return await admin.keys.reflect_from_svn(keys_files)
 
 
 class WriteAsInactivitySweepService(WriteAsSystemService):

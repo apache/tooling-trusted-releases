@@ -15,6 +15,8 @@
 # specific language governing permissions and limitations
 # under the License.
 
+import unittest.mock as mock
+
 import pytest
 
 import atr.storage.writers.keys as keys
@@ -87,6 +89,22 @@ def test_deleted_keys_file_is_not_reflected():
     assert keys_reflect._committees_with_keys_change(changed) == set()
 
 
+def test_any_change_under_a_multiple_keys_committee_names_it():
+    changed = {
+        "release/tomcat/tomcat-9/v9.0.126/": {"flags": "A"},
+        "release/subversion/subversion-1.14.5.KEYS": {"flags": "D"},
+    }
+    assert keys_reflect._committees_with_keys_change(changed) == {"subversion", "tomcat"}
+
+
+def test_keys_files_are_matched_by_name():
+    assert keys_reflect._is_keys("KEYS")
+    assert keys_reflect._is_keys("tomcat-9/v9.0.125/KEYS")
+    assert keys_reflect._is_keys("subversion-1.15.0.KEYS")
+    assert not keys_reflect._is_keys("KEYS.old")
+    assert not keys_reflect._is_keys("subversion-1.15.0.tar.gz")
+
+
 def test_non_keys_and_subproject_keys_paths_are_ignored():
     changed = {
         "release/httpd/httpd-2.4.1.tar.gz": {"flags": "A"},
@@ -113,6 +131,13 @@ async def test_export_keys_refuses_a_file_over_the_byte_limit(monkeypatch, tmp_p
         await keys_reflect._export_keys("svn://dist/release/alpha/KEYS", None)
 
 
+async def test_export_keys_skips_a_symlink(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(keys_reflect.paths, "get_tmp_dir", lambda: tmp_path)
+    monkeypatch.setattr(keys_reflect.svn, "export", _export_symlink)
+
+    assert await keys_reflect._export_keys("svn://dist/release/xerces/j/KEYS", None) is None
+
+
 async def test_export_keys_tolerates_prose_that_is_not_utf8(monkeypatch, tmp_path) -> None:
     block = pgp_fixtures.EXPIRED_SUBKEY_PUBLIC_KEY_ASC
 
@@ -126,3 +151,18 @@ async def test_export_keys_tolerates_prose_that_is_not_utf8(monkeypatch, tmp_pat
 
     assert text.startswith("Ren\ufffd <r@example.org>\n")
     assert keys_reflect.util.parse_key_blocks(text) == [block.rstrip("\n")]
+
+
+async def test_reflect_one_applies_nothing_without_a_keys_file(monkeypatch) -> None:
+    listing = ["KEYS.old", "v9.0.125/apache-tomcat-9.0.125.tar.gz"]
+    write_as_system = mock.Mock()
+    monkeypatch.setattr(keys_reflect.svn, "list_files", mock.AsyncMock(return_value=listing))
+    monkeypatch.setattr(keys_reflect.storage, "write_as_system", write_as_system)
+
+    await keys_reflect._reflect_one("tomcat", "svn://dist/release/tomcat", 1)
+
+    write_as_system.assert_not_called()
+
+
+async def _export_symlink(_url: str, _revision: int | None, destination) -> None:
+    destination.symlink_to("binaries/KEYS")

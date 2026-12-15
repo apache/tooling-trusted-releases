@@ -27,6 +27,7 @@ import asyncio
 import pathlib
 import shutil
 import tempfile
+import urllib.parse
 from typing import Final
 
 import aiofiles
@@ -41,7 +42,26 @@ import atr.svn as svn
 import atr.svn.dist as dist
 import atr.util as util
 
+_KEYS_BY_RELEASE: Final[frozenset[str]] = frozenset({"dubbo", "manifoldcf", "seatunnel", "subversion", "tomcat"})
+_KEYS_BY_SUBPROJECT: Final[frozenset[str]] = frozenset(
+    {
+        "activemq",
+        "axis",
+        "bookkeeper",
+        "db",
+        "gluten",
+        "hadoop",
+        "lucene",
+        "ponymail",
+        "tomcat",
+        "ws",
+        "xalan",
+        "xerces",
+        "xmlgraphics",
+    }
+)
 _KEYS_FILENAME: Final[str] = "KEYS"
+_MULTIPLE_KEYS_FILES: Final[frozenset[str]] = _KEYS_BY_RELEASE | _KEYS_BY_SUBPROJECT
 
 
 async def reflect_commit(commit: dict) -> None:
@@ -64,10 +84,10 @@ async def reflect_commit(commit: dict) -> None:
             committee = await data.committee(key=committee_key).get()
             if (committee is None) or (committee.keys_mode is not sql.KeysMode.REFLECT):
                 continue
-            targets.append((committee_key, util.svn_publish_internal_url(committee, None) + "/KEYS"))
+            targets.append((committee_key, util.svn_publish_internal_url(committee, None)))
 
-    for committee_key, keys_url in targets:
-        await _reflect_one(committee_key, keys_url, revision)
+    for committee_key, base_url in targets:
+        await _reflect_one(committee_key, base_url, revision)
 
 
 async def reflect_committee(committee_key: str) -> None:
@@ -75,8 +95,8 @@ async def reflect_committee(committee_key: str) -> None:
         committee = await data.committee(key=committee_key).get()
         if (committee is None) or (committee.keys_mode is not sql.KeysMode.REFLECT):
             return
-        keys_url = util.svn_publish_internal_url(committee, None) + "/KEYS"
-    await _reflect_one(committee_key, keys_url, revision=None)
+        base_url = util.svn_publish_internal_url(committee, None)
+    await _reflect_one(committee_key, base_url, revision=None)
 
 
 def _committees_with_keys_change(changed: dict) -> set[str]:
@@ -88,10 +108,13 @@ def _committees_with_keys_change(changed: dict) -> set[str]:
         path = str(raw_path)
         if not path.startswith(dist.RELEASE_PREFIX):
             continue
+        parts = path.removeprefix(dist.RELEASE_PREFIX).split("/")
+        if parts[0] in _MULTIPLE_KEYS_FILES:
+            committees.add(parts[0])
+            continue
         flags = str(info.get("flags", "")) if isinstance(info, dict) else ""
         if flags.startswith("D"):
             continue
-        parts = path.removeprefix(dist.RELEASE_PREFIX).split("/")
         if (len(parts) == 2) and (parts[1] == _KEYS_FILENAME):
             committees.add(parts[0])
         elif (len(parts) == 3) and (parts[0] == dist.INCUBATOR_AREA) and (parts[2] == _KEYS_FILENAME):
@@ -99,19 +122,42 @@ def _committees_with_keys_change(changed: dict) -> set[str]:
     return committees
 
 
+def _is_keys(path: str) -> bool:
+    name = path.rpartition("/")[2]
+    return (name == _KEYS_FILENAME) or name.endswith(f".{_KEYS_FILENAME}")
+
+
+async def _read_keys_files(committee_key: str, base_url: str, revision: int | None) -> dict[str, str]:
+    paths = [_KEYS_FILENAME]
+    if committee_key in _MULTIPLE_KEYS_FILES:
+        if revision is None:
+            revision = (await svn.SvnInfo.from_url(base_url)).revision_number
+        paths = [path for path in await svn.list_files(base_url, revision) if _is_keys(path)]
+    keys_files: dict[str, str] = {}
+    for path in paths:
+        keys_text = await _export_keys(f"{base_url}/{urllib.parse.quote(path)}", revision)
+        if keys_text is None:
+            continue
+        keys_files[path] = keys_text
+    return keys_files
+
+
 def _revision_number(value: object) -> int | None:
     return int(value) if isinstance(value, int) or (isinstance(value, str) and value.isdigit()) else None
 
 
-async def _reflect_one(committee_key: str, keys_url: str, revision: int | None) -> None:
+async def _reflect_one(committee_key: str, base_url: str, revision: int | None) -> None:
     try:
-        keys_text = await _export_keys(keys_url, revision)
+        keys_files = await _read_keys_files(committee_key, base_url, revision)
     except Exception:
         log.exception(f"reflect: could not read KEYS for {committee_key} from SVN")
         return
+    if not keys_files:
+        log.warning(f"reflect: found no KEYS file for {committee_key} in SVN")
+        return
     try:
         async with storage.write_as_system(storage.WriteAsKeysReflectionService) as service:
-            result = await service.reflect_committee_keys(committee_key, keys_text)
+            result = await service.reflect_committee_keys(committee_key, keys_files)
     except Exception:
         log.exception(f"reflect: could not apply KEYS changes for {committee_key}")
         return
@@ -123,11 +169,13 @@ async def _reflect_one(committee_key: str, keys_url: str, revision: int | None) 
     )
 
 
-async def _export_keys(keys_url: str, revision: int | None) -> str:
+async def _export_keys(keys_url: str, revision: int | None) -> str | None:
     temp_dir = await asyncio.to_thread(tempfile.mkdtemp, dir=paths.get_tmp_dir())
     try:
         destination = pathlib.Path(temp_dir) / _KEYS_FILENAME
         await svn.export(keys_url, revision, destination)
+        if await asyncio.to_thread(destination.is_symlink):
+            return None
         size = (await asyncio.to_thread(destination.stat)).st_size
         if size > constants.KEYS_FILE_LIMIT_BYTES:
             raise ValueError(f"The KEYS file is {size} bytes, larger than {constants.KEYS_FILE_LIMIT_BYTES}")

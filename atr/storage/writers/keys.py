@@ -222,7 +222,7 @@ def _resolved_apache_uid(
     return None, "none"
 
 
-def _source_string(source: datatypes.KeySource, committee_key: str | None = None) -> str:
+def _source_string(source: datatypes.KeySource, committee_key: str | None = None, *, svn_path: str = "KEYS") -> str:
     match source:
         case datatypes.KeySource.API | datatypes.KeySource.WEB:
             request_id = log.get_request_id()
@@ -236,7 +236,7 @@ def _source_string(source: datatypes.KeySource, committee_key: str | None = None
         case datatypes.KeySource.SVN:
             if not committee_key:
                 raise ValueError("An svn source names a committee")
-            return f"svn:{committee_key}/KEYS"
+            return f"svn:{committee_key}/{svn_path}"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1078,12 +1078,17 @@ class CommitteeParticipant(FoundationCommitter):
         return self.__committee_key
 
     async def ensure_associated(
-        self, keys_file_text: str, source: datatypes.KeySource, committee_key: str | None = None
+        self,
+        keys_file_text: str,
+        source: datatypes.KeySource,
+        committee_key: str | None = None,
+        *,
+        svn_path: str = "KEYS",
     ) -> tuple[outcome.List[datatypes.Key], dict[str, outcome.Outcome[datatypes.KeysPublish]]]:
         await self._reject_when_reflect_locked()
-        source_string = _source_string(source, committee_key)
+        source_string = _source_string(source, committee_key, svn_path=svn_path)
         outcomes, publications = await self.__ensure(keys_file_text, source_string, associate=True)
-        if not outcomes.any_result:
+        if (source is datatypes.KeySource.SVN) or (not outcomes.any_result):
             return outcomes, publications
         # Uploading a KEYS file is an explicit request, so it publishes even in manual mode
         _, publication = await self.autogenerate_keys_file(on_demand=True)
@@ -1526,9 +1531,12 @@ class FoundationAdmin(CommitteeMember):
         await self._recheck_committee_drafts(self.__committee_key)
         return (removed, publication)
 
-    async def reflect_from_svn(self, keys_file_text: str) -> datatypes.KeysReflection:
+    async def reflect_from_svn(self, keys_files: dict[str, str]) -> datatypes.KeysReflection:
         # Bring the committee's keys into line with its SVN KEYS file: add what SVN holds, drop what
         # SVN dropped, but keep and flag any key that's signed artifacts here rather than dropping it.
+        committee = await self.__data.committee(key=self.__committee_key).get()
+        if (committee is None) or (committee.keys_mode is not sql.KeysMode.REFLECT):
+            raise storage.AccessError(f"KEYS for {self.__committee_key} are no longer in reflect mode", status=409)
         via = sql.validate_instrumented_attribute
         linked_rows = await self.__data.execute(
             sqlmodel.select(via(sql.KeyLink.key_fingerprint)).where(
@@ -1545,13 +1553,22 @@ class FoundationAdmin(CommitteeMember):
         flagged = frozenset(flagged_rows.scalars().all())
 
         # Store and link every key the file holds
-        outcomes, _ = await self.ensure_associated(keys_file_text, datatypes.KeySource.SVN, self.__committee_key)
-        present = frozenset(key.key_model.fingerprint for key in outcomes.results())
+        present_keys: set[str] = set()
+        errors = 0
+        reliable = True
+        for svn_path, keys_file_text in keys_files.items():
+            outcomes, _ = await self.ensure_associated(
+                keys_file_text, datatypes.KeySource.SVN, self.__committee_key, svn_path=svn_path
+            )
+            file_keys = outcomes.results()
+            present_keys.update(key.key_model.fingerprint for key in file_keys)
+            errors += outcomes.error_count
 
-        # A file that parsed into blocks but yielded no keys is a bad read, not an empty KEYS file.
-        # Skip removals then, so a transient parse error can't strip a committee's keys.
-        block_count = len(util.parse_key_blocks(keys_file_text))
-        reliable = bool(present) or (block_count == 0)
+            # A file that parsed into blocks but yielded no keys is a bad read, not an empty KEYS file.
+            # Skip removals then, so a transient parse error can't strip a committee's keys.
+            if (not file_keys) and util.parse_key_blocks(keys_file_text):
+                reliable = False
+        present = frozenset(present_keys)
 
         import atr.db.interaction as interaction
 
@@ -1605,7 +1622,7 @@ class FoundationAdmin(CommitteeMember):
             flagged=len(to_flag),
             cleared=len(plan.to_clear),
             reliable=reliable,
-            errors=outcomes.error_count,
+            errors=errors,
         )
 
 
