@@ -4,7 +4,7 @@
 
 **Prev**: `23.` [File handling](file-handling)
 
-**Next**: (none)
+**Next**: `25.` [Admin interface](admin-interface)
 
 **Sections**:
 

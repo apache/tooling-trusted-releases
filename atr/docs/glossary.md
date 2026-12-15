@@ -2,7 +2,7 @@
 
 **Up**: [Documentation](.)
 
-**Prev**: `7.` [Admin dashboards](admin-dashboards)
+**Prev**: `7.4.` [Database dashboard](admin-database)
 
 **Next**: (none)
 

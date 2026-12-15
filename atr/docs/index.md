@@ -33,4 +33,8 @@ This documentation is for people who release with ATR. If you work on ATR's own 
   * `5.8.` [Troubleshooting](troubleshooting)
 * `6.` [Release catalog](release-catalog)
 * `7.` [Admin dashboards](admin-dashboards)
+  * `7.1.` [Users dashboard](admin-users)
+  * `7.2.` [System dashboard](admin-system)
+  * `7.3.` [Catalog dashboard](admin-catalog)
+  * `7.4.` [Database dashboard](admin-database)
 * `8.` [Glossary](glossary)

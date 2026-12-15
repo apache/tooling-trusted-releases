@@ -31,6 +31,7 @@ more information about how to contribute those changes back to us, please read t
 * `22.` [SBOM architecture](sbom-architecture)
 * `23.` [File handling](file-handling)
 * `24.` [Application logs](application-logs)
+* `25.` [Admin interface](admin-interface)
 
 ## Security documentation
 
