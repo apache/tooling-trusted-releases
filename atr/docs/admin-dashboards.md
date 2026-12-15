@@ -31,4 +31,4 @@ The admin dashboards let ATR administrators look after the parts of ATR that no 
 
 **Toggle admin view** in the Admin menu drops your administrator permissions for the rest of your session, so you can check what a regular user sees and can do. To see ATR as one particular user instead, use [Browse as user](admin-users#browse-as-user).
 
-While you're in the regular view, every admin page refuses you, including Toggle admin view. Log out and log back in to get your administrator permissions back.
+While you're in the regular view, every admin page refuses you, including **Toggle admin view**. Log out and log back in to get your administrator permissions back.
