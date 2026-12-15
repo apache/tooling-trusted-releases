@@ -15,6 +15,9 @@
 # specific language governing permissions and limitations
 # under the License.
 
+import datetime
+
+import atr.models.sql as sql
 import atr.shared.keys as keys
 import atr.storage.datatypes as datatypes
 import atr.storage.outcome as outcome
@@ -40,3 +43,28 @@ def test_publication_notices_report_disabled_and_failed_committees() -> None:
     assert keys.publication_added_notice({"beta": outcome.Result(datatypes.KeysPublish.PUBLISHED)}) is None
     assert keys.publication_removed_warning({}) is None
     assert keys.publication_failed_warning({"beta": outcome.Result(datatypes.KeysPublish.PUBLISHED)}) is None
+
+
+def test_signing_keys_list_shows_only_expiry_dates_and_problems() -> None:
+    live = _signing_key("0123456789abcdef0123456789abcdef01234567", None)
+    expired = _signing_key(
+        "89abcdef0123456789abcdef0123456789abcdef", datetime.datetime(2020, 12, 31, tzinfo=datetime.UTC)
+    )
+
+    rendered = str(keys.signing_keys_list([live, expired]))
+
+    assert ">Good<" not in rendered
+    assert rendered.count("expires") == 1
+    assert ">Expired<" in rendered
+
+
+def _signing_key(fingerprint: str, expires: datetime.datetime | None) -> sql.SigningKey:
+    return sql.SigningKey(
+        fingerprint=fingerprint,
+        certificate_fingerprint="0123456789abcdef0123456789abcdef01234567",
+        key_id=fingerprint[-16:],
+        algorithm=1,
+        length=4096,
+        created=datetime.datetime(2016, 1, 1, tzinfo=datetime.UTC),
+        expires=expires,
+    )

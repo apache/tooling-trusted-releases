@@ -54,22 +54,6 @@ import atr.tasks as tasks
 import atr.user as user
 import atr.util as util
 
-_ALGORITHM_IDS: Final[dict[str, int]] = {
-    "rsa": 1,
-    "rsa-encrypt": 2,
-    "rsa-sign": 3,
-    "elgamal-encrypt": 16,
-    "dsa": 17,
-    "ecdh": 18,
-    "ecdsa": 19,
-    "elgamal": 20,
-    "diffie-hellman": 21,
-    "eddsa-legacy": 22,
-    "x25519": 25,
-    "x448": 26,
-    "ed25519": 27,
-    "ed448": 28,
-}
 _ALGORITHM_NAMES: Final[dict[int, str]] = {
     1: "RSA",
     2: "RSA",
@@ -105,7 +89,7 @@ _RSA_MINIMUM_BITS: Final = 4096
 
 
 def _algorithm_id(name: str) -> int:
-    if algorithm_id := _ALGORITHM_IDS.get(name):
+    if algorithm_id := pgp.ALGORITHM_IDS.get(name):
         return algorithm_id
     raise ValueError(f"Unsupported OpenPGP key algorithm: {name}")
 

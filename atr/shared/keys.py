@@ -321,7 +321,7 @@ def signing_key_state(signing_key: sql.SigningKey) -> Literal["revoked", "expire
     return "good"
 
 
-def signing_key_status(signing_key: sql.SigningKey) -> str | htm.Element:
+def signing_key_status(signing_key: sql.SigningKey) -> htm.Element | None:
     state = signing_key_state(signing_key)
     if state == "revoked":
         return htm.span(".badge.bg-danger.text-white")["Revoked"]
@@ -329,7 +329,7 @@ def signing_key_status(signing_key: sql.SigningKey) -> str | htm.Element:
         return htm.span(".badge.bg-danger.text-white")["Expired"]
     if state == "cannot_sign":
         return htm.span(".badge.bg-secondary.text-white")["Cannot sign"]
-    return htm.span(".badge.bg-success.text-white")["Good"]
+    return None
 
 
 def signing_keys_list(signing_keys: list[sql.SigningKey]) -> htm.Element | None:
@@ -355,7 +355,7 @@ def signing_keys_list(signing_keys: list[sql.SigningKey]) -> htm.Element | None:
                 htm.span(".fw-semibold")["Primary" if signing_key.is_primary else "Subkey"],
                 htm.span(".text-muted.font-monospace")[signing_key.key_id.upper()],
                 htm.span(".text-muted")[f"created {signing_key.created.strftime('%Y-%m-%d')}"],
-                htm.span(".text-muted")["expires ", signing_key_expiry(signing_key)],
+                htm.span(".text-muted")["expires ", signing_key_expiry(signing_key)] if signing_key.expires else None,
                 signing_key_status(signing_key),
             ]
         )

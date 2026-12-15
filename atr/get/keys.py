@@ -333,7 +333,11 @@ def _add_signing_keys(page: htm.Block, signing_keys: list[sql.SigningKey]) -> No
             htm.th(".px-2", scope="col")["Role"],
             htm.th(".px-2", scope="col")["Created"],
             htm.th(".px-2", scope="col")["Expires"],
-            htm.th(".px-2", scope="col")["Status"],
+            htm.th(".px-2", scope="col")["Revoked"],
+            htm.th(".px-2", scope="col")["Algorithm"],
+            htm.th(".px-2", scope="col")[
+                "Permitted signing algorithm (by ", htm.a(href="#asf-signing-policy")["ASF policy"], ")"
+            ],
         ]
     ]
     tbody = htm.Block(htm.tbody)
@@ -344,10 +348,22 @@ def _add_signing_keys(page: htm.Block, signing_keys: list[sql.SigningKey]) -> No
                 htm.td(".px-2")["Primary" if signing_key.is_primary else "Subkey"],
                 htm.td(".px-2")[signing_key.created.strftime("%Y-%m-%d")],
                 htm.td(".px-2")[shared.keys.signing_key_expiry(signing_key)],
-                htm.td(".px-2")[shared.keys.signing_key_status(signing_key)],
+                htm.td(".px-2")[htm.span(".text-danger.fw-bold")["Yes"] if signing_key.revoked else "No"],
+                htm.td(".px-2")[_signing_key_algorithm(signing_key)],
+                htm.td(".px-2")[_signing_key_policy(signing_key)],
             ]
         )
-    page.div(".table-responsive.mb-4")[htm.table(".table.border.table-striped.table-sm")[thead, tbody.collect()]]
+    page.div(".table-responsive.mb-2")[htm.table(".table.border.table-striped.table-sm")[thead, tbody.collect()]]
+    page.p("#asf-signing-policy.text-muted.small.mb-4")[
+        "Currently, ASF policy only allows RSA keys, but this is under review in ",
+        htm.a(href="https://issues.apache.org/jira/browse/INFRA-28765")["INFRA-28765"],
+        ". In practice, elliptic curve keys are permitted by Infra, and have been since January 2021, per ",
+        htm.a(href="https://issues.apache.org/jira/browse/INFRA-21141")["INFRA-21141"],
+        '. ATR follows this practice, not a strict reading of ASF policy. Algorithms regarded as "Weak" by ATR'
+        " follow recent industry guidance; see ",
+        htm.a(href="https://issues.apache.org/jira/browse/INFRA-28765")["INFRA-28765"],
+        " for more details.",
+    ]
 
 
 def _certificate_key_id(key: sql.SigningCertificate) -> htm.Element:
@@ -554,6 +570,23 @@ def _render_committee_checkboxes(
         row_div.append(col_div)
 
     return row_div.collect()
+
+
+def _signing_key_algorithm(signing_key: sql.SigningKey) -> str:
+    name = shared.algorithms[signing_key.algorithm]
+    if (name in {"Ed25519", "Ed448"}) or (not signing_key.length):
+        return name
+    return f"{name} {signing_key.length}"
+
+
+def _signing_key_policy(signing_key: sql.SigningKey) -> htm.Element:
+    algorithm = pgp.ALGORITHMS_BY_ID[signing_key.algorithm]
+    length_bits = signing_key.length or None
+    if shortfall := pgp.signing_strength_shortfall(algorithm, length_bits):
+        return htm.span(".badge.bg-danger.text-white", title=shortfall)["Disallowed"]
+    if advice := pgp.signing_strength_advice(algorithm, length_bits):
+        return htm.span(".badge.bg-warning.text-dark", title=advice)["Weak"]
+    return htm.span(".badge.bg-success.text-white")["Good"]
 
 
 async def _ssh_keys(page: htm.Block, user_ssh_keys: list[sql.SSHKey]) -> None:

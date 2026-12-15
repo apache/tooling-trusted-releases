@@ -60,8 +60,13 @@ algorithms: Final[dict[int, str]] = {
     17: "DSA",
     18: "ECDH",
     19: "ECDSA",
+    20: "Elgamal",
     21: "Diffie-Hellman",
-    22: "EdDSA",
+    22: "Ed25519",
+    25: "X25519",
+    26: "X448",
+    27: "Ed25519",
+    28: "Ed448",
 }
 
 

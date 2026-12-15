@@ -25,6 +25,23 @@ from typing import Final, Literal
 
 import openpgp
 
+ALGORITHM_IDS: Final[dict[str, int]] = {
+    "rsa": 1,
+    "rsa-encrypt": 2,
+    "rsa-sign": 3,
+    "elgamal-encrypt": 16,
+    "dsa": 17,
+    "ecdh": 18,
+    "ecdsa": 19,
+    "elgamal": 20,
+    "diffie-hellman": 21,
+    "eddsa-legacy": 22,
+    "x25519": 25,
+    "x448": 26,
+    "ed25519": 27,
+    "ed448": 28,
+}
+ALGORITHMS_BY_ID: Final[dict[int, str]] = {algorithm_id: name for name, algorithm_id in ALGORITHM_IDS.items()}
 # The floor below which no key may sign a release, however old it is
 MINIMUM_SIGNING_BITS: Final[int] = 2048
 
