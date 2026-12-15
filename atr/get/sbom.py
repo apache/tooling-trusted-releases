@@ -330,7 +330,7 @@ def _license_tally(
     old_issues: list[sbom.models.licenses.Issue] | None,
 ) -> list[tuple[str, int, int | None, int | None, list[str | None], str | None]]:
     # Grouped by category, whether the license was recognised, and whether it's an optional
-    # Category X dependency, which comes with a reminder not to ship it
+    # Category X dependency, which comes with a reminder to make sure it's there on purpose
     counts: dict[tuple[sbom.models.licenses.Category, bool, bool], int] = {}
     components: dict[tuple[sbom.models.licenses.Category, bool, bool], list[str | None]] = {}
     new_counts: dict[tuple[sbom.models.licenses.Category, bool, bool], int] = {}
@@ -362,7 +362,7 @@ def _license_tally(
             new_counts.get(key, 0) if (old_issues is not None) else None,
             updated_counts.get(key, 0) if (old_issues is not None) else None,
             components.get(key, []),
-            "Ensure the following dependencies are not shipped." if key[2] else None,
+            "Make sure including the following dependencies is intentional." if key[2] else None,
         )
         for key, count in sorted(counts.items(), key=lambda kv: (kv[0][0].value, *kv[0][1:]))
     ]

@@ -63,7 +63,7 @@ def test_license_tally_groups_optional_category_x_on_its_own_with_a_reminder() -
     assert sorted(tally) == ["Category B", "Category X", "Optional dependency with category X license"]
     optional = tally["Optional dependency with category X license"]
     assert optional[4] == ["Component optional@1.0 declares license GPL-3.0-only"]
-    assert optional[5] == "Ensure the following dependencies are not shipped."
+    assert optional[5] == "Make sure including the following dependencies is intentional."
     assert tally["Category X"][5] is None
 
 

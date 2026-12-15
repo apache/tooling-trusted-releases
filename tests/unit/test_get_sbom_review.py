@@ -121,7 +121,7 @@ async def test_optional_category_x_is_its_own_concern_and_a_warning(monkeypatch)
     assert 'href="#sbom-review-licenses">Category X licences in 1 optional dependency.</a>' in page
     assert page.count("Category X licences in 1 optional dependency.") == 2
     assert "Optional dependency with category X license" in page
-    assert "Ensure the following dependencies are not shipped." in page
+    assert "Make sure including the following dependencies is intentional." in page
 
 
 @pytest.mark.parametrize("truncated", [False, True])

@@ -107,8 +107,6 @@ def check(
                 # Category B may ship in a binary but not in source, so a source release makes it an error
                 (errors if is_source_release else warnings).append(issue)
             elif scope == "optional":
-                # An optional dependency may be left out of what the release ships, which the
-                # release manager has to make sure of
                 warnings.append(issue)
             else:
                 errors.append(issue)
