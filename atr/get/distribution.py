@@ -14,10 +14,12 @@
 # KIND, either express or implied.  See the License for the
 # specific language governing permissions and limitations
 # under the License.
+import urllib.parse
 from collections.abc import Sequence
 from typing import Literal
 
 import htpy
+import quart
 
 import atr.blueprints.get as get
 import atr.db as db
@@ -53,63 +55,26 @@ async def automate(
 
 @get.typed
 async def list_get(
-    session: web.Committer,
+    session: web.Public,
     _distribution: Literal["distribution/list"],
     project_key: safe.ProjectKey,
     version_key: safe.VersionKey,
-) -> str:
+) -> web.WerkzeugResponse | str:
     """
     URL: /distribution/list/<project_key>/<version_key>
 
-    audit_guidance This data is public available to any committer so does not check project access
+    audit_guidance Public during the vote, otherwise any committer, so does not check project access
     """
-    release = await shared.distribution.release_validated(project_key, version_key, staging=None)
-    if release.phase == sql.ReleasePhase.RELEASE_CANDIDATE_DRAFT:
-        return await _stage_list_page(project_key, version_key)
-    if await interaction.release_distribution_checks_held(release):
-        heading = ["Third-party distribution list for ", htm.em[f"{project_key!s}-{version_key!s}"]]
-        return await _held_page(project_key, version_key, heading, staging=False)
-    distributions, tasks = await _get_page_data(project_key, version_key)
-    rows = sorted(
-        shared.distribution.release_rows(distributions),
-        key=lambda dist: (dist.platform.value.name, dist.owner_namespace, dist.package, dist.version),
-    )
-
-    block = htm.Block()
-    render.html_nav_phase(block, str(project_key), str(version_key), staging=False)
-    block.h1["Third-party distribution list for ", htm.em[f"{project_key!s}-{version_key!s}"]]
-    if release.is_embargoed:
-        _render_embargo_banner(block)
-    if len(tasks) > 0:
-        block.append(
-            shared.distribution.render_distribution_tasks(
-                tasks, util.as_url(list_get, project_key=str(project_key), version_key=str(version_key))
-            )
-        )
-    block.p[shared.distribution.summary(rows)]
-    block.div(".alert.alert-warning.mb-4", role="alert")[
-        htm.p(".fw-semibold.mb-1")["NOTE:"],
-        htm.p(".mb-1")[
-            "Tools to distribute to third-party platforms automatically are still being developed, "
-            "you must do this manually at present, if required. ATR looks for the packages listed here, "
-            "and you can record any others with the button below.",
-        ],
-    ]
-    block.append(_list_actions(project_key, version_key, rows, is_admin=session.is_admin))
-
-    not_found = [dist for dist in rows if dist.is_outstanding]
-    ignored = [dist for dist in rows if dist.status == sql.DistributionStatus.IGNORED]
-    found = [dist for dist in rows if dist.status == sql.DistributionStatus.FOUND]
-    if not_found:
-        block.h2["Not found"]
-        block.append(_list_not_found(project_key, version_key, not_found))
-    if ignored:
-        block.append(_list_ignored(project_key, version_key, ignored))
-    if found:
-        block.append(await _list_found(project_key, version_key, found))
-
-    title = f"Distribution list for {project_key!s} {version_key!s}"
-    return await template.blank(title, content=block.collect())
+    release = await _list_release(project_key, version_key)
+    if session is None:
+        if release.phase != sql.ReleasePhase.RELEASE_CANDIDATE:
+            redirect_url = util.as_url(list_get, project_key=str(project_key), version_key=str(version_key))
+            return quart.redirect(f"/auth?login={urllib.parse.quote(redirect_url, safe='')}")
+        return await _list_staged_page(release, project_key, version_key, editable=False)
+    if release.phase == sql.ReleasePhase.RELEASE_PREVIEW:
+        return await _list_finish_page(session, release, project_key, version_key)
+    editable = release.phase == sql.ReleasePhase.RELEASE_CANDIDATE_DRAFT
+    return await _list_staged_page(release, project_key, version_key, editable=editable)
 
 
 @get.typed
@@ -138,21 +103,6 @@ async def stage_automate(
     """
     await session.prevent_confusing_ui_display(project_key)
     return await _automate_form_page(project_key, version_key, staging=True)
-
-
-@get.typed
-async def stage_list(
-    _session: web.Committer,
-    _distribution: Literal["distribution/stage/list"],
-    project_key: safe.ProjectKey,
-    version_key: safe.VersionKey,
-) -> str:
-    """
-    URL: /distribution/stage/list/<project_key>/<version_key>
-
-    audit_guidance This data is public available to any committer so does not check project access
-    """
-    return await _stage_list_page(project_key, version_key)
 
 
 @get.typed
@@ -221,7 +171,7 @@ async def stage_repository_page(
             model_cls=shared.distribution.StagingRepositoryForm,
             action=util.as_url(route, project_key=str(project_key), version_key=str(version_key)),
             submit_label="Find packages" if (found is None) else "Record these packages",
-            cancel_url=util.as_url(stage_list, project_key=str(project_key), version_key=str(version_key)),
+            cancel_url=util.as_url(list_get, project_key=str(project_key), version_key=str(version_key)),
             defaults={"repositories": "\n".join(repository.url for repository in found)} if found else None,
         )
     )
@@ -252,9 +202,9 @@ async def _automate_form_page(project: safe.ProjectKey, version: safe.VersionKey
     ]
     block.p[
         "You can also ",
-        htm.a(
-            href=util.as_url(stage_list if staging else list_get, project_key=str(project), version_key=str(version))
-        )["view the distribution list"],
+        htm.a(href=util.as_url(list_get, project_key=str(project), version_key=str(version)))[
+            "view the distribution list"
+        ],
         ".",
     ]
     if (not staging) and await shared.keyserver.setting_on(str(project)):
@@ -284,40 +234,25 @@ async def _automate_form_page(project: safe.ProjectKey, version: safe.VersionKey
     return await template.blank(title, content=block.collect())
 
 
-async def _get_page_data(
-    project_key: safe.ProjectKey, version_key: safe.VersionKey
-) -> tuple[Sequence[sql.Distribution], Sequence[sql.Task]]:
-    """Get all the data needed to render the finish page."""
-    async with db.session() as data:
-        via = sql.validate_instrumented_attribute
-        release = await data.release(
-            project_key=str(project_key),
-            version=str(version_key),
-            _committee=True,
-        ).demand(errors.ASFQuartException(errors.RELEASE_NOT_FOUND, errorcode=404))
-        distributions = await data.distribution(release_key=release.key).all()
-        phase = "compose" if release.phase == sql.ReleasePhase.RELEASE_CANDIDATE_DRAFT else "finish"
-        tasks = [
-            t
-            for t in (
-                await data.task(
-                    project_key=str(project_key),
-                    version_key=str(version_key),
-                    revision_number=release.latest_revision_number,
-                    task_type=sql.TaskType.DISTRIBUTION_WORKFLOW,
-                    _workflow=True,
-                )
-                .order_by(sql.sqlmodel.desc(via(sql.Task.started)))
-                .all()
-            )
-            if (t.task_args.get("phase") == phase)
-            and (
-                (t.status in [sql.TaskStatus.QUEUED, sql.TaskStatus.ACTIVE, sql.TaskStatus.FAILED])
-                or (t.workflow and (t.workflow.status in ["in-progress", "failed"]))
-            )
-        ]
-
-    return distributions, tasks
+async def _delete_form(
+    project_key: safe.ProjectKey, version_key: safe.VersionKey, dist: sql.Distribution
+) -> htm.Element:
+    return await form.render(
+        model_cls=shared.distribution.DeleteForm,
+        action=util.as_url(post.distribution.delete, project_key=str(project_key), version_key=str(version_key)),
+        form_classes=".d-inline-block.m-0",
+        submit_classes="btn-outline-danger btn-sm",
+        submit_label="Delete",
+        empty=True,
+        defaults={
+            "release_key": dist.release_key,
+            "platform": shared.distribution.DistributionPlatform.from_sql(dist.platform),
+            "owner_namespace": dist.owner_namespace or "",
+            "package": dist.package,
+            "version": dist.version,
+        },
+        confirm=("Are you sure you want to delete this distribution? This cannot be undone."),
+    )
 
 
 async def _held_page(
@@ -358,37 +293,70 @@ def _list_actions(
     return htm.div(".mb-4")[*actions]
 
 
+async def _list_distributions(release: sql.Release) -> Sequence[sql.Distribution]:
+    async with db.session() as data:
+        return await data.distribution(release_key=release.key).all()
+
+
+async def _list_finish_page(
+    session: web.Committer, release: sql.Release, project_key: safe.ProjectKey, version_key: safe.VersionKey
+) -> str:
+    if await interaction.release_distribution_checks_held(release):
+        heading = ["Third-party distribution list for ", htm.em[f"{project_key!s}-{version_key!s}"]]
+        return await _held_page(project_key, version_key, heading, staging=False)
+    rows = sorted(shared.distribution.release_rows(await _list_distributions(release)), key=_list_sort_key)
+    tasks = await _list_tasks(release)
+
+    block = htm.Block()
+    render.html_nav_phase(block, str(project_key), str(version_key), staging=False)
+    block.h1["Third-party distribution list for ", htm.em[f"{project_key!s}-{version_key!s}"]]
+    if release.is_embargoed:
+        _render_embargo_banner(block)
+    if tasks:
+        block.append(
+            shared.distribution.render_distribution_tasks(
+                tasks, util.as_url(list_get, project_key=str(project_key), version_key=str(version_key))
+            )
+        )
+    block.p[shared.distribution.summary(rows)]
+    block.div(".alert.alert-warning.mb-4", role="alert")[
+        htm.p(".fw-semibold.mb-1")["NOTE:"],
+        htm.p(".mb-1")[
+            "Tools to distribute to third-party platforms automatically are still being developed, "
+            "you must do this manually at present, if required. ATR looks for the packages listed here, "
+            "and you can record any others with the button below.",
+        ],
+    ]
+    block.append(_list_actions(project_key, version_key, rows, is_admin=session.is_admin))
+
+    not_found = [dist for dist in rows if dist.is_outstanding]
+    ignored = [dist for dist in rows if dist.status == sql.DistributionStatus.IGNORED]
+    found = [dist for dist in rows if dist.status == sql.DistributionStatus.FOUND]
+    if not_found:
+        block.h2["Not found"]
+        block.append(_list_not_found(project_key, version_key, not_found))
+    if ignored:
+        block.append(_list_ignored(project_key, version_key, ignored))
+    if found:
+        block.append(await _list_found(project_key, version_key, found))
+
+    title = f"Distribution list for {project_key!s} {version_key!s}"
+    return await template.blank(title, content=block.collect())
+
+
 async def _list_found(
     project_key: safe.ProjectKey, version_key: safe.VersionKey, found: Sequence[sql.Distribution]
 ) -> htm.Element:
     table_rows = []
     for dist in found:
-        delete_form = await form.render(
-            model_cls=shared.distribution.DeleteForm,
-            action=util.as_url(post.distribution.delete, project_key=str(project_key), version_key=str(version_key)),
-            form_classes=".d-inline-block.m-0",
-            submit_classes="btn-outline-danger btn-sm",
-            submit_label="Delete",
-            empty=True,
-            defaults={
-                "release_key": dist.release_key,
-                "platform": shared.distribution.DistributionPlatform.from_sql(dist.platform),
-                "owner_namespace": dist.owner_namespace or "",
-                "package": dist.package,
-                "version": dist.version,
-            },
-            confirm=("Are you sure you want to delete this distribution? This cannot be undone."),
-        )
-        linked = (dist.web_url is not None) and dist.web_url.startswith("https://")
-        version = htm.a(href=dist.web_url)[htm.code[dist.version]] if linked else htm.code[dist.version]
         table_rows.append(
             htm.tr[
                 htm.td[dist.platform.value.name],
                 htm.td[_list_package(dist)],
-                htm.td[version],
+                htm.td[_list_version(dist)],
                 htm.td[util.format_datetime(dist.upload_date) if dist.upload_date else "-"],
                 htm.td[util.format_datetime(dist.last_checked) if dist.last_checked else "-"],
-                htm.td(".text-end")[delete_form],
+                htm.td(".text-end")[await _delete_form(project_key, version_key, dist)],
             ]
         )
     return htm.details(".mb-3.rounded", open=True)[
@@ -445,6 +413,24 @@ def _list_ignored(
             htm.tbody[*table_rows],
         ],
     ]
+
+
+def _list_nav(
+    block: htm.Block, release: sql.Release, project_key: safe.ProjectKey, version_key: safe.VersionKey
+) -> None:
+    project, version = str(project_key), str(version_key)
+    if release.phase != sql.ReleasePhase.RELEASE_CANDIDATE:
+        render.html_nav_phase(block, project, version, staging=True)
+        return
+    # Imported here because atr.get.vote imports this module
+    import atr.get.vote as vote
+
+    render.html_nav(
+        block,
+        util.as_url(vote.selected, project_key=project, version_key=version),
+        back_anchor=f"Vote {project} {version}",
+        phase="VOTE",
+    )
 
 
 def _list_not_found(
@@ -521,6 +507,21 @@ def _list_package(dist: sql.Distribution) -> list[htm.Element | str]:
     return package
 
 
+async def _list_release(project_key: safe.ProjectKey, version_key: safe.VersionKey) -> sql.Release:
+    async with db.session() as data:
+        release = await data.release(project_key=str(project_key), version=str(version_key)).demand(
+            errors.ASFQuartException(errors.RELEASE_NOT_FOUND, errorcode=404)
+        )
+    listed = {
+        sql.ReleasePhase.RELEASE_CANDIDATE_DRAFT,
+        sql.ReleasePhase.RELEASE_CANDIDATE,
+        sql.ReleasePhase.RELEASE_PREVIEW,
+    }
+    if release.phase not in listed:
+        raise errors.ASFQuartException(errors.RELEASE_NOT_FOUND, errorcode=404)
+    return release
+
+
 def _list_row_inputs(dist: sql.Distribution) -> list[htm.Element | htm.VoidElement]:
     return [
         form.csrf_input(),
@@ -531,6 +532,154 @@ def _list_row_inputs(dist: sql.Distribution) -> list[htm.Element | htm.VoidEleme
         htpy.input(type="hidden", name="package", value=dist.package),
         htpy.input(type="hidden", name="version", value=dist.version),
     ]
+
+
+def _list_sort_key(dist: sql.Distribution) -> tuple[str, str, str, str]:
+    return (dist.platform.value.name, dist.owner_namespace, dist.package, dist.version)
+
+
+async def _list_staged(
+    project_key: safe.ProjectKey,
+    version_key: safe.VersionKey,
+    distributions: Sequence[sql.Distribution],
+    *,
+    editable: bool,
+) -> htm.Element:
+    table_rows = []
+    for dist in sorted(distributions, key=_list_sort_key):
+        cells = [
+            htm.td[dist.platform.value.name],
+            htm.td[_list_package(dist)],
+            htm.td[_list_version(dist)],
+            htm.td[_list_staged_state(dist)],
+        ]
+        if editable:
+            cells.append(htm.td(".text-end")[await _delete_form(project_key, version_key, dist)])
+        table_rows.append(htm.tr[*cells])
+    headings = [htm.th["Platform"], htm.th["Package"], htm.th["Version"], htm.th["State"]]
+    if editable:
+        headings.append(htm.th[""])
+    return htm.table(".table.table-sm.table-bordered.table-striped.mt-2")[
+        htm.thead[htm.tr[*headings]],
+        htm.tbody[*table_rows],
+    ]
+
+
+async def _list_staged_page(
+    release: sql.Release, project_key: safe.ProjectKey, version_key: safe.VersionKey, *, editable: bool
+) -> str:
+    distributions = await _list_distributions(release)
+    if release.phase == sql.ReleasePhase.RELEASE_CANDIDATE:
+        # Voters have nothing to look at for a package that will only exist once released
+        distributions = [dist for dist in distributions if dist.status != sql.DistributionStatus.DECLARED]
+    project, version = str(project_key), str(version_key)
+
+    block = htm.Block()
+    _list_nav(block, release, project_key, version_key)
+    block.h1["Third-party distribution list for ", htm.em[f"{project}-{version}"]]
+    if editable and (tasks := await _list_tasks(release)):
+        block.append(
+            shared.distribution.render_distribution_tasks(
+                tasks, util.as_url(list_get, project_key=project, version_key=version)
+            )
+        )
+    block.p[_list_staged_summary(distributions)]
+    if editable:
+        block.div(".mb-4")[
+            htm.a(".btn.btn-primary.me-2", href=util.as_url(stage_record, project_key=project, version_key=version))[
+                strings.VERIFY_DISTRIBUTION_BUTTON
+            ],
+            htm.a(
+                ".btn.btn-outline-primary",
+                href=util.as_url(stage_repository, project_key=project, version_key=version),
+            )["Record from a staging repository"],
+        ]
+    await _list_staged_repositories(
+        block, project_key, version_key, [dist for dist in distributions if dist.staging_repository]
+    )
+    others = [dist for dist in distributions if not dist.staging_repository]
+    if others:
+        block.append(await _list_staged(project_key, version_key, others, editable=editable))
+
+    title = f"Distribution list for {project} {version}"
+    return await template.blank(title, content=block.collect())
+
+
+async def _list_staged_repositories(
+    block: htm.Block,
+    project_key: safe.ProjectKey,
+    version_key: safe.VersionKey,
+    distributions: Sequence[sql.Distribution],
+) -> None:
+    # A staging repository can hold hundreds of packages, so each starts collapsed
+    repositories: dict[str, list[sql.Distribution]] = {}
+    for dist in distributions:
+        repositories.setdefault(dist.staging_repository or "", []).append(dist)
+    for url, packages in sorted(repositories.items()):
+        # Recording from a repository again replaces its packages, so they have no delete button
+        block.details(".mb-3.rounded")[
+            htm.summary[
+                htm.span(".badge.bg-secondary.me-2.font-monospace")[str(len(packages))],
+                "Recorded from ",
+                htm.a(href=url)[url.rpartition("/")[2]],
+            ],
+            await _list_staged(project_key, version_key, packages, editable=False),
+        ]
+
+
+def _list_staged_state(dist: sql.Distribution) -> str:
+    match dist.status:
+        case sql.DistributionStatus.CHECKING:
+            return "Being checked"
+        case sql.DistributionStatus.DECLARED:
+            return "Release only"
+        case sql.DistributionStatus.FOUND:
+            return f"Staged {util.format_datetime(dist.upload_date)}" if dist.upload_date else "Staged"
+        case sql.DistributionStatus.IGNORED:
+            return "Ignored"
+
+
+def _list_staged_summary(distributions: Sequence[sql.Distribution]) -> str:
+    if not distributions:
+        return "No third-party distributions are recorded for this release."
+    staged = sum(1 for dist in distributions if dist.status == sql.DistributionStatus.FOUND)
+    parts = [f"{staged} of {util.plural(len(distributions), 'distribution', include_count=True)} staged"]
+    if checking := sum(1 for dist in distributions if dist.status == sql.DistributionStatus.CHECKING):
+        parts.append(f"{checking} being checked")
+    if declared := sum(1 for dist in distributions if dist.status == sql.DistributionStatus.DECLARED):
+        parts.append(f"{declared} release only")
+    return ", ".join(parts) + "."
+
+
+async def _list_tasks(release: sql.Release) -> Sequence[sql.Task]:
+    via = sql.validate_instrumented_attribute
+    phase = "compose" if release.phase == sql.ReleasePhase.RELEASE_CANDIDATE_DRAFT else "finish"
+    async with db.session() as data:
+        tasks = (
+            await data.task(
+                project_key=release.project_key,
+                version_key=release.version,
+                revision_number=release.latest_revision_number,
+                task_type=sql.TaskType.DISTRIBUTION_WORKFLOW,
+                _workflow=True,
+            )
+            .order_by(sql.sqlmodel.desc(via(sql.Task.started)))
+            .all()
+        )
+    return [
+        task
+        for task in tasks
+        if (task.task_args.get("phase") == phase)
+        and (
+            (task.status in [sql.TaskStatus.QUEUED, sql.TaskStatus.ACTIVE, sql.TaskStatus.FAILED])
+            or (task.workflow and (task.workflow.status in ["in-progress", "failed"]))
+        )
+    ]
+
+
+def _list_version(dist: sql.Distribution) -> htm.Element:
+    linked = (dist.web_url is not None) and dist.web_url.startswith("https://")
+    return htm.a(href=dist.web_url)[htm.code[dist.version]] if linked else htm.code[dist.version]
 
 
 async def _record_form_page(project: safe.ProjectKey, version: safe.VersionKey, staging: bool) -> str:
@@ -556,9 +705,9 @@ async def _record_form_page(project: safe.ProjectKey, version: safe.VersionKey, 
     ]
     block.p[
         "You can also view the ",
-        htm.a(
-            href=util.as_url(stage_list if staging else list_get, project_key=str(project), version_key=str(version))
-        )["list of recorded distributions"],
+        htm.a(href=util.as_url(list_get, project_key=str(project), version_key=str(version)))[
+            "list of recorded distributions"
+        ],
         ".",
     ]
 
@@ -600,136 +749,6 @@ def _render_embargo_banner(block: htm.Block) -> None:
         " makes the release files public, which breaks the embargo. Please ensure that you have the"
         " authority to lift the embargo before distributing. This action is not reversible."
     ]
-
-
-async def _stage_list_page(project_key: safe.ProjectKey, version_key: safe.VersionKey) -> str:
-    distributions, tasks = await _get_page_data(project_key, version_key)
-    distributions = [dist for dist in distributions if dist.staging]
-
-    block = htm.Block()
-
-    release = await shared.distribution.release_validated(project_key, version_key, staging=None)
-    staging = release.phase == sql.ReleasePhase.RELEASE_CANDIDATE_DRAFT
-    render.html_nav_phase(block, str(project_key), str(version_key), staging)
-
-    record_a_distribution: list[htm.Element] = [
-        htm.a(
-            ".btn.btn-primary.me-2",
-            href=util.as_url(
-                stage_record if staging else record,
-                project_key=str(project_key),
-                version_key=str(version_key),
-            ),
-        )[strings.VERIFY_DISTRIBUTION_BUTTON]
-    ]
-    if staging:
-        record_a_distribution.append(
-            htm.a(
-                ".btn.btn-outline-primary",
-                href=util.as_url(stage_repository, project_key=str(project_key), version_key=str(version_key)),
-            )["Record from a staging repository"]
-        )
-
-    # Distribution list for project-version
-    block.h1["Third-party distribution list for ", htm.em[f"{project_key!s}-{version_key!s}"]]
-
-    if len(tasks) > 0:
-        block.append(
-            shared.distribution.render_distribution_tasks(
-                tasks, util.as_url(stage_list, project_key=str(project_key), version_key=str(version_key))
-            )
-        )
-
-    if not distributions:
-        block.p["No distributions found."]
-        block.p[record_a_distribution]
-        return await template.blank(
-            "Distribution list",
-            content=block.collect(),
-        )
-    block.p["Here are all of the third-party distributions recorded for this release."]
-    block.p[record_a_distribution]
-    # A staging repository can hold hundreds of packages, so those are listed in a table of their own
-    _stage_list_repositories(block, [dist for dist in distributions if dist.staging_repository])
-    distributions = [dist for dist in distributions if not dist.staging_repository]
-    if not distributions:
-        return await template.blank("Distribution list", content=block.collect())
-    # Table of contents
-    block.append(htm.ul_links(*[(f"#distribution-{dist.identifier}", dist.title) for dist in distributions]))
-
-    ## Distributions on third-party platforms
-    block.h2["Distributions on third-party platforms"]
-    block.p[
-        "These are distributions that are hosted on third-party platforms such as Maven Central, PyPI, or Docker Hub."
-    ]
-    for dist in distributions:
-        title_extra = []
-        if dist.status == sql.DistributionStatus.CHECKING:
-            title_extra.append(htpy.small(".text-muted")[" (this distribution is being verified by ATR)"])
-        if dist.status == sql.DistributionStatus.DECLARED:
-            title_extra.append(htpy.small(".text-muted")[" (not checked - ATR looks for it after the vote)"])
-        ### Platform package version
-        block.h3(
-            # Cannot use "#id" here, because the ID contains "."
-            # If an ID contains ".", htm parses that as a class
-            id=f"distribution-{dist.identifier}"
-        )[dist.title, *title_extra]
-        tbody = htm.tbody[
-            shared.distribution.html_tr("Release name", str(dist.release_key)),
-            shared.distribution.html_tr("Platform", dist.platform.value.name),
-            shared.distribution.html_tr("Owner or Namespace", dist.owner_namespace or "-"),
-            shared.distribution.html_tr("Package", dist.package),
-            shared.distribution.html_tr("Version", dist.version),
-            shared.distribution.html_tr("Checksum", dist.checksum or "-"),
-            shared.distribution.html_tr("Staging", "Yes" if dist.staging else "No"),
-            shared.distribution.html_tr("Upload date", str(dist.upload_date)),
-            shared.distribution.html_tr_a("API URL", dist.api_url),
-            shared.distribution.html_tr_a("Web URL", dist.web_url),
-        ]
-        block.table(".table.table-striped.table-bordered")[tbody]
-
-        delete_form = await form.render(
-            model_cls=shared.distribution.DeleteForm,
-            action=util.as_url(post.distribution.delete, project_key=str(project_key), version_key=str(version_key)),
-            form_classes=".d-inline-block.m-0",
-            submit_classes="btn-danger btn-sm",
-            submit_label="Delete",
-            empty=True,
-            defaults={
-                "release_key": dist.release_key,
-                "platform": shared.distribution.DistributionPlatform.from_sql(dist.platform),
-                "owner_namespace": dist.owner_namespace or "",
-                "package": dist.package,
-                "version": dist.version,
-            },
-            confirm=("Are you sure you want to delete this distribution? This cannot be undone."),
-        )
-        block.append(htm.div(".mb-3")[delete_form])
-
-    title = f"Distribution list for {project_key!s} {version_key!s}"
-    return await template.blank(title, content=block.collect())
-
-
-def _stage_list_repositories(block: htm.Block, distributions: Sequence[sql.Distribution]) -> None:
-    repositories: dict[str, list[sql.Distribution]] = {}
-    for dist in distributions:
-        repositories.setdefault(dist.staging_repository or "", []).append(dist)
-    for url, rows in sorted(repositories.items()):
-        block.h2["Recorded from ", htm.a(href=url)[url.rpartition("/")[2]]]
-        block.p[f"{util.plural(len(rows), 'package', include_count=True)}."]
-        block.table(".table.table-sm.table-striped.table-bordered")[
-            htm.thead[htm.tr[htm.th["Owner or namespace"], htm.th["Package"], htm.th["Version"]]],
-            htm.tbody[
-                *[
-                    htm.tr[
-                        htm.td[dist.owner_namespace],
-                        htm.td[htm.a(href=dist.web_url)[dist.package] if dist.web_url else dist.package],
-                        htm.td[dist.version],
-                    ]
-                    for dist in sorted(rows, key=lambda dist: (dist.owner_namespace, dist.package, dist.version))
-                ]
-            ],
-        ]
 
 
 def _stage_repository_found(block: htm.Block, found: Sequence[distribution.StagedRepository]) -> None:

@@ -134,16 +134,44 @@ async def test_announce_gate_reads_publication_status(
 
 
 @pytest.mark.parametrize(
-    ("page", "release_phase", "expected_phase"),
+    ("release_phase", "expected_phase"),
     [
-        (finish, sql.ReleasePhase.RELEASE_PREVIEW, "finish"),
-        (distribution, sql.ReleasePhase.RELEASE_PREVIEW, "finish"),
-        (distribution, sql.ReleasePhase.RELEASE_CANDIDATE_DRAFT, "compose"),
+        (sql.ReleasePhase.RELEASE_PREVIEW, "finish"),
+        (sql.ReleasePhase.RELEASE_CANDIDATE_DRAFT, "compose"),
     ],
 )
-async def test_distribution_tasks_match_phase_on_retained_revision(
-    monkeypatch, page, release_phase, expected_phase
+async def test_distribution_list_tasks_match_phase_on_retained_revision(
+    monkeypatch, release_phase, expected_phase
 ) -> None:
+    release = types.SimpleNamespace(
+        key="project-1.0",
+        project_key="project",
+        version="1.0",
+        phase=release_phase,
+        latest_revision_number="00002",
+    )
+    data = _workflow_tasks_session(monkeypatch, release)
+
+    selected = await distribution._list_tasks(release)
+
+    assert [task.task_args["phase"] for task in selected] == [expected_phase]
+    assert data.task.call_args.kwargs["revision_number"] == "00002"
+
+
+async def test_finish_tasks_match_phase_on_retained_revision(monkeypatch) -> None:
+    release = types.SimpleNamespace(
+        key="project-1.0", phase=sql.ReleasePhase.RELEASE_PREVIEW, latest_revision_number="00002"
+    )
+    data = _workflow_tasks_session(monkeypatch, release)
+
+    _distributions, selected = await finish._get_page_data(safe.ProjectKey("project"), safe.VersionKey("1.0"))
+
+    assert [task.task_args["phase"] for task in selected] == ["finish"]
+    assert data.task.call_args.kwargs["revision_number"] == "00002"
+
+
+def _workflow_tasks_session(monkeypatch: pytest.MonkeyPatch, release: types.SimpleNamespace) -> mock.MagicMock:
+    # A failed workflow task in each phase, all on the release's latest revision
     tasks = [
         sql.Task(
             task_type=sql.TaskType.DISTRIBUTION_WORKFLOW,
@@ -154,18 +182,13 @@ async def test_distribution_tasks_match_phase_on_retained_revision(
         )
         for phase in ["compose", "vote", "finish"]
     ]
-    release = types.SimpleNamespace(key="project-1.0", phase=release_phase, latest_revision_number="00002")
     data = mock.MagicMock()
     data.__aenter__.return_value = data
     data.release.return_value.demand = mock.AsyncMock(return_value=release)
     data.distribution.return_value.all = mock.AsyncMock(return_value=[])
     data.task.return_value.order_by.return_value.all = mock.AsyncMock(return_value=tasks)
     monkeypatch.setattr(db, "session", lambda: data)
-
-    _release_or_distributions, selected = await page._get_page_data(safe.ProjectKey("project"), safe.VersionKey("1.0"))
-
-    assert [task.task_args["phase"] for task in selected] == [expected_phase]
-    assert data.task.call_args.kwargs["revision_number"] == "00002"
+    return data
 
 
 @pytest.mark.parametrize("uid", ["member", "manager", "committer"])

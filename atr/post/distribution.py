@@ -110,7 +110,7 @@ async def automate_form_process_page(
     # Success - redirect to distribution list with success message
     message = "Distribution queued successfully."
     return await session.redirect(
-        get.distribution.stage_list if staging else get.distribution.list_get,
+        get.distribution.list_get,
         project_key=project,
         version_key=version,
         success=message,
@@ -298,7 +298,7 @@ async def record_form_process_page(
     # Success - redirect to distribution list with success message
     message = "Distribution recorded successfully." if added else "Distribution was already recorded."
     return await session.redirect(
-        get.distribution.stage_list if staging else get.distribution.list_get,
+        get.distribution.list_get,
         project_key=str(project),
         version_key=str(version),
         success=message,
@@ -367,7 +367,7 @@ async def stage_repository_record(
     except storage.AccessError as e:
         return await _stage_repository_error(session, project_key, version_key, str(e))
     return await session.redirect(
-        get.distribution.stage_list,
+        get.distribution.list_get,
         project_key=str(project_key),
         version_key=str(version_key),
         success=f"{util.plural(count, 'package', include_count=True)} recorded.",

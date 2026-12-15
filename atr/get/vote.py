@@ -34,6 +34,7 @@ import atr.db.interaction as interaction
 import atr.errors as errors
 import atr.form as form
 import atr.get.checklist as checklist
+import atr.get.distribution as distribution
 import atr.get.download as download
 import atr.get.keys as keys
 import atr.get.resolve as resolve
@@ -139,7 +140,8 @@ async def render_options_page(
     )
     if session is not None:
         _render_vote_task_warnings(page, latest_vote_task)
-    _render_section_download(page, release, session, user_category)
+    distribution_count = await interaction.release_distribution_count_for_vote(release)
+    _render_section_download(page, release, session, user_category, distribution_count)
     has_checklist = bool((await interaction.release_settings(release)).policy_release_checklist)
     _render_section_checks(page, release, file_totals, has_checklist=has_checklist)
     await _render_section_vote(
@@ -728,7 +730,11 @@ def _render_section_checks(
 
 
 def _render_section_download(
-    page: htm.Block, release: sql.Release, session: web.Committer | None, user_category: UserCategory
+    page: htm.Block,
+    release: sql.Release,
+    session: web.Committer | None,
+    user_category: UserCategory,
+    distribution_count: int,
 ) -> None:
     page.h2("#download")["1. Download the release files"]
 
@@ -749,6 +755,16 @@ def _render_section_download(
         page.append(_download_rsync(release, session))
 
     page.append(_download_curl(release))
+
+    if distribution_count > 0:
+        list_url = util.as_url(distribution.list_get, project_key=release.project.key, version_key=release.version)
+        page.div(".mb-2")[htm.strong["Check third-party platforms:"]]
+        page.div(".mb-3")[
+            htpy.a(".btn.btn-outline-primary", href=list_url)[
+                htpy.i(".bi.bi-box-seam.me-1"),
+                f"→ View {util.plural(distribution_count, 'recorded distribution', include_count=True)}",
+            ],
+        ]
 
     if not is_authenticated:
         page.div(".mb-2")[htm.strong["Use alternatives:"]]

@@ -47,7 +47,8 @@ def test_stage_records_an_npm_package_without_looking_for_it(page_draft: Page) -
     assert (entry["checksum"], entry["upload_date"]) == (_SHA512, None)
 
     helpers.visit(page_draft, conftest.LIST_URL)
-    expect(page_draft.get_by_role("heading", name="npm e2e-declared")).to_contain_text("not checked")
+    row = page_draft.locator("tr").filter(has_text="e2e-declared")
+    expect(row).to_contain_text("Release only")
 
 
 def test_stage_refuses_a_checksum_npm_does_not_publish(page_draft: Page) -> None:

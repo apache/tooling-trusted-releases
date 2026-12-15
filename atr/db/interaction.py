@@ -1068,6 +1068,21 @@ async def release_distribution_checks_held(release: sql.Release, caller_data: db
     return published is None
 
 
+async def release_distribution_count_for_vote(release: sql.Release, caller_data: db.Session | None = None) -> int:
+    """The number of distributions voters can look at, which leaves out the release only ones."""
+    async with db.ensure_session(caller_data) as data:
+        query = (
+            sqlmodel.select(sqlalchemy.func.count())
+            .select_from(sql.Distribution)
+            .where(
+                sql.Distribution.release_key == release.key,
+                sql.Distribution.status != sql.DistributionStatus.DECLARED,
+            )
+        )
+        result = await data.execute(query)
+        return result.scalar_one()
+
+
 async def release_early_second_round_task(
     release: sql.Release, caller_data: db.Session | None = None
 ) -> sql.Task | None:
