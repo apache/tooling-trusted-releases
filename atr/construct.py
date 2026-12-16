@@ -925,7 +925,6 @@ def system_token_expiry_notification(
         subject=subject,
         body=body,
         in_reply_to=None,
-        email_cc=[f"{created_by}@apache.org"],
         footer_category=mail.MailFooterCategory.AUTO,
     )
 

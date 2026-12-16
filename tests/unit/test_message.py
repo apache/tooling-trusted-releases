@@ -18,6 +18,7 @@
 """Tests for sender and recipient validation in atr.tasks.message module."""
 
 import contextlib
+import datetime
 import unittest.mock as mock
 from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING
@@ -25,6 +26,7 @@ from typing import TYPE_CHECKING
 import pydantic
 import pytest
 
+import atr.construct as construct
 import atr.ldap as ldap
 import atr.mail as mail
 import atr.models.args as args
@@ -44,6 +46,20 @@ def test_send_args_accepts_and_rejects_message_id() -> None:
     assert with_message_id.message_id == "preallocated@example.apache.org"
     with pytest.raises(pydantic.ValidationError, match=r"Message ID"):
         args.Send.model_validate({**base, "message_id": "preallocated@example.org"})
+
+
+@pytest.mark.asyncio
+async def test_send_delivers_system_token_expiry_notifications(monkeypatch: MonkeyPatch) -> None:
+    mock_mail_send = mock.AsyncMock(return_value=("test-mid@apache.org", []))
+    system_write = mock.MagicMock(mail_send=mock_mail_send)
+    monkeypatch.setattr(
+        "atr.tasks.message.storage.write_as_system", lambda _service: contextlib.nullcontext(system_write)
+    )
+    notice = construct.system_token_expiry_notification("deploy", "admin", datetime.datetime.now(datetime.UTC), 7)
+
+    await message.send(notice.as_task_args())
+
+    mock_mail_send.assert_awaited_once()
 
 
 @pytest.mark.parametrize(

@@ -233,7 +233,6 @@ async def test_notify_expiring_system_tokens_warns_on_the_warning_days_only(sqli
         subjects = sorted(task.task_args["subject"] for task in tasks)
         assert [subject.split("'")[1] for subject in subjects] == ["one", "seven", "thirty"]
         assert all(task.task_args["email_to"] == mail.INFRASTRUCTURE_ALERT_ADDRESS for task in tasks)
-        assert all(task.task_args["email_cc"] == ["admin@apache.org"] for task in tasks)
         assert await writer.notify_expiring_system_tokens(today + datetime.timedelta(days=2)) == 0
 
 
