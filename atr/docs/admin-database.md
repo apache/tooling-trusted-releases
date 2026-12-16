@@ -17,7 +17,7 @@
 
 ## Introduction
 
-The Database dashboard shows what ATR has stored and checks that the data holds together: the raw tables, release directories and signing keys. Open it from **Admin > Database**.
+The Database dashboard lets you look at the data ATR has stored directly, and run checks to look for problems. Open it from **Admin > Database**.
 
 ## Data browser
 

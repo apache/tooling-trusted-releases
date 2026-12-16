@@ -25,7 +25,7 @@ The admin dashboards let ATR administrators look after the parts of ATR that no 
 * [Users](admin-users) - people, sessions and credentials.
 * [System](admin-system) - the running server and site-wide settings.
 * [Catalog](admin-catalog) - committee data, the release catalogue and the catalogue site.
-* [Database](admin-database) - stored data, and checks that the data holds together.
+* [Database](admin-database) - raw data and integrity checks.
 
 ## Admin view and regular view
 
