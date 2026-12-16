@@ -35,6 +35,7 @@ import pydantic
 import atr.db as db
 import atr.form as form
 import atr.htm as htm
+import atr.metadata as metadata
 import atr.models.args as args
 import atr.models.basic as basic
 import atr.models.distribution as distribution
@@ -76,6 +77,10 @@ import atr.util as util
 #         return outcome.Error(e)
 
 
+_MAVEN_CENTRAL_HOST: Final = "repo1.maven.org"
+_MAVEN_CENTRAL_USER_AGENT: Final = (
+    f"ATR/{metadata.version} (https://releases.apache.org; mailto:dev@tooling.apache.org)"
+)
 _NEXUS_HOST: Final = "repository.apache.org"
 _NEXUS_SERVICE_URL: Final = f"https://{_NEXUS_HOST}/service/local"
 # Repositories every project shares, which are not one release's staging
@@ -500,7 +505,7 @@ async def json_from_maven_xml(api_url: str, version_key: safe.VersionKey) -> out
     version = str(version_key)
     try:
         async with util.create_secure_session(timeout=_TIMEOUT) as session:
-            async with session.get(api_url) as response:
+            async with session.get(api_url, headers=_maven_central_headers(api_url)) as response:
                 response.raise_for_status()
                 xml_text = await response.text()
 
@@ -751,6 +756,12 @@ def _integrity_checksums(integrity: str) -> set[str]:
             continue
         checksums.add(f"{algorithm.lower()}:{digest.hex()}")
     return checksums
+
+
+def _maven_central_headers(url: str) -> dict[str, str] | None:
+    if urllib.parse.urlsplit(url).hostname != _MAVEN_CENTRAL_HOST:
+        return None
+    return {"User-Agent": _MAVEN_CENTRAL_USER_AGENT}
 
 
 async def _nexus_json(path: str, params: dict[str, str] | None = None) -> basic.JSON | None:
