@@ -64,6 +64,17 @@ _KEYS_FILENAME: Final[str] = "KEYS"
 _MULTIPLE_KEYS_FILES: Final[frozenset[str]] = _KEYS_BY_RELEASE | _KEYS_BY_SUBPROJECT
 
 
+async def check_commit(commit: dict) -> None:
+    changed = commit.get("changed", {})
+    revision = _revision_number(commit.get("id"))
+    if (not isinstance(changed, dict)) or (revision is None):
+        return
+    keys_changed = {path: info for path, info in changed.items() if _is_keys(str(path))}
+    committer = str(commit.get("committer", ""))
+    for committee_key in sorted(_committees_with_keys_change(keys_changed)):
+        await _check_one(committee_key, revision, committer)
+
+
 async def reflect_commit(commit: dict) -> None:
     if str(commit.get("committer", "")) == svn.ASF_TOOL:
         # Our own KEYS publishes are already in step with the database
@@ -97,6 +108,21 @@ async def reflect_committee(committee_key: str) -> None:
             return
         base_url = util.svn_publish_internal_url(committee, None)
     await _reflect_one(committee_key, base_url, revision=None)
+
+
+async def _check_one(committee_key: str, revision: int, committer: str) -> None:
+    try:
+        async with db.session() as data:
+            committee = await data.committee(key=committee_key).get()
+            if committee is None:
+                return
+            base_url = util.svn_publish_internal_url(committee, None)
+        before = await _read_keys_files_before(committee_key, base_url, revision)
+        after = await _read_keys_files(committee_key, base_url, revision)
+        async with storage.write_as_system(storage.WriteAsKeysReflectionService) as service:
+            await service.check_committee_keys(committee_key, revision, committer, before, after)
+    except Exception:
+        log.exception(f"keys check: could not check the r{revision} KEYS change for {committee_key}")
 
 
 def _committees_with_keys_change(changed: dict) -> set[str]:
@@ -140,6 +166,15 @@ async def _read_keys_files(committee_key: str, base_url: str, revision: int | No
             continue
         keys_files[path] = keys_text
     return keys_files
+
+
+async def _read_keys_files_before(committee_key: str, base_url: str, revision: int) -> dict[str, str]:
+    try:
+        return await _read_keys_files(committee_key, base_url, revision - 1)
+    except svn.CommandExecutionError as e:
+        if svn.path_missing_error(e):
+            return {}
+        raise
 
 
 def _revision_number(value: object) -> int | None:

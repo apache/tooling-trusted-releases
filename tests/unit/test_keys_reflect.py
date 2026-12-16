@@ -153,6 +153,13 @@ async def test_export_keys_tolerates_prose_that_is_not_utf8(monkeypatch, tmp_pat
     assert keys_reflect.util.parse_key_blocks(text) == [block.rstrip("\n")]
 
 
+async def test_read_keys_files_before_a_new_keys_file_is_empty(monkeypatch) -> None:
+    missing = keys_reflect.svn.CommandExecutionError(1, "svn: E160013: path not found")
+    monkeypatch.setattr(keys_reflect, "_read_keys_files", mock.AsyncMock(side_effect=missing))
+
+    assert await keys_reflect._read_keys_files_before("alpha", "svn://dist/release/alpha", 2) == {}
+
+
 async def test_reflect_one_applies_nothing_without_a_keys_file(monkeypatch) -> None:
     listing = ["KEYS.old", "v9.0.125/apache-tomcat-9.0.125.tar.gz"]
     write_as_system = mock.Mock()

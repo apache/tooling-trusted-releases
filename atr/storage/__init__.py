@@ -389,6 +389,12 @@ class WriteAsKeysReflectionService(WriteAsSystemService):
         self.__write = write
         self.__data = data
 
+    async def check_committee_keys(
+        self, committee_key: str, revision: int, committer: str, before: dict[str, str], after: dict[str, str]
+    ) -> None:
+        admin = WriteAsCommitteeAdmin(self.__write, self.__data, committee_key)
+        await admin.keys.check_svn_change(revision, committer, before, after)
+
     async def reflect_committee_keys(self, committee_key: str, keys_files: dict[str, str]) -> datatypes.KeysReflection:
         admin = WriteAsCommitteeAdmin(self.__write, self.__data, committee_key)
         return await admin.keys.reflect_from_svn(keys_files)

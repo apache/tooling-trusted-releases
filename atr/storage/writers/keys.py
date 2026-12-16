@@ -38,6 +38,7 @@ import sqlmodel
 import atr.cache as cache
 import atr.config as config
 import atr.constants as constants
+import atr.construct as construct
 import atr.db as db
 import atr.log as log
 import atr.models.basic as basic
@@ -1412,6 +1413,35 @@ class FoundationAdmin(CommitteeMember):
         self.__asf_uid = asf_uid
         self.__committee_key = committee_key
 
+    async def check_svn_change(
+        self, revision: int, committer: str, before: dict[str, str], after: dict[str, str]
+    ) -> None:
+        committee = await self.__data.committee(key=self.__committee_key).demand(
+            storage.AccessError(f"Committee not found: {self.__committee_key}", status=404)
+        )
+        roster = frozenset([*committee.committee_members, *committee.committers, *committee.release_managers])
+        findings = await asyncio.to_thread(self.__svn_findings, before, after, roster)
+        if not findings:
+            return
+        alert = construct.suspicious_keys_notification(self.__committee_key, revision, committer, findings)
+        self.__data.add(
+            sql.Task(
+                status=sql.TaskStatus.QUEUED,
+                task_type=sql.TaskType.MESSAGE_SEND,
+                task_args=alert.as_task_args(),
+                asf_uid=self.__asf_uid,
+            )
+        )
+        await self.__data.commit()
+        findings_json: list[basic.JSON] = [finding for finding in findings]
+        self.__write_as.append_to_audit_log(
+            asf_uid=self.__asf_uid,
+            committee_key=self.__committee_key,
+            revision=revision,
+            committer=committer,
+            findings=findings_json,
+        )
+
     @property
     def committee_key(self) -> str:
         return self.__committee_key
@@ -1608,6 +1638,61 @@ class FoundationAdmin(CommitteeMember):
             reliable=reliable,
             errors=errors,
         )
+
+    def __svn_certificate_blocks(self, armored: str) -> list[str]:
+        try:
+            parts, _ = pgp.certificate_parts(armored, packet_limit=_MAX_PACKETS_PER_REQUEST)
+        except pgp.LimitError:
+            raise
+        except Exception:
+            return []
+        return [block for block, _ in parts]
+
+    def __svn_certificates(self, keys_files: dict[str, str]) -> dict[str, list[str]]:
+        blocks = [
+            block
+            for keys_file_text in keys_files.values()
+            for armored in util.parse_key_blocks(keys_file_text)
+            for block in self.__svn_certificate_blocks(armored)
+        ]
+        certificates: dict[str, list[str]] = {}
+        for block in blocks:
+            if fingerprint := self.__svn_fingerprint(block):
+                certificates.setdefault(fingerprint, []).append(block)
+        return certificates
+
+    def __svn_findings(self, before: dict[str, str], after: dict[str, str], roster: frozenset[str]) -> list[str]:
+        known = self.__svn_certificates(before)
+        return [
+            f"{fingerprint.upper()} {problem}"
+            for fingerprint, blocks in sorted(self.__svn_certificates(after).items())
+            if (fingerprint not in known) and (problem := self.__svn_key_problem(fingerprint, blocks, roster))
+        ]
+
+    def __svn_fingerprint(self, block: str) -> str | None:
+        try:
+            return pgp.certificate_block_fingerprint(block)
+        except Exception:
+            return None
+
+    def __svn_key_problem(self, fingerprint: str, blocks: list[str], roster: frozenset[str]) -> str | None:
+        user_ids = [uid.lower() for block in blocks for uid in pgp.user_id_texts(block)]
+        if not user_ids:
+            return "would be refused by ATR: it has no user ID"
+        addresses = sorted(
+            {email for uid in user_ids if (email := util.email_from_uid(uid)) and email.endswith("@apache.org")}
+        )
+        holders = {address.removesuffix("@apache.org") for address in addresses}
+        if holders and roster and holders.isdisjoint(roster):
+            return f"claims {', '.join(addresses)}, not on the {self.__committee_key} roster"
+        try:
+            key = pgp.certificate_for_fingerprint(blocks[0], fingerprint)
+            if key is None:
+                return "could not be read by ATR"
+            _validate_key_strength(key)
+        except Exception as e:
+            return f"would be refused by ATR: {e}"
+        return None
 
 
 def _validate_key_strength(key: openpgp.composed.SignedPublicKey) -> None:

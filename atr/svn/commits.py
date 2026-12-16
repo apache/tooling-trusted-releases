@@ -41,4 +41,5 @@ async def handle(payload: dict) -> str | None:
     paths = len(changed) if isinstance(changed, dict) else 0
     log.info(f"dist commit r{commit.get('id')} by {commit.get('committer')}: {paths} changed paths")
     await catalog.catalogue_commit(commit)
+    await keys_reflect.check_commit(commit)
     await keys_reflect.reflect_commit(commit)

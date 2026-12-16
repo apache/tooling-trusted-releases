@@ -28,6 +28,7 @@ import sqlmodel
 import atr.cache as cache
 import atr.db as db
 import atr.log as log
+import atr.mail as mail
 import atr.models.sql as sql
 import atr.pgp as pgp
 import atr.principal as principal
@@ -239,6 +240,30 @@ def test_block_models_rejects_a_keys_file_over_the_byte_limit(monkeypatch) -> No
 
     with pytest.raises(pgp.LimitError, match="larger than"):
         writer._CommitteeParticipant__block_models(text, keys_writer.cache.EmailUidLookup({}))
+
+
+async def test_check_svn_change_alerts_only_on_new_off_roster_or_refused_keys(sqlite_data):
+    sqlite_data.add(sql.Committee(key="alpha", committee_members=["example.member"]))
+    await sqlite_data.commit()
+    old = datetime.datetime(2020, 1, 1, tzinfo=datetime.UTC)
+    new = datetime.datetime(2026, 6, 1, tzinfo=datetime.UTC)
+    existing = _generated_public_key("Example Former <example.former@apache.org>", old)
+    off_roster = _generated_public_key("Example Signer <example.signer@apache.org>", old)
+    on_roster = _generated_public_key("Example Member <example.member@apache.org>", old)
+    refused = _generated_public_key("Example Member <example.member@apache.org>", new, rsa_bits=2048)
+    writer, _write_as = _make_foundation_admin(sqlite_data, "alpha")
+
+    await writer.check_svn_change(
+        123, "example.member", {"KEYS": existing}, {"KEYS": "\n".join([existing, off_roster, on_roster, refused])}
+    )
+
+    tasks = (await sqlite_data.execute(sqlmodel.select(sql.Task))).scalars().all()
+    assert [task.task_args["email_to"] for task in tasks] == [mail.INFRASTRUCTURE_ALERT_ADDRESS]
+    body = tasks[0].task_args["body"]
+    assert f"{pgp.certificate_block_fingerprint(off_roster).upper()} claims example.signer@apache.org" in body
+    assert f"{pgp.certificate_block_fingerprint(refused).upper()} would be refused by ATR: RSA key size 2048" in body
+    assert pgp.certificate_block_fingerprint(existing).upper() not in body
+    assert pgp.certificate_block_fingerprint(on_roster).upper() not in body
 
 
 @pytest.mark.asyncio
@@ -1050,6 +1075,23 @@ def _committee(
         signing_certificates=signing_certificates,
         keys_mode=keys_mode,
     )
+
+
+def _generated_public_key(user_id: str, created: datetime.datetime, rsa_bits: int | None = None) -> str:
+    key_type = (
+        keys_writer.openpgp.composed.KeyType.ed25519_legacy()
+        if (rsa_bits is None)
+        else keys_writer.openpgp.composed.KeyType.rsa(rsa_bits)
+    )
+    params = (
+        keys_writer.openpgp.composed.SecretKeyParamsBuilder()
+        .key_type(key_type)
+        .can_sign(True)
+        .can_certify(True)
+        .primary_user_id(user_id)
+        .created_at(int(created.timestamp()))
+    )
+    return params.generate().to_public_key().to_armored()
 
 
 def _make_committee_member(data, committee_key: str):

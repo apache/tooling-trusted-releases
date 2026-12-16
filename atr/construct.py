@@ -23,6 +23,7 @@ from collections.abc import Mapping
 from typing import Final, Literal, TypedDict, overload
 
 import atr.config as config
+import atr.constants as constants
 import atr.cycles as cycles
 import atr.db as db
 import atr.db.interaction as interaction
@@ -893,6 +894,27 @@ def self_test_notification(failures: dict[str, str]) -> args.Send:
         system_url = util.absolute_url("/admin/system?tab=configuration")
         subject = f"ATR self-test failed on {host}: {', '.join(failures)}"
         body = f"The ATR self-test is failing on {host}.\n\nFailed:\n{failed}\n{system_url}\n"
+    return args.Send(
+        email_sender=mail.NOREPLY_EMAIL_ADDRESS,
+        email_to=mail.INFRASTRUCTURE_ALERT_ADDRESS,
+        subject=subject,
+        body=body,
+        in_reply_to=None,
+        footer_category=mail.MailFooterCategory.AUTO,
+    )
+
+
+def suspicious_keys_notification(committee_key: str, revision: int, committer: str, findings: list[str]) -> args.Send:
+    host = config.get().APP_HOST
+    listed = "".join(f"  {finding}\n" for finding in findings)
+    subject = f"Suspicious KEYS change for {committee_key} in dist r{revision} on {host}"
+    body = (
+        f"{committer} changed the {committee_key} KEYS file in dist r{revision}.\n"
+        "These keys that the commit added look wrong:\n\n"
+        f"{listed}\n"
+        "To see the change:\n\n"
+        f"  svn diff -c {revision} {constants.SVN_DIST_ROOT_URL}/release\n"
+    )
     return args.Send(
         email_sender=mail.NOREPLY_EMAIL_ADDRESS,
         email_to=mail.INFRASTRUCTURE_ALERT_ADDRESS,
