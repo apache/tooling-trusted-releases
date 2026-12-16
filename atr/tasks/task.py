@@ -75,9 +75,11 @@ RECURRING_TASK_TYPES: Final[frozenset[sql.TaskType]] = frozenset(
 
 # Per-type overrides for the worker's default per-task duration limit, in seconds. A type
 # not listed uses the worker's default. A full catalog-site rebuild writes tens of thousands
-# of files, so it needs far longer than the usual limit without being unbounded.
+# of files, so it needs far longer than the usual limit without being unbounded. A dist check
+# downloads every file of a release, which can run to gigabytes.
 TASK_TYPE_TIMEOUT_SECONDS: Final[dict[sql.TaskType, int]] = {
     sql.TaskType.CATALOG_SITE_GENERATE: 1800,
+    sql.TaskType.DIST_CHECK: 3600,
     sql.TaskType.RELEASE_FINALISE: 600,
     sql.TaskType.SBOM_HEATMAP: 600,
     sql.TaskType.SBOM_REVIEW: 600,

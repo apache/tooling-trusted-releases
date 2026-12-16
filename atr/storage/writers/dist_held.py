@@ -161,6 +161,10 @@ class FoundationAdmin:
             failure = await self.__write_as.release.catalogue_release(project_key, version_key, row.released, artifacts)
             if failure is not None:
                 return failure
+        # Queued on every filing, so one that failed after cataloguing still gets its check. A
+        # release that has left dist has nothing there left to check
+        if row.archived is None:
+            await self.__write_as.checks.dist_queue(project_key, version_key)
         if (row.archived is not None) and (not archived):
             failure = await self.__write_as.release.archive(project_key, version_key, row.archived)
             if failure is not None:

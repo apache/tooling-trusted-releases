@@ -236,8 +236,7 @@ def test_check_category_b_is_an_error_in_a_source_release() -> None:
 
 
 def test_check_optional_category_x_is_a_warning_and_excluded_is_left_out() -> None:
-    # The release manager has to make sure an optional dependency isn't shipped, so it's a warning.
-    # An excluded one isn't part of the release at all
+    # An excluded dependency isn't part of the release at all
     gpl = [{"license": {"id": "GPL-3.0-only"}}]
     _good, warnings, errors = licenses.check(
         sboms.with_components(

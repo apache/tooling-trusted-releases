@@ -83,6 +83,9 @@ class CatalogChecks(schema.Strict):
     concerns: int
     blockers: int
     exceptions: int
+    # When ATR checked the files on dist, for a release it didn't publish. None for one it did,
+    # which it checked before the vote
+    checked: datetime.datetime | None = None
 
 
 class CatalogDistribution(schema.Strict):

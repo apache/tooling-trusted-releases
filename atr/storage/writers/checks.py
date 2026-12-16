@@ -18,15 +18,44 @@
 # Removing this will cause circular imports
 from __future__ import annotations
 
+import dataclasses
 import datetime
+from typing import TYPE_CHECKING, Any
 
 import sqlmodel
 
+import atr.catalog_site as catalog_site
+import atr.constants as constants
 import atr.db as db
+import atr.models.args as args
 import atr.models.safe as safe
 import atr.models.sql as sql
 import atr.models.validation as validation
 import atr.storage as storage
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+
+@dataclasses.dataclass(frozen=True)
+class DistResult:
+    # One finding from checking the files of a release ATR didn't publish, as they were on dist
+    checker: str
+    primary_rel_path: str
+    status: sql.CheckResultStatus
+    message: str
+    data: dict[str, Any]
+
+
+@dataclasses.dataclass(frozen=True)
+class DistArtifactFacts:
+    # What checking an artifact found beside it on dist: its signature and checksum files, and
+    # the key and hash of a signature that verified. None where there was nothing to find
+    artifact_path: str
+    signature_path: str | None
+    checksum_path: str | None
+    key_fingerprint: str | None
+    signature_sha3_256: str | None
 
 
 class GeneralPublic:
@@ -186,6 +215,120 @@ class CommitteeMember(CommitteeParticipant):
         if project.committee_key != self.__committee_key:
             raise storage.AccessError(f"Project {project_key} is not in committee {self.__committee_key}", status=403)
         storage.ensure_project_active(project)
+
+
+class FoundationAdmin(FoundationCommitter):
+    def __init__(self, write: storage.Write, write_as: storage.WriteAsFoundationAdmin, data: db.Session):
+        super().__init__(write, write_as, data)
+        self.__write_as = write_as
+        self.__data = data
+        asf_uid = write.authorisation.asf_uid
+        if asf_uid is None:
+            raise storage.AccessError("Not authorized", status=403)
+        self.__asf_uid = asf_uid
+
+    async def dist_queue(self, project_key: safe.ProjectKey, version_key: safe.VersionKey) -> None:
+        # Check a release published to dist outside ATR. A check still waiting covers it already
+        waiting = (
+            await self.__data.task(
+                task_type=sql.TaskType.DIST_CHECK,
+                status=sql.TaskStatus.QUEUED,
+                project_key=str(project_key),
+                version_key=str(version_key),
+            )
+            .limit(1)
+            .get()
+        )
+        if waiting is not None:
+            return
+        self.__data.add(
+            sql.Task(
+                task_type=sql.TaskType.DIST_CHECK,
+                task_args=args.DistCheck(project_key=project_key, version_key=version_key).model_dump(),
+                asf_uid=constants.SYSTEM_SERVICE_UID,
+                project_key=str(project_key),
+                version_key=str(version_key),
+            )
+        )
+        try:
+            await self.__data.commit()
+        except Exception:
+            # The dist watcher carries on with the same session
+            await self.__data.rollback()
+            raise
+
+    async def dist_record(
+        self,
+        project_key: safe.ProjectKey,
+        version_key: safe.VersionKey,
+        checker_version: str,
+        results: Sequence[DistResult],
+        facts: Sequence[DistArtifactFacts],
+    ) -> None:
+        # The results of checking a release ATR didn't publish replace those of any earlier check.
+        # They have no revision, since ATR never held the files, and nothing else records results
+        # without one
+        error = storage.AccessError(f"Release {project_key} {version_key} not found", status=404)
+        release = await self.__data.release(
+            project_key=str(project_key), version=str(version_key), _project=False, _committee=False
+        ).demand(error)
+        via = sql.validate_instrumented_attribute
+        await self.__data.execute(
+            sqlmodel.delete(sql.CheckResult).where(
+                via(sql.CheckResult.release_key) == release.key, via(sql.CheckResult.revision_number).is_(None)
+            )
+        )
+        created = datetime.datetime.now(datetime.UTC)
+        for result in results:
+            self.__data.add(
+                sql.CheckResult(
+                    release_key=release.key,
+                    revision_number=None,
+                    checker=result.checker,
+                    checker_version=checker_version,
+                    primary_rel_path=result.primary_rel_path,
+                    created=created,
+                    status=result.status,
+                    message=result.message,
+                    data=result.data,
+                )
+            )
+        for artifact_facts in facts:
+            await self.__dist_facts(release, artifact_facts)
+        # The static catalogue shows these results too
+        await catalog_site.queue_regeneration(self.__data, self.__asf_uid, release.project_key)
+        await self.__data.commit()
+        self.__write_as.append_to_audit_log(
+            asf_uid=self.__asf_uid,
+            project_key=str(project_key),
+            version=str(version_key),
+            results=len(results),
+            artifacts=len(facts),
+        )
+
+    async def __dist_facts(self, release: sql.Release, facts: DistArtifactFacts) -> None:
+        # The artifact's row takes what was on dist when it was checked, so a signature that no
+        # longer verifies leaves no signer behind
+        artifact = await self.__data.artifact(
+            release_key=release.key, artifact_path=facts.artifact_path, managed=False, _unannounced=True
+        ).get()
+        if artifact is None:
+            return
+        artifact.signature_path = facts.signature_path
+        artifact.checksum_path = facts.checksum_path
+        artifact.signature_sha3_256 = facts.signature_sha3_256
+        artifact.key_fingerprint = None
+        if facts.key_fingerprint is not None:
+            # The key is only recorded where ATR models it, which every key it verifies with should be
+            via = sql.validate_instrumented_attribute
+            modelled = await self.__data.execute(
+                sqlmodel.select(via(sql.SigningKey.fingerprint)).where(
+                    via(sql.SigningKey.fingerprint) == facts.key_fingerprint
+                )
+            )
+            if modelled.scalar_one_or_none() is not None:
+                artifact.key_fingerprint = facts.key_fingerprint
+        self.__data.add(artifact)
 
 
 def _validate_ignore_patterns(*patterns: str | None) -> None:

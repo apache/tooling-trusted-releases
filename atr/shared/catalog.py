@@ -28,12 +28,10 @@ import atr.models as models
 import atr.models.safe as safe
 import atr.models.sql as sql
 import atr.purl as purl
+import atr.storage.datatypes as datatypes
 import atr.util as util
 
 _GROUPED_METHODS: Final[frozenset[sql.VersionMethod]] = frozenset({sql.VersionMethod.SEMVER, sql.VersionMethod.CALVER})
-
-# A release's check results, counted by status
-type CheckTotals = Mapping[sql.CheckResultStatus, int]
 
 
 @dataclasses.dataclass
@@ -93,7 +91,7 @@ def assemble(
     now: datetime.datetime,
     atr_host: str | None = None,
     distributions: Sequence[sql.Distribution] = (),
-    check_totals: Mapping[str, CheckTotals] | None = None,
+    check_totals: Mapping[str, datatypes.PublishedChecks] | None = None,
     ballots: Mapping[str, Sequence[sql.BallotPaper]] | None = None,
 ) -> CatalogProject:
     # `atr_host` is only supplied by the API, which needs absolute CLE links. The
@@ -114,11 +112,11 @@ def assemble(
 
 
 def checked_releases(artifacts: Sequence[sql.Artifact]) -> list[sql.Release]:
-    """The published releases with files that came through ATR, which are the ones ATR checked."""
+    """The published releases, which are the ones that can have check results to show."""
     releases: dict[str, sql.Release] = {}
     for artifact in artifacts:
         release = artifact.release
-        if artifact.managed and (release is not None) and (release.phase == sql.ReleasePhase.RELEASE):
+        if (release is not None) and (release.phase == sql.ReleasePhase.RELEASE):
             releases[release.key] = release
     return list(releases.values())
 
@@ -285,15 +283,16 @@ def _artifact(row: sql.Artifact, downloadable: bool, archived: bool) -> models.a
     )
 
 
-def _checks(totals: CheckTotals | None) -> models.api.CatalogChecks | None:
+def _checks(totals: datatypes.PublishedChecks | None) -> models.api.CatalogChecks | None:
     if totals is None:
         return None
     return models.api.CatalogChecks(
-        notes=totals.get(sql.CheckResultStatus.NOTE, 0),
-        suggestions=totals.get(sql.CheckResultStatus.SUGGESTION, 0),
-        concerns=totals.get(sql.CheckResultStatus.CONCERN, 0),
-        blockers=totals.get(sql.CheckResultStatus.BLOCKER, 0),
-        exceptions=totals.get(sql.CheckResultStatus.EXCEPTION, 0),
+        notes=totals.counts.get(sql.CheckResultStatus.NOTE, 0),
+        suggestions=totals.counts.get(sql.CheckResultStatus.SUGGESTION, 0),
+        concerns=totals.counts.get(sql.CheckResultStatus.CONCERN, 0),
+        blockers=totals.counts.get(sql.CheckResultStatus.BLOCKER, 0),
+        exceptions=totals.counts.get(sql.CheckResultStatus.EXCEPTION, 0),
+        checked=totals.checked,
     )
 
 
@@ -408,7 +407,7 @@ def _versions(
     version_method: sql.VersionMethod,
     atr_host: str | None = None,
     distributions: Sequence[sql.Distribution] = (),
-    check_totals: Mapping[str, CheckTotals] | None = None,
+    check_totals: Mapping[str, datatypes.PublishedChecks] | None = None,
     ballots: Mapping[str, Sequence[sql.BallotPaper]] | None = None,
 ) -> list[models.api.CatalogVersion]:
     by_version: dict[safe.VersionKey, list[sql.Artifact]] = collections.defaultdict(list)

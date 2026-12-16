@@ -42,6 +42,7 @@ async def test_each_catalogued_file_is_put_down_to_the_commit_and_its_committer(
     )
     wadcs = mock.MagicMock()
     wadcs.release_catalogue_release = mock.AsyncMock(return_value=None)
+    wadcs.checks_dist_queue = mock.AsyncMock()
 
     seen, _retired = await catalog._apply_changes(wadcs, [resolved], [], [], _DATE, 88700, "alice")
 
@@ -53,6 +54,8 @@ async def test_each_catalogued_file_is_put_down_to_the_commit_and_its_committer(
     # The pairing the watcher made is kept
     assert artifacts[0].signature_path == "apache-alpha-1.0.0.tar.gz.asc"
     assert [list(release_seen.artifacts) for release_seen in seen] == [artifacts]
+    # A release catalogued from dist is queued for checking
+    wadcs.checks_dist_queue.assert_awaited_once_with(safe.ProjectKey("alpha"), safe.VersionKey("1.0.0"))
 
 
 def test_a_missing_or_null_committer_is_none_rather_than_a_uid() -> None:

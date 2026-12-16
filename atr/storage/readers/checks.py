@@ -111,6 +111,13 @@ class GeneralPublic:
             member_note_count,
         )
 
+    async def dist_results(self, release: sql.Release) -> list[sql.CheckResult]:
+        """The results of checking the files on dist of a release ATR didn't publish, after ignores."""
+        results = await self.__data.check_result(release_key=release.key, revision_number=None).all()
+        match_ignore = await self.ignores_matcher(release.safe_project_key)
+        shown = [result for result in results if not match_ignore(result)]
+        return sorted(shown, key=lambda result: (result.primary_rel_path or "", result.checker))
+
     async def ignores(self, project_key: safe.ProjectKey) -> list[sql.CheckResultIgnore]:
         results = await self.__data.check_result_ignore(
             project_key=str(project_key),
@@ -134,29 +141,36 @@ class GeneralPublic:
 
         return match
 
-    async def published_totals(
-        self, releases: Sequence[sql.Release]
-    ) -> dict[str, collections.Counter[sql.CheckResultStatus]]:
+    async def published_totals(self, releases: Sequence[sql.Release]) -> dict[str, datatypes.PublishedChecks]:
         """Count each release's check results by status, keyed by release key.
 
-        Covers the files of the last checked revision, after the project's ignores. A release
-        with no checked revision is left out.
+        Covers the files of the last checked revision, after the project's ignores, and for a
+        release ATR didn't publish the check of its files on dist. A release with neither is
+        left out.
         """
-        totals: dict[str, collections.Counter[sql.CheckResultStatus]] = {}
+        totals: dict[str, datatypes.PublishedChecks] = {}
         matchers: dict[str, Callable[[sql.CheckResult], bool]] = {}
+        unrevised: list[sql.Release] = []
         for release in releases:
             project_key = release.safe_project_key
             revision = await attestable.latest_checked_revision_number(project_key, release.safe_version_key)
-            if revision is None:
-                continue
-            attested = await attestable.load(project_key, release.safe_version_key, revision)
-            if attested is None:
+            attested = (
+                await attestable.load(project_key, release.safe_version_key, revision)
+                if (revision is not None)
+                else None
+            )
+            if (revision is None) or (attested is None):
+                unrevised.append(release)
                 continue
             if str(project_key) not in matchers:
                 matchers[str(project_key)] = await self.ignores_matcher(project_key)
-            totals[release.key] = await self.__published_total(
+            counts = await self.__published_total(
                 release, revision, set(attestable.path_hashes(attested)), matchers[str(project_key)]
             )
+            totals[release.key] = datatypes.PublishedChecks(counts)
+        for release in unrevised:
+            if (dist_checks := await self.__dist_total(release, matchers)) is not None:
+                totals[release.key] = dist_checks
         return totals
 
     def __check_ignore_match(self, cr: sql.CheckResult, cri: sql.CheckResultIgnore) -> bool:
@@ -195,6 +209,19 @@ class GeneralPublic:
 
     def __check_ignore_match_pattern(self, pattern: str | None, value: str | None) -> bool:
         return util.match_ignore_pattern(pattern, value)
+
+    async def __dist_total(
+        self, release: sql.Release, matchers: dict[str, Callable[[sql.CheckResult], bool]]
+    ) -> datatypes.PublishedChecks | None:
+        results = await self.__data.check_result(release_key=release.key, revision_number=None).all()
+        if not results:
+            return None
+        project_key = release.safe_project_key
+        if str(project_key) not in matchers:
+            matchers[str(project_key)] = await self.ignores_matcher(project_key)
+        match_ignore = matchers[str(project_key)]
+        counts = collections.Counter(result.status for result in results if not match_ignore(result))
+        return datatypes.PublishedChecks(counts, checked=max(result.created for result in results))
 
     async def __published_total(
         self,

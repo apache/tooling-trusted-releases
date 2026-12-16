@@ -286,6 +286,7 @@ class WriteAsFoundationAdmin(WriteAsFoundationCommitter):
         super().__init__(write, data)
         self.banner = writers.banner.FoundationAdmin(write, self, data)
         self.catalogue = writers.catalogue.FoundationAdmin(write, self, data)
+        self.checks = writers.checks.FoundationAdmin(write, self, data)
         self.dist_held = writers.dist_held.FoundationAdmin(write, self, data)
         self.dist_rule = writers.dist_rule.FoundationAdmin(write, self, data)
         self.distributions = writers.distributions.FoundationAdmin(write, self, data)
@@ -355,6 +356,7 @@ class WriteAsDistCatalogService(WriteAsSystemService):
     def __init__(self, write: Write, data: db.Session):
         super().__init__(write, data)
         admin = WriteAsFoundationAdmin(write, data)
+        self.checks_dist_queue = admin.checks.dist_queue
         self.dist_held_catalogued = admin.dist_held.catalogued
         self.dist_held_hold = admin.dist_held.hold
         self.dist_held_join = admin.dist_held.join
@@ -365,6 +367,13 @@ class WriteAsDistCatalogService(WriteAsSystemService):
         self.release_notify_seen = admin.release.notify_seen
         self.release_supersede_draft = admin.release.supersede_draft
         self.release_warn_unmanaged = admin.release.warn_unmanaged
+
+
+class WriteAsDistCheckService(WriteAsSystemService):
+    def __init__(self, write: Write, data: db.Session):
+        super().__init__(write, data)
+        admin = WriteAsFoundationAdmin(write, data)
+        self.checks_dist_record = admin.checks.dist_record
 
 
 class WriteAsDistributionCheckService(WriteAsSystemService):

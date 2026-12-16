@@ -236,6 +236,7 @@ async def test_a_member_files_only_their_own_waiting_releases_under_their_own_pr
     assert (rule["committee"], rule["subproject"], rule["target"]) == ("casbin", "jcasbin", "casbin")
     assert rule["note"] in {f"Uncatalogued releases 2.0.0, 2.1.0 filed by system on {day}" for day in (before, after)}
     admin.release.catalogue_release.assert_awaited_once()
+    admin.checks.dist_queue.assert_awaited_once_with(safe.ProjectKey("casbin"), safe.VersionKey("2.0.0"))
     assert not rows
 
 
@@ -261,6 +262,8 @@ async def test_a_release_that_left_dist_while_waiting_is_filed_as_archived(sessi
     assert (unarchived, waiting) == ("Release casbin 2.0.0 not found", 2)
     assert filed is None
     assert admin.release.archive.await_args_list == [mock.call(project, version, gone)] * 2
+    # Only the release still on dist has files there to check
+    assert admin.checks.dist_queue.await_args_list == [mock.call(project, safe.VersionKey("2.1.0"))]
     assert not rows
 
 
@@ -314,7 +317,48 @@ async def test_filing_again_finishes_a_release_the_project_already_has(sessionma
     wafa.release.catalogue_release.assert_not_awaited()
     wafa.dist_rule.add.assert_not_awaited()
     wafa.release.archive.assert_awaited_once_with(safe.ProjectKey("casbin"), safe.VersionKey("2.0.0"), gone)
+    # It has left dist, so there's nothing there to check
+    wafa.checks.dist_queue.assert_not_awaited()
     assert not rows
+
+
+@pytest.mark.asyncio
+async def test_filing_again_queues_the_check_a_failed_filing_missed(sessionmaker, monkeypatch) -> None:
+    # The earlier filing catalogued 2.0.0 and failed before its check was queued
+    wafa = await _filing(sessionmaker, monkeypatch, projects=["casbin"])
+    async with sessionmaker() as data:
+        data.add(sql.ProjectCycle(cycle_key="casbin-2", cycle="2", project_key="casbin", lts=False))
+        await data.flush()
+        data.add(
+            sql.Release(
+                key="casbin-2.0.0",
+                project_key="casbin",
+                cycle_key="casbin-2",
+                version="2.0.0",
+                phase=sql.ReleasePhase.RELEASE,
+                created=_RELEASED,
+            )
+        )
+        await data.flush()
+        data.add(
+            sql.Artifact(
+                project_key="casbin",
+                version="2.0.0",
+                artifact_path="j-2.0.0-src.zip",
+                release_key="casbin-2.0.0",
+                classification=classify.FileType.SOURCE.value,
+                download_path_suffix="incubator/casbin/jcasbin-2.0.0",
+            )
+        )
+        (other,) = await data.dist_held_release(version="2.1.0").all()
+        await data.delete(other)
+        await data.commit()
+
+    finished = await uncatalogued.file(uncatalogued.AdminFiler(wafa), "casbin", "jcasbin", "casbin", None)
+
+    assert finished == (True, "Filed 1 release of casbin/jcasbin under casbin.", False)
+    wafa.release.catalogue_release.assert_not_awaited()
+    wafa.checks.dist_queue.assert_awaited_once_with(safe.ProjectKey("casbin"), safe.VersionKey("2.0.0"))
 
 
 @pytest.mark.asyncio
@@ -827,6 +871,7 @@ def _admin(data: db.Session) -> mock.MagicMock:
     wafa.dist_rule.add = mock.AsyncMock()
     wafa.release.catalogue_release = mock.AsyncMock(return_value=None)
     wafa.release.archive = mock.AsyncMock(return_value=None)
+    wafa.checks.dist_queue = mock.AsyncMock()
     wafa.dist_held = dist_held.FoundationAdmin(write, wafa, data)
     return wafa
 
@@ -908,6 +953,7 @@ async def _watching(sessionmaker, monkeypatch, on_dist: mock.AsyncMock, write: b
             wadcs.dist_held_hold = writer.hold
             wadcs.dist_held_join = writer.join
             wadcs.dist_held_left_dist = left_dist
+            wadcs.checks_dist_queue = mock.AsyncMock()
             yield wadcs
 
     monkeypatch.setattr(catalog.storage, "write_as_system", write_as_system)

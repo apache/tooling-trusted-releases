@@ -68,7 +68,7 @@ async def check(args: checks.FunctionArguments) -> results.Results | None:
 
     uploader_uids = set(args.extra_args.get("unsuffixed_file_uploaders", []))
     try:
-        result_data = await _check_core_logic(
+        result_data = await verify(
             committee_key=committee_key,
             artifact_path=str(artifact_abs_path),
             signature_path=str(primary_abs_path),
@@ -92,7 +92,7 @@ async def check(args: checks.FunctionArguments) -> results.Results | None:
     return None
 
 
-async def _check_core_logic(
+async def verify(
     committee_key: str, artifact_path: str, signature_path: str, uploader_uids: set[str]
 ) -> dict[str, Any]:
     """Verify a signature file using the committee's public signing keys."""
@@ -131,7 +131,7 @@ async def _check_core_logic(
         committee_keys.append((key.fingerprint.lower(), armored))
 
     return await asyncio.to_thread(
-        _check_core_logic_verify_signature,
+        _verify_signature,
         signature_path=signature_path,
         artifact_path=artifact_path,
         committee_keys=committee_keys,
@@ -140,7 +140,7 @@ async def _check_core_logic(
     )
 
 
-def _check_core_logic_verify_signature(
+def _verify_signature(
     signature_path: str,
     artifact_path: str,
     committee_keys: list[tuple[str, str]],

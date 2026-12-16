@@ -115,6 +115,8 @@ async def selected(
 
     if release.phase == sql.ReleasePhase.RELEASE:
         revision, all_paths, file_types = await _published_paths(project_key, version_key)
+        if (revision is None) and ((dist_page := await _dist_page(release, session)) is not None):
+            return dist_page
     else:
         revision = release.safe_latest_revision_number
         base_path = paths.release_directory(release)
@@ -295,6 +297,38 @@ def _count_cell(count: int, status: sql.CheckResultStatus, has_checks_before: bo
     if not has_checks_before:
         return htpy.td(".py-2.text-center")[htpy.span(".text-muted", style=num_style)["-"]]
     return htpy.td(".py-2.text-center")[htpy.span(".text-muted", style=num_style)["0"]]
+
+
+async def _dist_page(release: sql.Release, session: web.Public) -> str | None:
+    # A release ATR didn't publish has the results of checking its files on dist. They belong to
+    # no revision, so there's no report per file to link to, and they're listed here instead
+    async with storage.read(session) as read:
+        results = await read.as_general_public().checks.dist_results(release)
+    if not results:
+        return None
+    page = htm.Block()
+    _render_header(page, release, session)
+    checked = max(result.created for result in results)
+    page.p[f"Checked on {checked.strftime('%d %b %Y')}."]
+    rows = [
+        htpy.tr[
+            htpy.td(".py-2")[htpy.code[result.primary_rel_path or ""]],
+            htpy.td(".py-2")[util.checker_display_name(result.checker)],
+            htpy.td(".py-2")[
+                htpy.span(f".{render.PATH_STYLE_CLASS.get(result.status, 'text-success')}")[result.message]
+            ],
+        ]
+        for result in results
+    ]
+    head = htpy.tr[htpy.th(".py-2")["Path"], htpy.th(".py-2")["Check"], htpy.th(".py-2")["Result"]]
+    table = htpy.table(".table.table-striped.align-middle.table-sm.mb-0.border")[
+        htpy.thead(".table-light")[head], htpy.tbody[*rows]
+    ]
+    page.div(".table-responsive.card.mb-4")[table]
+    return await template.blank(
+        f"File checks for {release.project.short_display_name} {release.version}",
+        content=page.collect(),
+    )
 
 
 def _error_count(counts: collections.Counter[sql.CheckResultStatus]) -> int:

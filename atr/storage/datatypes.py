@@ -37,6 +37,15 @@ class CheckerStats:
     files: dict[sql.CheckResultStatus, dict[str, int]]
 
 
+@dataclasses.dataclass(frozen=True)
+class PublishedChecks:
+    # A published release's check results, counted by status after the project's ignores
+    counts: collections.Counter[sql.CheckResultStatus]
+    # When ATR checked the files on dist, for a release it didn't publish. Those it did publish
+    # were checked before their vote
+    checked: datetime.datetime | None = None
+
+
 @dataclasses.dataclass
 class CheckResults:
     primary_results_list: list[sql.CheckResult]

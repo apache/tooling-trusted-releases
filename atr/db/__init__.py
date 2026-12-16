@@ -299,7 +299,7 @@ class Session(sqlalchemy.ext.asyncio.AsyncSession):
         id: Opt[int] = NOT_SET,
         id_in: Opt[list[int]] = NOT_SET,
         release_key: Opt[str] = NOT_SET,
-        revision_number: Opt[str] = NOT_SET,
+        revision_number: Opt[str | None] = NOT_SET,
         checker: Opt[str] = NOT_SET,
         primary_rel_path: Opt[str | None] = NOT_SET,
         member_rel_path: Opt[str | None] = NOT_SET,

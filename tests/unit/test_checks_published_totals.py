@@ -25,6 +25,7 @@ import pytest
 import atr.db.interaction as interaction
 import atr.models.safe as safe
 import atr.models.sql as sql
+import atr.storage.datatypes as datatypes
 import atr.storage.readers.checks as checks
 
 _ARCHIVE = "apache-test-1.0-source.tar.gz"
@@ -60,13 +61,15 @@ async def test_published_totals_apply_ignores_and_keep_to_the_attested_files(mon
         release, _REVISION, statuses=sql.CHECK_RESULT_IGNORABLE_STATUSES, caller_data=mock.ANY
     )
     assert totals == {
-        "test-1.0": collections.Counter(
-            {
-                sql.CheckResultStatus.NOTE: 48,
-                sql.CheckResultStatus.BLOCKER: 1,
-                sql.CheckResultStatus.CONCERN: 1,
-                sql.CheckResultStatus.SUGGESTION: 1,
-            }
+        "test-1.0": datatypes.PublishedChecks(
+            collections.Counter(
+                {
+                    sql.CheckResultStatus.NOTE: 48,
+                    sql.CheckResultStatus.BLOCKER: 1,
+                    sql.CheckResultStatus.CONCERN: 1,
+                    sql.CheckResultStatus.SUGGESTION: 1,
+                }
+            )
         )
     }
 
@@ -82,15 +85,36 @@ async def test_published_totals_leave_out_a_release_that_was_never_checked(monke
     tally_for.assert_not_awaited()
 
 
+async def test_a_release_checked_on_dist_is_counted_and_dated(monkeypatch: pytest.MonkeyPatch) -> None:
+    later = _NOW + datetime.timedelta(minutes=5)
+    results = [
+        _result(sql.CheckResultStatus.NOTE, _ARCHIVE, "kept", revision_number=None),
+        _result(sql.CheckResultStatus.CONCERN, _ARCHIVE, "kept", revision_number=None, created=later),
+        _result(sql.CheckResultStatus.CONCERN, _ARCHIVE, "ignored", revision_number=None),
+    ]
+    _attest(monkeypatch, revision=None, paths={})
+
+    totals = await _reader(results).published_totals([_release("test-1.0")])
+
+    assert totals == {
+        "test-1.0": datatypes.PublishedChecks(
+            collections.Counter({sql.CheckResultStatus.NOTE: 1, sql.CheckResultStatus.CONCERN: 1}), checked=later
+        )
+    }
+
+
 def _attest(monkeypatch: pytest.MonkeyPatch, *, revision: safe.RevisionNumber | None, paths: dict[str, str]) -> None:
     monkeypatch.setattr(checks.attestable, "latest_checked_revision_number", mock.AsyncMock(return_value=revision))
     monkeypatch.setattr(checks.attestable, "load", mock.AsyncMock(return_value=object()))
     monkeypatch.setattr(checks.attestable, "path_hashes", lambda _attested: paths)
 
 
-def _reader() -> checks.GeneralPublic:
+def _reader(dist_results: list[sql.CheckResult] | None = None) -> checks.GeneralPublic:
+    # dist_results are what the database holds without a revision, from checking files on dist
     read = types.SimpleNamespace(authorisation=types.SimpleNamespace(asf_uid=None))
-    reader = checks.GeneralPublic(read, None, mock.MagicMock())
+    data = mock.MagicMock()
+    data.check_result.return_value.all = mock.AsyncMock(return_value=dist_results or [])
+    reader = checks.GeneralPublic(read, None, data)
 
     async def ignores_matcher(_project_key: safe.ProjectKey):
         return lambda result: result.message == "ignored"
@@ -105,14 +129,20 @@ def _release(key: str) -> types.SimpleNamespace:
     )
 
 
-def _result(status: sql.CheckResultStatus, primary_rel_path: str, message: str) -> sql.CheckResult:
+def _result(
+    status: sql.CheckResultStatus,
+    primary_rel_path: str,
+    message: str,
+    revision_number: str | None = "00002",
+    created: datetime.datetime = _NOW,
+) -> sql.CheckResult:
     return sql.CheckResult(
         id=0,
         release_key="test-1.0",
-        revision_number="00002",
+        revision_number=revision_number,
         checker="atr.tasks.checks.rat.check",
         primary_rel_path=primary_rel_path,
-        created=_NOW,
+        created=created,
         status=status,
         message=message,
         data=None,

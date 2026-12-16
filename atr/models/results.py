@@ -53,6 +53,13 @@ class DistributionWorkflowStatus(schema.Strict):
     kind: Literal["distribution_workflow_status"] = schema.Field(alias="kind")
 
 
+class DistCheck(schema.Strict):
+    kind: Literal["dist_check"] = "dist_check"
+    # How many times the task has waited for files not yet on the download servers
+    attempts: int = 0
+    message: str = "Waiting to check the release files."
+
+
 class DownloadsCheck(schema.Strict):
     kind: Literal["downloads_check"] = "downloads_check"
     cursor: int = 0
@@ -394,6 +401,7 @@ class MetadataUpdate(schema.Strict):
 Results = Annotated[
     AnnounceWhenReady
     | CapApprovalResolve
+    | DistCheck
     | DistributionStatusCheck
     | DistributionWorkflow
     | DistributionWorkflowStatus

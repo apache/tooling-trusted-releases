@@ -191,7 +191,7 @@ async def test_check_blocks_on_all_verification_errors(monkeypatch: pytest.Monke
     signature_path.write_text("not a signature", encoding="utf-8")
     recorder = SignatureRecorderStub(signature_path, tmp_path, "atr.tasks.checks.signature.check")
 
-    async def check_core_logic(**kwargs: object) -> dict[str, object]:
+    async def verify(**kwargs: object) -> dict[str, object]:
         del kwargs
         return {
             "verified": False,
@@ -199,7 +199,7 @@ async def test_check_blocks_on_all_verification_errors(monkeypatch: pytest.Monke
             "error_kind": "untrusted_key",
         }
 
-    monkeypatch.setattr(signature_check, "_check_core_logic", check_core_logic)
+    monkeypatch.setattr(signature_check, "verify", verify)
     args = checks.FunctionArguments(
         recorder=recorders.get_recorder(recorder),
         asf_uid="tester",
@@ -232,7 +232,7 @@ async def test_check_blocks_on_missing_signature_error_kind(
     signature_path.write_text("not a signature", encoding="utf-8")
     recorder = SignatureRecorderStub(signature_path, tmp_path, "atr.tasks.checks.signature.check")
 
-    async def check_core_logic(**kwargs: object) -> dict[str, object]:
+    async def verify(**kwargs: object) -> dict[str, object]:
         del kwargs
         return {
             "verified": False,
@@ -240,7 +240,7 @@ async def test_check_blocks_on_missing_signature_error_kind(
             "error_kind": "missing_signature",
         }
 
-    monkeypatch.setattr(signature_check, "_check_core_logic", check_core_logic)
+    monkeypatch.setattr(signature_check, "verify", verify)
     args = checks.FunctionArguments(
         recorder=recorders.get_recorder(recorder),
         asf_uid="tester",
@@ -267,7 +267,7 @@ def test_check_core_logic_finds_the_signer_when_it_is_second_in_the_stored_block
     block = pgp_fixtures.two_certificate_block(pgp_fixtures.EXPIRED_SUBKEY_PUBLIC_KEY_ASC, _EMBEDDED_PUBLIC_KEY_ASC)
 
     def verify(row_fingerprint: str) -> dict:
-        return signature_check._check_core_logic_verify_signature(
+        return signature_check._verify_signature(
             signature_path=signature_path,
             artifact_path=artifact_path,
             committee_keys=[(row_fingerprint, block)],
@@ -282,7 +282,7 @@ def test_check_core_logic_finds_the_signer_when_it_is_second_in_the_stored_block
 def test_check_core_logic_flags_a_signature_from_a_non_uploader(tmp_path: pathlib.Path) -> None:
     signature_path, artifact_path = _write_embedded_signature_fixture(tmp_path)
 
-    result = signature_check._check_core_logic_verify_signature(
+    result = signature_check._verify_signature(
         signature_path=signature_path,
         artifact_path=artifact_path,
         committee_keys=[(_PRIMARY_FINGERPRINT, _EMBEDDED_PUBLIC_KEY_ASC)],
@@ -299,7 +299,7 @@ def test_check_core_logic_rejects_signature_from_a_revoked_subkey(tmp_path: path
     # only a revocation check can reject it
     signature_path, artifact_path = pgp_fixtures.write_revoked_subkey_fixture(tmp_path)
 
-    result = signature_check._check_core_logic_verify_signature(
+    result = signature_check._verify_signature(
         signature_path=signature_path,
         artifact_path=artifact_path,
         committee_keys=[(pgp_fixtures.REVOKED_SUBKEY_PRIMARY_FINGERPRINT, pgp_fixtures.REVOKED_SUBKEY_PUBLIC_KEY_ASC)],
@@ -314,7 +314,7 @@ def test_check_core_logic_rejects_signature_from_a_revoked_subkey(tmp_path: path
 def test_check_core_logic_missing_artifact_is_a_blocker(tmp_path: pathlib.Path) -> None:
     signature_path, _artifact_path = pgp_fixtures.write_expired_subkey_fixture(tmp_path)
 
-    result = signature_check._check_core_logic_verify_signature(
+    result = signature_check._verify_signature(
         signature_path=signature_path,
         artifact_path=str(tmp_path / "nonexistent.tar.gz"),
         committee_keys=[(pgp_fixtures.EXPIRED_SUBKEY_PRIMARY_FINGERPRINT, pgp_fixtures.EXPIRED_SUBKEY_PUBLIC_KEY_ASC)],
@@ -332,7 +332,7 @@ def test_check_core_logic_unreadable_artifact_is_retryable(tmp_path: pathlib.Pat
     pathlib.Path(artifact_path).chmod(0)
 
     with pytest.raises(task.CheckRetryableError, match="Unable to read the artifact file"):
-        signature_check._check_core_logic_verify_signature(
+        signature_check._verify_signature(
             signature_path=signature_path,
             artifact_path=artifact_path,
             committee_keys=[
@@ -346,7 +346,7 @@ def test_check_core_logic_unreadable_artifact_is_retryable(tmp_path: pathlib.Pat
 def test_check_core_logic_rejects_signature_from_an_expired_subkey(tmp_path: pathlib.Path) -> None:
     signature_path, artifact_path = pgp_fixtures.write_expired_subkey_fixture(tmp_path)
 
-    result = signature_check._check_core_logic_verify_signature(
+    result = signature_check._verify_signature(
         signature_path=signature_path,
         artifact_path=artifact_path,
         committee_keys=[(pgp_fixtures.EXPIRED_SUBKEY_PRIMARY_FINGERPRINT, pgp_fixtures.EXPIRED_SUBKEY_PUBLIC_KEY_ASC)],
@@ -369,7 +369,7 @@ def test_check_core_logic_rejects_signature_from_a_key_below_the_signing_floor(
 
     monkeypatch.setattr(pgp, "signing_key_status", weak_signing_key_status)
 
-    result = signature_check._check_core_logic_verify_signature(
+    result = signature_check._verify_signature(
         signature_path=signature_path,
         artifact_path=artifact_path,
         committee_keys=[(_PRIMARY_FINGERPRINT, _EMBEDDED_PUBLIC_KEY_ASC)],
@@ -385,7 +385,7 @@ def test_check_core_logic_rejects_signature_from_a_key_below_the_signing_floor(
 def test_check_core_logic_verifies_signature_signed_by_signing_subkey(tmp_path: pathlib.Path) -> None:
     signature_path, artifact_path = _write_embedded_signature_fixture(tmp_path)
 
-    result = signature_check._check_core_logic_verify_signature(
+    result = signature_check._verify_signature(
         signature_path=signature_path,
         artifact_path=artifact_path,
         committee_keys=[(_PRIMARY_FINGERPRINT, _EMBEDDED_PUBLIC_KEY_ASC)],
@@ -408,14 +408,14 @@ async def test_check_records_a_concern_when_the_signer_did_not_upload(
     recorder = SignatureRecorderStub(signature_path, tmp_path, "atr.tasks.checks.signature.check")
     recorded_concerns = []
 
-    async def check_core_logic(**kwargs: object) -> dict[str, object]:
+    async def verify(**kwargs: object) -> dict[str, object]:
         del kwargs
         return {"verified": True, "signer_is_uploader": False}
 
     async def record_uploader_concern(*called_with: object) -> None:
         recorded_concerns.append(called_with)
 
-    monkeypatch.setattr(signature_check, "_check_core_logic", check_core_logic)
+    monkeypatch.setattr(signature_check, "verify", verify)
     monkeypatch.setattr(signature_check, "_record_uploader_concern", record_uploader_concern)
     args = checks.FunctionArguments(
         recorder=recorders.get_recorder(recorder),
@@ -447,14 +447,14 @@ async def test_check_records_a_suggestion_when_the_signing_key_is_weak(
     recorder = SignatureRecorderStub(signature_path, tmp_path, "atr.tasks.checks.signature.check")
     recorded_advice = []
 
-    async def check_core_logic(**kwargs: object) -> dict[str, object]:
+    async def verify(**kwargs: object) -> dict[str, object]:
         del kwargs
         return {"verified": True, "signer_is_uploader": True, "strength_advice": "Use a stronger key"}
 
     async def record_strength_suggestion(*called_with: object) -> None:
         recorded_advice.append(called_with[2])
 
-    monkeypatch.setattr(signature_check, "_check_core_logic", check_core_logic)
+    monkeypatch.setattr(signature_check, "verify", verify)
     monkeypatch.setattr(signature_check, "_record_strength_suggestion", record_strength_suggestion)
     args = checks.FunctionArguments(
         recorder=recorders.get_recorder(recorder),

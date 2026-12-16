@@ -314,6 +314,7 @@ class TaskType(enum.StrEnum):
     COMPARE_SOURCE_TREES = "compare_source_trees"
     DISTRIBUTION_STATUS = "distribution_status"
     DISTRIBUTION_WORKFLOW = "distribution_workflow"
+    DIST_CHECK = "dist_check"
     DOWNLOADS_CHECK = "downloads_check"
     GATE_DECISION = "gate_decision"
     HAS_SBOM = "has_sbom"
@@ -375,6 +376,8 @@ class TaskType(enum.StrEnum):
                 return "Distribution status"
             case TaskType.DISTRIBUTION_WORKFLOW:
                 return "Distribution workflow"
+            case TaskType.DIST_CHECK:
+                return "Dist release check"
             case TaskType.DOWNLOADS_CHECK:
                 return "Download availability"
             case TaskType.GATE_DECISION:

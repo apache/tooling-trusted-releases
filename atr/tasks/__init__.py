@@ -44,6 +44,7 @@ import atr.tasks.cap as cap
 import atr.tasks.catalog_site as catalog_site
 import atr.tasks.checks as checks
 import atr.tasks.checks.compare as compare
+import atr.tasks.checks.dist as dist
 import atr.tasks.checks.hashing as hashing
 import atr.tasks.checks.license as license
 import atr.tasks.checks.parity as parity
@@ -495,6 +496,8 @@ def resolve(task_type: sql.TaskType) -> Callable[..., Awaitable[results.Results 
             return distribution.status_check
         case sql.TaskType.DISTRIBUTION_WORKFLOW:
             return gha.trigger_workflow
+        case sql.TaskType.DIST_CHECK:
+            return dist.check
         case sql.TaskType.DOWNLOADS_CHECK:
             return downloads.check
         case sql.TaskType.GATE_DECISION:

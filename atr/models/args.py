@@ -91,6 +91,13 @@ class DistributionStatusCheckArgs(schema.Strict):
     asf_uid: str = schema.description("ASF UID of the user triggering the workflow")
 
 
+class DistCheck(schema.Strict):
+    """Arguments for checking a release published to dist outside ATR."""
+
+    project_key: safe.ProjectKey = schema.description("Project key")
+    version_key: safe.VersionKey = schema.description("Version key")
+
+
 class DownloadsCheck(schema.Strict):
     publish_task_id: int
 

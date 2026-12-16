@@ -79,7 +79,7 @@ async def check(args: checks.FunctionArguments) -> results.Results | None:
     except OSError as e:
         raise task.CheckRetryableError("Unable to read the checksum file", {"error": str(e)}) from e
 
-    if (expected_value := _expected_hash_extract(expected_hash, artifact_abs_path.name)) is None:
+    if (expected_value := expected_hash_extract(expected_hash, artifact_abs_path.name)) is None:
         await recorder.blocker(
             "Malformed checksum file",
             {"error": "Empty checksum file", "hash_file": str(hash_abs_path.path)},
@@ -99,7 +99,7 @@ async def check(args: checks.FunctionArguments) -> results.Results | None:
     return None
 
 
-def _expected_hash_extract(expected_hash: str, artifact_name: str) -> str | None:
+def expected_hash_extract(expected_hash: str, artifact_name: str) -> str | None:
     expected_hash_parts = expected_hash.strip().split()
     if not expected_hash_parts:
         return None

@@ -45,8 +45,8 @@ import atr.svn.dist_rules as dist_rules
 _RELEASE_PREFIX: Final[str] = dist.RELEASE_PREFIX
 
 # Companion files paired to an artifact by basename, strongest first
-_SIGNATURE_SUFFIXES: Final[tuple[str, ...]] = (".asc", ".sig")
-_CHECKSUM_SUFFIXES: Final[tuple[str, ...]] = (".sha512", ".sha256", ".sha1", ".sha", ".mds", ".md5")
+SIGNATURE_SUFFIXES: Final[tuple[str, ...]] = (".asc", ".sig")
+CHECKSUM_SUFFIXES: Final[tuple[str, ...]] = (".sha512", ".sha256", ".sha1", ".sha", ".mds", ".md5")
 
 type _ResolvedArchive = tuple[safe.ProjectKey, safe.VersionKey]
 # A release a removal retires, with its release key
@@ -264,6 +264,10 @@ async def _apply_changes(
             log.warning(f"dist watcher could not catalogue {project_key!s} {version_key!s}: {error}")
             continue
         catalogued.append(ResolvedRelease(project_key, version_key, artifacts))
+        try:
+            await wadcs.checks_dist_queue(project_key, version_key)
+        except Exception:
+            log.exception(f"dist watcher failed to queue the check of {project_key!s} {version_key!s}")
     for project_key, version_key in archives:
         try:
             error = await wadcs.release_archive(project_key, version_key)
@@ -344,8 +348,8 @@ def _artifacts(rel_files: _ReleaseFiles) -> list[release.ArtifactInput]:
                 artifact_path=name,
                 classification=file_type.value,
                 download_path_suffix=dirpath,
-                signature_path=_companion(siblings, name, _SIGNATURE_SUFFIXES),
-                checksum_path=_companion(siblings, name, _CHECKSUM_SUFFIXES),
+                signature_path=_companion(siblings, name, SIGNATURE_SUFFIXES),
+                checksum_path=_companion(siblings, name, CHECKSUM_SUFFIXES),
                 sbom_path=_sbom_companion(siblings, name),
             )
         )

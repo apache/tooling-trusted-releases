@@ -15,12 +15,14 @@
 # specific language governing permissions and limitations
 # under the License.
 
+import collections
 import datetime
 
 import atr.constants as constants
 import atr.models.api as api
 import atr.models.sql as sql
 import atr.shared.catalog as catalog
+import atr.storage.datatypes as datatypes
 
 _NOW = datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC)
 
@@ -76,12 +78,13 @@ def test_artifact_window_splits_a_dense_version_with_a_skip() -> None:
     assert window == catalog.ArtifactWindow(versions=["2.0", "1.0"], skip=4, count=7)
 
 
-def test_checked_releases_are_the_published_ones_with_managed_artifacts() -> None:
+def test_checked_releases_are_the_published_ones_whoever_published_them() -> None:
     project = _project()
     managed = _release(project, "3.0.0", cycle_key="cassandra-default", released=_NOW)
     seeded = _release(project, "2.0.0", cycle_key="cassandra-default", released=_NOW)
     candidate = _release(project, "4.0.0", cycle_key="cassandra-default")
     candidate.phase = sql.ReleasePhase.RELEASE_CANDIDATE
+    managed.key, seeded.key, candidate.key = "cassandra-3.0.0", "cassandra-2.0.0", "cassandra-4.0.0"
     artifacts = [
         _artifact(project, "3.0.0", "a-3.0.0.tar.gz", release=managed, managed=True),
         _artifact(project, "3.0.0", "a-3.0.0.jar", release=managed, managed=True),
@@ -90,7 +93,8 @@ def test_checked_releases_are_the_published_ones_with_managed_artifacts() -> Non
         _artifact(project, "1.0.0", "a-1.0.0.tar.gz", managed=True),
     ]
 
-    assert catalog.checked_releases(artifacts) == [managed]
+    # A release ATR didn't publish is checked on dist, so it's counted too. A candidate isn't published
+    assert catalog.checked_releases(artifacts) == [managed, seeded]
 
 
 def test_checks_are_carried_only_by_versions_with_totals() -> None:
@@ -102,7 +106,11 @@ def test_checks_are_carried_only_by_versions_with_totals() -> None:
         _artifact(project, "2.0.0", "a-2.0.0.tar.gz", release=checked, managed=True),
         _artifact(project, "1.0.0", "a-1.0.0.tar.gz", release=unchecked, managed=True),
     ]
-    totals = {checked.key: {sql.CheckResultStatus.NOTE: 12, sql.CheckResultStatus.SUGGESTION: 3}}
+    totals = {
+        checked.key: datatypes.PublishedChecks(
+            collections.Counter({sql.CheckResultStatus.NOTE: 12, sql.CheckResultStatus.SUGGESTION: 3})
+        )
+    }
 
     assembled = catalog.assemble(sql.VersionMethod.SIMPLE, artifacts, [], _NOW, check_totals=totals)
     versions = {str(v.version): v for v in assembled.versions}
