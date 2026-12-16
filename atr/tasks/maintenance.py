@@ -60,6 +60,7 @@ async def run(task_args: args.MaintenanceArgs) -> results.Results | None:
         await _inactivity_maintenance()
         await heatmap.sweep()
         await _downloads_monitor_maintenance()
+        await _user_token_expiry_maintenance()
 
         log.info(
             "Storage maintenance completed successfully",
@@ -147,6 +148,17 @@ async def _system_token_expiry_maintenance() -> None:
         return
     if queued:
         log.info(f"Queued {queued} system token expiry warnings")
+
+
+async def _user_token_expiry_maintenance() -> None:
+    try:
+        async with storage.write_as_system(storage.WriteAsSystemTokenExpiryService) as wase:
+            sent = await wase.tokens_notify_expiring_user_tokens(datetime.datetime.now(datetime.UTC))
+    except Exception:
+        log.exception("User token expiry reminders failed")
+        return
+    if sent:
+        log.info(f"Sent {sent} user token expiry reminders")
 
 
 async def _workflow_auth_maintenance() -> None:

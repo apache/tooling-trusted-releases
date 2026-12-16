@@ -182,6 +182,7 @@ Committers can obtain PATs from the `/tokens` page on the ATR website. PATs have
 properties:
 
 * **Validity**: 180 days from creation, while LDAP account is still active
+* **Expiry reminders**: ATR emails the owner of a user PAT 14 days and 3 days before it expires
 * **Format**: New PATs are Noisy Secrets using the `releases.apache.org` namespace
 * **Storage**: ATR stores only SHA3-256 hashes, never the plaintext PAT
 * **Revocation**: Users can revoke their own PATs at any time; admins can revoke all PATs for any

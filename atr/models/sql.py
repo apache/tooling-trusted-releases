@@ -933,6 +933,7 @@ class PersonalAccessToken(sqlmodel.SQLModel, table=True):
     )
     expires: datetime.datetime = sqlmodel.Field(sa_column=sqlalchemy.Column(UTCDateTime, nullable=False))
     last_used: datetime.datetime | None = sqlmodel.Field(default=None, sa_column=sqlalchemy.Column(UTCDateTime))
+    expiry_reminder_days: int | None = None
     label: str | None = None
     # System tokens are admin-minted for service callers (e.g. the .asf.yaml
     # processor). The JWTs they mint carry the fixed system identity, skip

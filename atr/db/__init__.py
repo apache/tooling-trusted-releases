@@ -836,6 +836,12 @@ class Session(sqlalchemy.ext.asyncio.AsyncSession):
         asfuid: Opt[str] = NOT_SET,
         created_by: Opt[str] = NOT_SET,
         is_system: Opt[bool] = False,
+        created: Opt[datetime.datetime] = NOT_SET,
+        expires: Opt[datetime.datetime] = NOT_SET,
+        last_used: Opt[datetime.datetime | None] = NOT_SET,
+        expiry_reminder_days: Opt[int | None] = NOT_SET,
+        label: Opt[str | None] = NOT_SET,
+        allowed_ip: Opt[str | None] = NOT_SET,
     ) -> Query[sql.PersonalAccessToken]:
         # is_system defaults to False; pass NOT_SET to span both kinds.
         query = sqlmodel.select(sql.PersonalAccessToken)
@@ -849,6 +855,18 @@ class Session(sqlalchemy.ext.asyncio.AsyncSession):
             query = query.where(sql.PersonalAccessToken.created_by == created_by)
         if is_defined(is_system):
             query = query.where(sql.PersonalAccessToken.is_system == is_system)
+        if is_defined(created):
+            query = query.where(sql.PersonalAccessToken.created == created)
+        if is_defined(expires):
+            query = query.where(sql.PersonalAccessToken.expires == expires)
+        if is_defined(last_used):
+            query = query.where(sql.PersonalAccessToken.last_used == last_used)
+        if is_defined(expiry_reminder_days):
+            query = query.where(sql.PersonalAccessToken.expiry_reminder_days == expiry_reminder_days)
+        if is_defined(label):
+            query = query.where(sql.PersonalAccessToken.label == label)
+        if is_defined(allowed_ip):
+            query = query.where(sql.PersonalAccessToken.allowed_ip == allowed_ip)
         return Query(self, query)
 
     def project(

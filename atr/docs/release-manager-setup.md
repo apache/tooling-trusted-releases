@@ -112,7 +112,7 @@ your OpenPGP signing key, and is used only for access, not for signing.
 
 A ***Personal Access Token*** (***PAT***) is a credential that identifies you to ATR's API and
 command-line tooling. Create one on the [tokens page](/tokens). A PAT expires 180 days after it is
-created, after which you need to create a new one. ATR stores only a hash of the token and never the
+created, after which you need to create a new one. ATR emails you 14 days and again 3 days before it expires. ATR stores only a hash of the token and never the
 token itself, so make a note of it when it is first shown to you. Treat a PAT like a password, and
 revoke it from the same page if it is ever exposed.
 

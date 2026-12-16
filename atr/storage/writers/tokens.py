@@ -41,8 +41,10 @@ import atr.models.safe as safe
 import atr.models.sql as sql
 import atr.storage as storage
 import atr.storage.datatypes as datatypes
+import atr.util as util
 
 _SYSTEM_TOKEN_EXPIRY_WARNING_DAYS: Final[frozenset[int]] = frozenset({30, 7, 1})
+_USER_TOKEN_EXPIRY_REMINDER_DAYS: Final[frozenset[int]] = frozenset({14, 3})
 
 
 class GeneralPublic:
@@ -369,6 +371,17 @@ class FoundationAdmin(FoundationCommitter):
             await self.__data.commit()
         return queued
 
+    async def notify_expiring_user_tokens(self, now: datetime.datetime) -> int:
+        sent = 0
+        for pat in await self.__data.personal_access_token().all():
+            days = self.__user_token_reminder_days(pat, now)
+            if days is None:
+                continue
+            if await self.__user_token_reminder_send(pat):
+                await self.__user_token_reminder_record(pat, days)
+                sent += 1
+        return sent
+
     async def notify_revoked_pat_owners(self, revocation_id: str, subject: str, body: str) -> int | None:
         via = sql.validate_instrumented_attribute
         claim = (
@@ -580,6 +593,51 @@ class FoundationAdmin(FoundationCommitter):
         )
         log.auth_event("system_pat_ip_update", self.__asf_uid, pat_hash=pat.token_hash, name=pat.label)
         return True
+
+    def __user_token_reminder_days(self, pat: sql.PersonalAccessToken, now: datetime.datetime) -> int | None:
+        if pat.expires <= now:
+            return None
+        days_left = (pat.expires.date() - now.date()).days
+        due = [days for days in _USER_TOKEN_EXPIRY_REMINDER_DAYS if days >= days_left]
+        if not due:
+            return None
+        if (pat.expiry_reminder_days is not None) and (pat.expiry_reminder_days <= min(due)):
+            return None
+        return min(due)
+
+    async def __user_token_reminder_record(self, pat: sql.PersonalAccessToken, days: int) -> None:
+        via = sql.validate_instrumented_attribute
+        reminder_days = via(sql.PersonalAccessToken.expiry_reminder_days)
+        await self.__data.execute(
+            sqlmodel.update(sql.PersonalAccessToken)
+            .where(
+                via(sql.PersonalAccessToken.id) == pat.id,
+                via(sql.PersonalAccessToken.token_hash) == pat.token_hash,
+                sqlmodel.or_(reminder_days.is_(None), reminder_days > days),
+            )
+            .values(expiry_reminder_days=days)
+        )
+        await self.__data.commit()
+
+    async def __user_token_reminder_send(self, pat: sql.PersonalAccessToken) -> bool:
+        label = pat.label or "[unlabeled]"
+        last_used = f"{util.format_datetime(pat.last_used)} UTC" if (pat.last_used is not None) else "never"
+        message = mail.Message(
+            email_sender=mail.NOREPLY_EMAIL_ADDRESS,
+            email_to=f"{pat.asfuid}@apache.org",
+            subject="ATR - API Token Expiring Soon",
+            body=f"In ATR your API token called '{label}' expires on {util.format_datetime(pat.expires)} UTC.\n\n"
+            f"Last used: {last_used}\n\n"
+            "When it expires, anything that uses it, such as the atr command line client or the Maven plugin, "
+            f"will stop working. To replace it, create a new token at {util.absolute_url('/tokens')}, use it in "
+            "place of the old one, and then revoke the old one.",
+        )
+        try:
+            _mid, errors = await self.__write_as.mail.send(message, mail.MailFooterCategory.AUTO)
+        except Exception:
+            log.exception(f"Token expiry reminder to {pat.asfuid} failed")
+            return False
+        return not errors
 
 
 def hash_pat(pat_text: str) -> str:

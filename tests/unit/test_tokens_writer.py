@@ -236,6 +236,35 @@ async def test_notify_expiring_system_tokens_warns_on_the_warning_days_only(sqli
         assert await writer.notify_expiring_system_tokens(today + datetime.timedelta(days=2)) == 0
 
 
+async def test_notify_expiring_user_tokens_reminds_once_per_stage_and_retries_failures(sqlite_sessionmaker) -> None:
+    now = datetime.datetime(2026, 12, 16, 12, tzinfo=datetime.UTC)
+    async with sqlite_sessionmaker() as data:
+        for days, uid in [(30, "thirty"), (14, "fourteen"), (10, "ten"), (2, "two"), (-1, "expired")]:
+            expires = now + datetime.timedelta(days=days)
+            data.add(sql.PersonalAccessToken(asfuid=uid, created_by=uid, token_hash=uid, expires=expires, label=uid))
+        data.add(
+            sql.PersonalAccessToken(
+                created_by="admin", token_hash="system", expires=now + datetime.timedelta(days=2), is_system=True
+            )
+        )
+        await data.commit()
+    send = mock.AsyncMock(side_effect=[ValueError("refused"), ("mid", ["refused"]), ValueError("refused")])
+
+    assert await _notify_expiring_user_tokens(sqlite_sessionmaker, send, now) == 0
+    assert send.await_count == 3
+    send.side_effect = None
+    send.return_value = ("mid", [])
+    assert await _notify_expiring_user_tokens(sqlite_sessionmaker, send, now) == 3
+    assert await _notify_expiring_user_tokens(sqlite_sessionmaker, send, now) == 0
+    assert await _notify_expiring_user_tokens(sqlite_sessionmaker, send, now + datetime.timedelta(days=7)) == 1
+
+    recipients = sorted(call.args[0].email_to for call in send.await_args_list)
+    assert recipients == ["fourteen@apache.org"] * 2 + ["ten@apache.org"] * 3 + ["two@apache.org"] * 2
+    async with sqlite_sessionmaker() as data:
+        stages = {pat.asfuid: pat.expiry_reminder_days for pat in await data.personal_access_token().all()}
+    assert stages == {"thirty": None, "fourteen": 14, "ten": 3, "two": 3, "expired": None}
+
+
 async def test_rotate_system_token_swaps_the_secret_and_keeps_the_restrictions(sqlite_sessionmaker) -> None:
     old_expires = datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=3)
     async with sqlite_sessionmaker() as data:
@@ -271,6 +300,15 @@ async def test_rotate_system_token_swaps_the_secret_and_keeps_the_restrictions(s
         assert user is not None
         assert await writer.rotate_system_token(user.id, "other", created, expires) is None
         assert await writer.rotate_system_token(9999, "other", created, expires) is None
+
+
+async def _notify_expiring_user_tokens(
+    sessionmaker: sqlalchemy.ext.asyncio.async_sessionmaker[db.Session], send: mock.AsyncMock, now: datetime.datetime
+) -> int:
+    async with sessionmaker() as data:
+        writer = _system_admin_writer(data)
+        writer._FoundationAdmin__write_as.mail.send = send
+        return await writer.notify_expiring_user_tokens(now)
 
 
 def _system_admin_writer(data: db.Session) -> tokens.FoundationAdmin:
