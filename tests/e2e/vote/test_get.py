@@ -124,3 +124,17 @@ def test_vote_buttons_visible(page_vote: Page) -> None:
     expect(plus_one).to_be_visible()
     expect(zero).to_be_visible()
     expect(minus_one).to_be_visible()
+
+
+def test_vote_minus_one_needs_reason(page_vote: Page) -> None:
+    comment = page_vote.locator("#comment")
+    submit = page_vote.get_by_role("button", name="Submit vote")
+    comment.fill(" abcd ")
+    page_vote.locator("label[for=decision_2]").click()
+    expect(submit).to_be_disabled()
+    page_vote.locator("label[for=decision_1]").click()
+    expect(submit).to_be_enabled()
+    page_vote.locator("label[for=decision_2]").click()
+    expect(submit).to_be_disabled()
+    comment.fill("abcde")
+    expect(submit).to_be_enabled()

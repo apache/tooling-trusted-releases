@@ -153,7 +153,7 @@ async def render_options_page(
     return await template.blank(
         f"Vote on {release.project.short_display_name} {release.version}",
         content=page.collect(),
-        javascripts=["clipboard-copy"],
+        javascripts=["clipboard-copy", "vote-reason-required"],
     )
 
 
