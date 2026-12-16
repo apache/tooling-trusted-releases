@@ -39,7 +39,13 @@ RUN make sync
 COPY . .
 
 # generate a version.py module from git information
-RUN make generate-version
+# The context holds only part of the checkout, so the files .dockerignore leaves out
+# would otherwise look deleted to git and mark every build dirty. Only those whose top
+# level is missing are set aside, so a file deleted under atr/ still counts as a change
+RUN git ls-files --deleted \
+      | while read -r f; do [ -e "${f%%/*}" ] || printf '%s\n' "$f"; done \
+      | git update-index --skip-worktree --stdin && \
+    make generate-version
 RUN make build-docs
 
 FROM python:3.14.10-alpine3.24 AS depbuilder
