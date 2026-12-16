@@ -63,6 +63,7 @@ import atr.constants as constants
 import atr.errors as errors
 import atr.ldap as ldap
 import atr.log as log
+import atr.metadata as metadata
 import atr.models.cap as cap
 import atr.models.safe as safe
 import atr.models.sql as sql
@@ -942,7 +943,7 @@ def create_secure_session(
     family = socket.AF_INET if ipv4_only else socket.AF_UNSPEC
     connector = aiohttp.TCPConnector(ssl=create_secure_ssl_context(), resolver=resolver, family=family)
     # We pass the timeout to the ClientSession constructor
-    return aiohttp.ClientSession(connector=connector, timeout=timeout)
+    return aiohttp.ClientSession(connector=connector, timeout=timeout, headers={"User-Agent": user_agent()})
 
 
 def create_secure_ssl_context() -> ssl.SSLContext:
@@ -1926,6 +1927,15 @@ async def update_atomic_symlink(link_path: pathlib.Path, target_path: pathlib.Pa
             # TODO: Use with contextlib.suppress(FileNotFoundError) for these sorts of blocks?
             pass
         raise
+
+
+def user_agent() -> str:
+    """The User-Agent ATR sends on its outgoing requests.
+
+    Services such as Maven Central ask automated clients to say who they are and how
+    to reach them, so it names this host and the tooling dev list.
+    """
+    return f"Apache-Trusted-Releases/{metadata.version} (+{absolute_url('/')}; dev@tooling.apache.org)"
 
 
 def user_releases(asf_uid: str, releases: Sequence[sql.Release]) -> list[sql.Release]:
