@@ -65,7 +65,7 @@ async def test_publisher_jwt_create_exchanges_as_a_release_manager_of_the_given_
     }
     lookup.assert_awaited_once_with(payload, "alice", safe.ProjectKey("example"))
     write.assert_called_once_with(safe.ProjectKey("example"), "alice")
-    limit.assert_awaited_once_with("publisher/jwt/create", "example:alice", 30, datetime.timedelta(hours=1))
+    limit.assert_awaited_once_with("publisher/jwt/create", "example:alice", 100, datetime.timedelta(hours=1))
     warm.tokens.issue_workflow_jwt.assert_awaited_once_with(
         "alice-gh", 7, safe.ProjectKey("example"), payload, source_commit=source_commit, declare_sources=False
     )

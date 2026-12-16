@@ -16,11 +16,13 @@
 # under the License.
 
 import contextlib
+import datetime
 import unittest.mock as mock
 
 import asfquart.session
 import pytest
 import quart
+import quart_rate_limiter as rate_limiter
 
 import atr.blueprints.common as common
 import atr.config as config
@@ -97,3 +99,9 @@ async def test_tokens_page_mode_gate(token_routes, monkeypatch, mode):
     assert "Generate token" in content
     assert ('name="pat"' in content) == (mode is not config.Mode.Production)
     assert ("create-a-jwt" in context.get("typescripts", [])) == (mode is not config.Mode.Production)
+
+
+@pytest.mark.parametrize(("route", "count"), [(atr.post.tokens.jwt_post, 100), (atr.post.tokens.tokens, 10)])
+def test_tokens_routes_rate_limits_are_on_the_registered_views(route, count):
+    limits = getattr(route, rate_limiter.QUART_RATE_LIMITER_LIMITS_ATTRIBUTE, [])
+    assert [(limit.count, limit.period) for limit in limits] == [(count, datetime.timedelta(hours=1))]

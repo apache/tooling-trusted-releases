@@ -159,8 +159,8 @@ lists projects by how close each is to a limit.
 
 As enforced, the defaults (100 a minute, 1000 an hour) apply per endpoint, keyed by web session user
 or client address, in process memory, and reset by restarts. Announce and vote start get five an
-hour, vote cast 60, and key, token, and similar endpoints ten. API wide 500 an hour and website
-token route limits are declared but appear to be unenforced. Sessions last 72 hours.
+hour, vote cast 60, JWT issue 100, and key, token, and similar endpoints ten. API wide 500 an hour
+is declared but appears to be unenforced. Sessions last 72 hours.
 
 Cached checks deduplicate on inputs hashes, and recurring tasks replace queued scheduled instances.
 Other caps include pagination at 1000 rows, offset at 1,000,000, file viewer at 512 KB, RAT reports

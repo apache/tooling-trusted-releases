@@ -34,8 +34,8 @@ import atr.storage as storage
 import atr.web as web
 
 
+@rate_limiter.rate_limit(100, datetime.timedelta(hours=1))
 @post.typed
-@rate_limiter.rate_limit(10, datetime.timedelta(hours=1))
 async def jwt_post(session: web.Committer, _tokens_jwt: Literal["tokens/jwt"]) -> web.QuartResponse:
     """
     URL: /tokens/jwt
@@ -56,8 +56,8 @@ async def jwt_post(session: web.Committer, _tokens_jwt: Literal["tokens/jwt"]) -
     return response
 
 
-@post.typed
 @rate_limiter.rate_limit(10, datetime.timedelta(hours=1))
+@post.typed
 async def tokens(
     session: web.Committer, _tokens: Literal["tokens"], token_form: shared.tokens.TokenForm
 ) -> web.WerkzeugResponse:

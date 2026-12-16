@@ -152,7 +152,7 @@ curl -sSf -H "Authorization: Bearer ${JWT}" "${ATR}/api/..."
 
 The JWT lasts 30 minutes, and `expires` gives the time it runs out, in seconds since the Unix epoch.
 A script that runs for longer has to mint a new one before then.
-Each PAT can mint at most ten JWTs an hour. If the PAT is bound to an IP
+One client address can mint at most 100 JWTs an hour. If the PAT is bound to an IP
 address, the exchange has to come from that address.
 
 ### Designating a committer as a release manager

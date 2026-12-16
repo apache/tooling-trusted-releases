@@ -524,7 +524,7 @@ in its own authentication code. Its response to repeated failures is fixed rathe
 Ordinary web requests are limited to `100` requests per minute and `1000` per hour. The limiter
 groups traffic by authenticated ASF UID when a session exists, and by client address otherwise. API
 requests have their own ceiling of `500` requests per hour. The JWT issue endpoints on the website
-and the API are tighter at `10` requests per hour. When an HTTP limit is exceeded, ATR returns
+and the API are tighter at `100` requests per hour. When an HTTP limit is exceeded, ATR returns
 `429 Too Many Requests`. For API responses it also includes `retry_after` when the limiter provides
 one.
 
@@ -532,10 +532,10 @@ Those limits are applied before a request is authenticated, so they can only gro
 session, Bearer JWT or client address. The workflow token exchanges take a GitHub OIDC token
 from runners that share addresses between unrelated projects, so `/publisher/ssh/register`,
 `/publisher/jwt/create`, `/publisher/release/source` and `/distribute/ssh/register` have a second
-limit applied from inside the handler, once the token is verified. It allows `30` requests per hour
+limit applied from inside the handler, once the token is verified. It allows `100` requests per hour
 on each route for one committer in one project, and counts a request whether or not the exchange
 then succeeds.
-Before the token is verified these routes allow `60` requests per hour from one client address,
+Before the token is verified these routes allow `100` requests per hour from one client address,
 which is loose enough for shared runners and is there because verifying a token calls GitHub.
 
 `ratelimit.check` does the counting for limits of this kind, in the same store as the other limits

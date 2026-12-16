@@ -77,9 +77,9 @@ type DictResponse = tuple[dict[str, Any], int]
 ROUTES_MODULE: Final[Literal[True]] = True
 _EMAIL_VOTE_RESOLVE_PROJECTS: Final[frozenset[str]] = frozenset({"solr-mcp"})
 # Per committer per project. A project JWT lasts 5 minutes, so a long upload needs 12 an hour
-_TRUSTED_PUBLISHER_EXCHANGE_HOURLY: Final[int] = 30
+_TRUSTED_PUBLISHER_EXCHANGE_HOURLY: Final[int] = 100
 # Per address, before the token is verified. Loose, as GitHub runners share addresses between projects
-_TRUSTED_PUBLISHER_FLOOD_LIMIT: Final[tuple[int, datetime.timedelta]] = (60, datetime.timedelta(hours=1))
+_TRUSTED_PUBLISHER_FLOOD_LIMIT: Final[tuple[int, datetime.timedelta]] = (100, datetime.timedelta(hours=1))
 
 
 @api.typed(
@@ -788,7 +788,7 @@ async def ignore_list(
 @api.typed(
     auth_scheme=api_auth.Auth.PAT,
     response=(models.api.JwtCreateResults, 200),
-    rate_limit=(10, datetime.timedelta(hours=1)),
+    rate_limit=(100, datetime.timedelta(hours=1)),
     system_rate_limit=(600, datetime.timedelta(hours=1)),
 )
 async def jwt_create(

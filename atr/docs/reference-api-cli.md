@@ -125,7 +125,7 @@ Each step gives the `atr` command and the API call beneath it.
 | Scope | Limit |
 | --- | --- |
 | API requests overall | 500 per hour |
-| JWT issuance | 10 per hour |
+| JWT issuance | 100 per hour |
 | Announcements | 5 attempts per hour |
 | Upload via JSON endpoint | 512 MiB per file (use rsync beyond that) |
 
