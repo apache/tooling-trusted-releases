@@ -39,6 +39,12 @@ FORBIDDEN_PROJECT_CATEGORIES: Final[set[str]] = {
 #     }
 # )
 
+SLH_DSA_SIGNING_PROJECTS: Final[frozenset[str]] = frozenset(
+    {
+        "tooling-asfexample",
+    }
+)
+
 # Committees which cannot make releases, by policy
 STANDING_COMMITTEES: Final[frozenset[str]] = frozenset(
     {

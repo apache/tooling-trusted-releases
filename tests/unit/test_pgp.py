@@ -633,6 +633,18 @@ def test_revocations_dropped_detects_a_subkey_revocation_removed_on_re_upload() 
     assert pgp_fixtures.REVOKED_SUBKEY_SIGNING_FINGERPRINT in dropped
 
 
+@pgp_fixtures.SLH_DSA_OPENSSL_REQUIRED
+def test_slh_dsa_shake_256s_verifies_the_rfc_9980_sample_key() -> None:
+    key, _ = openpgp.composed.SignedPublicKey.from_armor(pgp_fixtures.SLH_DSA_PUBLIC_KEY_ASC)
+    direct = key.details.direct_signatures[0]
+    facts = pgp.signing_key_facts(key)[0]
+
+    assert (facts.algorithm, facts.can_sign) == (pgp.SLH_DSA_SHAKE_256S, True)
+    pgp._verify_key(direct, key.primary_key)
+    with pytest.raises(ValueError):
+        pgp._slh_dsa_verify(direct, key.primary_key, [b"atr"])
+
+
 def test_user_id_texts_decodes_utf8_then_latin_1() -> None:
     state = pgp.certificate_placements(pgp_fixtures.EXPIRED_SUBKEY_PUBLIC_KEY_ASC)
     latin = "Ren\u00e9 <r@example.com>".encode("latin-1")

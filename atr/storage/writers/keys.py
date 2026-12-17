@@ -1697,6 +1697,8 @@ class FoundationAdmin(CommitteeMember):
 
 def _validate_key_strength(key: openpgp.composed.SignedPublicKey) -> None:
     """Raise ValueError if the key is recently-generated and does not meet the minimum cryptographic strength."""
+    if pgp.slh_dsa_key(key.primary_key):
+        return
     algorithm = _algorithm_id(key.public_key_algorithm)
     length = _key_length(key)
     created = datetime.datetime.fromtimestamp(key.created_at, tz=datetime.UTC)

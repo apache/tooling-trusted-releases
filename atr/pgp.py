@@ -18,12 +18,15 @@
 import base64
 import dataclasses
 import datetime
+import hashlib
 import io
 import itertools
 from collections.abc import Iterable
 from typing import Final, Literal
 
 import openpgp
+
+import atr.sealing as sealing
 
 ALGORITHM_IDS: Final[dict[str, int]] = {
     "rsa": 1,
@@ -40,10 +43,18 @@ ALGORITHM_IDS: Final[dict[str, int]] = {
     "x448": 26,
     "ed25519": 27,
     "ed448": 28,
+    "ml-dsa-65-ed25519": 30,
+    "ml-dsa-87-ed448": 31,
+    "slh-dsa-shake-128s": 32,
+    "slh-dsa-shake-128f": 33,
+    "slh-dsa-shake-256s": 34,
+    "ml-kem-768-x25519": 35,
+    "ml-kem-1024-x448": 36,
 }
 ALGORITHMS_BY_ID: Final[dict[int, str]] = {algorithm_id: name for name, algorithm_id in ALGORITHM_IDS.items()}
 # The floor below which no key may sign a release, however old it is
 MINIMUM_SIGNING_BITS: Final[int] = 2048
+SLH_DSA_SHAKE_256S: Final[str] = "slh-dsa-shake-256s"
 
 _CERTIFICATION_REVOCATION_SIGNATURE_TYPE: Final[str] = "cert-revocation"
 # The self-certifications which carry key expiry and capabilities. A revocation sits alongside these
@@ -66,6 +77,8 @@ _PRIMARY_KEY_TAG: Final[int] = 6
 _PUBLIC_SUBKEY_TAG: Final[int] = 14
 _SIGNATURE_TAG: Final[int] = 2
 _SKIPPABLE_PACKET_TAGS: Final[frozenset[int]] = frozenset({10, 12, 21})
+_SLH_DSA_CHUNK_SIZE: Final[int] = 1024 * 1024
+_SLH_DSA_MINIMUM_DIGEST_SIZE: Final[int] = 32
 _USER_ATTRIBUTE_TAG: Final[int] = 17
 _USER_ID_TAG: Final[int] = 13
 
@@ -118,6 +131,10 @@ class SigningKeyStatus:
     # The algorithm and size of the issuing key, not the primary above it
     algorithm: str | None
     length_bits: int | None
+
+
+def algorithm_name(key: openpgp.packet.PublicKey | openpgp.packet.PublicSubkey) -> str:
+    return ALGORITHMS_BY_ID.get(key.algorithm.id, key.public_key_algorithm)
 
 
 def apply_delta(state: frozenset[Placement], deletions: bytes | None, additions: bytes | None) -> frozenset[Placement]:
@@ -412,12 +429,12 @@ def signing_key_facts(
             fingerprint=key.fingerprint.lower(),
             key_id=key.key_id.lower(),
             is_primary=True,
-            algorithm=key.public_key_algorithm,
+            algorithm=algorithm_name(primary),
             length_bits=public_params_bits(key.public_params),
             created=datetime.datetime.fromtimestamp(key.created_at, tz=datetime.UTC),
             expires=primary_expires,
             revoked=primary_revoked,
-            can_sign=primary.algorithm.can_sign() and _declares_signing(_effective_self_signature(key, timestamp)),
+            can_sign=_can_sign(primary) and _declares_signing(_effective_self_signature(key, timestamp)),
         )
     ]
 
@@ -434,12 +451,12 @@ def signing_key_facts(
                 fingerprint=subkey.key.fingerprint.lower(),
                 key_id=subkey.key.key_id.lower(),
                 is_primary=False,
-                algorithm=subkey.key.public_key_algorithm,
+                algorithm=algorithm_name(subkey.key),
                 length_bits=public_params_bits(subkey.key.public_params),
                 created=datetime.datetime.fromtimestamp(subkey.key.created_at, tz=datetime.UTC),
                 expires=min(expirations) if expirations else None,
                 revoked=primary_revoked or _subkey_is_revoked(primary, subkey),
-                can_sign=subkey.key.algorithm.can_sign() and _declares_signing(binding_signature),
+                can_sign=_can_sign(subkey.key) and _declares_signing(binding_signature),
             )
         )
     return facts
@@ -470,10 +487,10 @@ def signing_key_status(
             identified=True,
             fingerprint=subkey.key.fingerprint.lower(),
             expires=min(expirations) if expirations else None,
-            can_sign=subkey.key.algorithm.can_sign() and _declares_signing(binding_signature),
+            can_sign=_can_sign(subkey.key) and _declares_signing(binding_signature),
             # Revoking the primary revokes everything beneath it, so a live subkey binding isn't enough
             revoked=primary_revoked or _subkey_is_revoked(primary, subkey),
-            algorithm=subkey.key.public_key_algorithm,
+            algorithm=algorithm_name(subkey.key),
             length_bits=public_params_bits(subkey.key.public_params),
         )
 
@@ -482,9 +499,9 @@ def signing_key_status(
             identified=True,
             fingerprint=key.fingerprint.lower(),
             expires=key_expires_at(key, at=at),
-            can_sign=primary.algorithm.can_sign() and _declares_signing(_effective_self_signature(key, timestamp)),
+            can_sign=_can_sign(primary) and _declares_signing(_effective_self_signature(key, timestamp)),
             revoked=primary_revoked,
-            algorithm=key.public_key_algorithm,
+            algorithm=algorithm_name(primary),
             length_bits=public_params_bits(key.public_params),
         )
 
@@ -528,6 +545,14 @@ def signing_strength_shortfall(algorithm: str, length_bits: int | None) -> str |
     return None
 
 
+def slh_dsa_key(key: openpgp.packet.PublicKey | openpgp.packet.PublicSubkey) -> bool:
+    return (algorithm_name(key) == SLH_DSA_SHAKE_256S) and (key.version == 6)
+
+
+def slh_dsa_signed(signature: openpgp.packet.Signature) -> bool:
+    return ALGORITHMS_BY_ID.get(signature.to_bytes()[2]) == SLH_DSA_SHAKE_256S
+
+
 def user_id_texts(block: str) -> list[str]:
     texts = []
     for tag, body in _frames(_dearmored(block)):
@@ -538,6 +563,19 @@ def user_id_texts(block: str) -> list[str]:
         except UnicodeDecodeError:
             texts.append(body.decode("latin-1"))
     return texts
+
+
+def verify_file(
+    signature: openpgp.composed.DetachedSignature, key: openpgp.composed.SignedPublicKey, path: str
+) -> None:
+    if not slh_dsa_signed(signature.signature):
+        signature.verify_file(key, path)
+        return
+    if signature.signature.typ() != "binary":
+        raise ValueError("SLH-DSA signatures must be binary signatures")
+    with open(path, "rb") as handle:
+        chunks = iter(lambda: handle.read(_SLH_DSA_CHUNK_SIZE), b"")
+        _slh_dsa_verify(signature.signature, key.primary_key, chunks)
 
 
 def _armored(data: bytes) -> str:
@@ -600,6 +638,10 @@ def _binding_self_signatures(key: openpgp.composed.SignedPublicKey, timestamp: f
             and (signature.typ() in _CERTIFICATION_SIGNATURE_TYPES)
         )
     return binding_sigs
+
+
+def _can_sign(key: openpgp.packet.PublicKey | openpgp.packet.PublicSubkey) -> bool:
+    return key.algorithm.can_sign() or slh_dsa_key(key)
 
 
 def _certificate_groups(
@@ -774,6 +816,11 @@ def _frames(data: bytes) -> list[tuple[int, bytes]]:
     return [(tag, bytes(data[body:end])) for tag, _, body, end in _frame_offsets(data)]
 
 
+def _hashed_key(key: openpgp.packet.PublicKey | openpgp.packet.PublicSubkey) -> bytes:
+    body = _frames(key.to_bytes())[0][1]
+    return b"\x9b" + len(body).to_bytes(4) + body
+
+
 def _identity_component(
     kind: ComponentKind,
     label: str,
@@ -917,8 +964,8 @@ def _revocation_verifies(signature: openpgp.packet.Signature, primary: openpgp.p
     # the primary, so it won't verify here and reads as not revoked, which is conservative and rare
     # enough to leave for now
     try:
-        signature.verify_key(primary)
-    except openpgp.errors.Error:
+        _verify_key(signature, primary)
+    except ValueError:
         return False
     return True
 
@@ -964,6 +1011,28 @@ def _signature_order(pair: tuple[bytes, openpgp.packet.Signature]) -> tuple[floa
     return (signature.created() or 0, signature.typ() or "", body)
 
 
+def _slh_dsa_verify(
+    signature: openpgp.packet.Signature, primary: openpgp.packet.PublicKey, data: Iterable[bytes]
+) -> None:
+    hash_algorithm = signature.hash_algorithm()
+    salt = signature.salt() or b""
+    if (not slh_dsa_key(primary)) or (hash_algorithm is None) or (len(salt) != hash_algorithm.salt_len()):
+        raise ValueError("Expected a v6 SLH-DSA-SHAKE-256s key and signature")
+    digest = hashlib.new(hash_algorithm.value.replace("-", "_"), salt)
+    if digest.digest_size < _SLH_DSA_MINIMUM_DIGEST_SIZE:
+        raise ValueError("SLH-DSA signatures must use a hash of at least 256 bits")
+    for chunk in data:
+        digest.update(chunk)
+    body = signature.to_bytes()
+    hashed = 8 + int.from_bytes(body[4:8])
+    digest.update(body[:hashed] + b"\x06\xff" + hashed.to_bytes(4))
+    message = digest.digest()
+    if message[:2] != signature.signed_hash_value():
+        raise ValueError("SLH-DSA signature does not match its hash prefix")
+    public = sealing.PUBLIC_PREFIX + primary.public_params.to_bytes()
+    sealing.verify_message(public, body[-sealing.SIGNATURE_SIZE :], message)
+
+
 def _subkey_expires_at(
     subkey: openpgp.composed.SignedPublicSubKey,
     signature: openpgp.packet.Signature | None,
@@ -985,8 +1054,24 @@ def _subkey_is_revoked(primary: openpgp.packet.PublicKey, subkey: openpgp.compos
         if signature.typ() != _SUBKEY_REVOCATION_SIGNATURE_TYPE:
             continue
         try:
-            signature.verify_subkey_binding(primary, subkey.key)
-        except openpgp.errors.Error:
+            _verify_subkey_binding(signature, primary, subkey.key)
+        except ValueError:
             continue
         return True
     return False
+
+
+def _verify_key(signature: openpgp.packet.Signature, primary: openpgp.packet.PublicKey) -> None:
+    if not slh_dsa_signed(signature):
+        signature.verify_key(primary)
+        return
+    _slh_dsa_verify(signature, primary, [_hashed_key(primary)])
+
+
+def _verify_subkey_binding(
+    signature: openpgp.packet.Signature, primary: openpgp.packet.PublicKey, subkey: openpgp.packet.PublicSubkey
+) -> None:
+    if not slh_dsa_signed(signature):
+        signature.verify_subkey_binding(primary, subkey)
+        return
+    _slh_dsa_verify(signature, primary, [_hashed_key(primary), _hashed_key(subkey)])

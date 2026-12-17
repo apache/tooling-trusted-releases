@@ -274,6 +274,7 @@ def test_check_core_logic_finds_the_signer_when_it_is_second_in_the_stored_block
             committee_keys=[(row_fingerprint, block)],
             apache_uid_map={_PRIMARY_FINGERPRINT: True},
             uploader_fingerprints={_PRIMARY_FINGERPRINT},
+            project_key="example",
         )
 
     assert verify(_PRIMARY_FINGERPRINT)["verified"] is True
@@ -289,6 +290,7 @@ def test_check_core_logic_flags_a_signature_from_a_non_uploader(tmp_path: pathli
         committee_keys=[(_PRIMARY_FINGERPRINT, _EMBEDDED_PUBLIC_KEY_ASC)],
         apache_uid_map={_PRIMARY_FINGERPRINT: True},
         uploader_fingerprints=set(),
+        project_key="example",
     )
 
     assert result["verified"] is True
@@ -306,6 +308,7 @@ def test_check_core_logic_rejects_signature_from_a_revoked_subkey(tmp_path: path
         committee_keys=[(pgp_fixtures.REVOKED_SUBKEY_PRIMARY_FINGERPRINT, pgp_fixtures.REVOKED_SUBKEY_PUBLIC_KEY_ASC)],
         apache_uid_map={pgp_fixtures.REVOKED_SUBKEY_PRIMARY_FINGERPRINT: True},
         uploader_fingerprints={pgp_fixtures.REVOKED_SUBKEY_PRIMARY_FINGERPRINT},
+        project_key="example",
     )
 
     assert result["verified"] is False
@@ -321,6 +324,7 @@ def test_check_core_logic_missing_artifact_is_a_blocker(tmp_path: pathlib.Path) 
         committee_keys=[(pgp_fixtures.EXPIRED_SUBKEY_PRIMARY_FINGERPRINT, pgp_fixtures.EXPIRED_SUBKEY_PUBLIC_KEY_ASC)],
         apache_uid_map={},
         uploader_fingerprints=set(),
+        project_key="example",
     )
 
     assert result["verified"] is False
@@ -341,6 +345,7 @@ def test_check_core_logic_unreadable_artifact_is_retryable(tmp_path: pathlib.Pat
             ],
             apache_uid_map={},
             uploader_fingerprints=set(),
+            project_key="example",
         )
 
 
@@ -353,6 +358,7 @@ def test_check_core_logic_rejects_signature_from_an_expired_subkey(tmp_path: pat
         committee_keys=[(pgp_fixtures.EXPIRED_SUBKEY_PRIMARY_FINGERPRINT, pgp_fixtures.EXPIRED_SUBKEY_PUBLIC_KEY_ASC)],
         apache_uid_map={pgp_fixtures.EXPIRED_SUBKEY_PRIMARY_FINGERPRINT: True},
         uploader_fingerprints={pgp_fixtures.EXPIRED_SUBKEY_PRIMARY_FINGERPRINT},
+        project_key="example",
     )
 
     assert result["verified"] is False
@@ -378,6 +384,7 @@ def test_check_core_logic_judges_expiry_at_the_time_given(
         committee_keys=[(pgp_fixtures.EXPIRED_SUBKEY_PRIMARY_FINGERPRINT, pgp_fixtures.EXPIRED_SUBKEY_PUBLIC_KEY_ASC)],
         apache_uid_map={pgp_fixtures.EXPIRED_SUBKEY_PRIMARY_FINGERPRINT: True},
         uploader_fingerprints={pgp_fixtures.EXPIRED_SUBKEY_PRIMARY_FINGERPRINT},
+        project_key="example",
         expiry_at=expiry_at,
     )
 
@@ -396,6 +403,7 @@ def test_check_core_logic_verifies_a_binary_signature_named_asc(tmp_path: pathli
         committee_keys=[(pgp_fixtures.EXPIRED_SUBKEY_PRIMARY_FINGERPRINT, pgp_fixtures.EXPIRED_SUBKEY_PUBLIC_KEY_ASC)],
         apache_uid_map={pgp_fixtures.EXPIRED_SUBKEY_PRIMARY_FINGERPRINT: True},
         uploader_fingerprints={pgp_fixtures.EXPIRED_SUBKEY_PRIMARY_FINGERPRINT},
+        project_key="example",
         expiry_at=datetime.datetime(2020, 6, 1, tzinfo=datetime.UTC),
     )
 
@@ -411,6 +419,7 @@ def test_check_core_logic_names_a_signing_key_the_committee_does_not_have(tmp_pa
         committee_keys=[(pgp_fixtures.REVOKED_SUBKEY_PRIMARY_FINGERPRINT, pgp_fixtures.REVOKED_SUBKEY_PUBLIC_KEY_ASC)],
         apache_uid_map={},
         uploader_fingerprints=set(),
+        project_key="example",
     )
 
     assert (result["verified"], result["error_kind"]) == (False, "unknown_key")
@@ -433,6 +442,7 @@ def test_check_core_logic_rejects_signature_from_a_key_below_the_signing_floor(
         committee_keys=[(_PRIMARY_FINGERPRINT, _EMBEDDED_PUBLIC_KEY_ASC)],
         apache_uid_map={_PRIMARY_FINGERPRINT: True},
         uploader_fingerprints={_PRIMARY_FINGERPRINT},
+        project_key="example",
     )
 
     assert result["verified"] is False
@@ -449,6 +459,7 @@ def test_check_core_logic_verifies_signature_signed_by_signing_subkey(tmp_path: 
         committee_keys=[(_PRIMARY_FINGERPRINT, _EMBEDDED_PUBLIC_KEY_ASC)],
         apache_uid_map={_PRIMARY_FINGERPRINT: True},
         uploader_fingerprints={_PRIMARY_FINGERPRINT},
+        project_key="example",
     )
 
     assert result["verified"] is True
@@ -537,6 +548,32 @@ def test_key_matches_signature_accepts_subkey_issuer_metadata() -> None:
     issuer_key_ids = {key_id.lower() for key_id in signature_info.issuer_key_id()}
 
     assert signature_check._key_matches_signature(public_key, issuer_fingerprints, issuer_key_ids)
+
+
+@pgp_fixtures.SLH_DSA_OPENSSL_REQUIRED
+@pytest.mark.parametrize(
+    ("project_key", "error_kind"), [("tooling-asfexample", None), ("example", "unpermitted_algorithm")]
+)
+def test_check_core_logic_permits_slh_dsa_only_for_listed_projects(
+    tmp_path: pathlib.Path, project_key: str, error_kind: str | None
+) -> None:
+    key, _ = openpgp.composed.SignedPublicKey.from_armor(pgp_fixtures.SLH_DSA_PUBLIC_KEY_ASC)
+    fingerprint = key.fingerprint.lower()
+    artifact_path = tmp_path / "artifact.txt"
+    artifact_path.write_bytes(pgp_fixtures.SLH_DSA_ARTIFACT_BYTES)
+    signature_path = tmp_path / "artifact.txt.asc"
+    signature_path.write_text(pgp_fixtures.SLH_DSA_DETACHED_SIGNATURE_ASC)
+
+    result = signature_check._verify_signature(
+        signature_path=str(signature_path),
+        artifact_path=str(artifact_path),
+        committee_keys=[(fingerprint, pgp_fixtures.SLH_DSA_PUBLIC_KEY_ASC)],
+        apache_uid_map={fingerprint: True},
+        uploader_fingerprints={fingerprint},
+        project_key=project_key,
+    )
+
+    assert result.get("error_kind") == error_kind
 
 
 def _write_embedded_signature_fixture(tmp_path: pathlib.Path) -> tuple[str, str]:

@@ -399,7 +399,7 @@ async def _signature(
     # The findings, and the fingerprint of the key that made the signature where it verifies
     committer = {artifact.svn_committer} if artifact.svn_committer else set()
     outcome = await signature.verify(
-        committee_key, str(artifact_file), str(signature_file), committer, expiry_at=expiry_at
+        committee_key, artifact.project_key, str(artifact_file), str(signature_file), committer, expiry_at=expiry_at
     )
     data = {**outcome, "signature_path": signature_path}
     if outcome.get("error_kind") == "unknown_key":

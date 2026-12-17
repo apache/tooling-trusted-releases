@@ -560,6 +560,10 @@ async def _resolve_is_podling(release: sql.Release, rel_path: str | None = None)
     return (release.committee is not None) and release.committee.is_podling
 
 
+async def _resolve_project_key(release: sql.Release, rel_path: str | None = None) -> str:
+    return str(release.project_key)
+
+
 async def _resolve_rat_excludes_hash(release: sql.Release, rel_path: str | None = None) -> str:
     policy = release.release_policy or (await interaction.release_settings(release)).release_policy
     url = (policy.rat_excludes_url if (policy is not None) else "").strip()
@@ -636,6 +640,7 @@ _EXTRA_ARG_RESOLVERS: Final[dict[str, Callable[[sql.Release, str | None], Any]]]
     "cross_format_sibling_swhids": _resolve_cross_format_sibling_swhids,
     "github_tp_sha": _resolve_github_tp_sha,
     "is_podling": _resolve_is_podling,
+    "project_key": _resolve_project_key,
     "rat_excludes_hash": _resolve_rat_excludes_hash,
     "rat_jar_name": _resolve_rat_jar_name,
     "release_version": _resolve_release_version,

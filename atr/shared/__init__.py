@@ -67,6 +67,13 @@ algorithms: Final[dict[int, str]] = {
     26: "X448",
     27: "Ed25519",
     28: "Ed448",
+    30: "ML-DSA-65+Ed25519",
+    31: "ML-DSA-87+Ed448",
+    32: "SLH-DSA-SHAKE-128s",
+    33: "SLH-DSA-SHAKE-128f",
+    34: "SLH-DSA-SHAKE-256s",
+    35: "ML-KEM-768+X25519",
+    36: "ML-KEM-1024+X448",
 }
 
 

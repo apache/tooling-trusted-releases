@@ -96,6 +96,29 @@ def verify(data: pathlib.Path, public: bytes) -> bytes:
     return _decode(record["next"], 82)
 
 
+def verify_message(public: bytes, signature: bytes, message: bytes) -> None:
+    _validate_public(public)
+    with tempfile.TemporaryDirectory() as directory:
+        path = pathlib.Path(directory)
+        (path / "public.der").write_bytes(public)
+        (path / "signature").write_bytes(signature)
+        (path / "message").write_bytes(message)
+        _openssl(
+            "pkeyutl",
+            "-verify",
+            "-rawin",
+            "-pubin",
+            "-keyform",
+            "DER",
+            "-inkey",
+            str(path / "public.der"),
+            "-sigfile",
+            str(path / "signature"),
+            "-in",
+            str(path / "message"),
+        )
+
+
 def _decode(value: str, size: int) -> bytes:
     decoded = base64.b64decode(value + "=" * (-len(value) % 4), altchars=b"-_", validate=True)
     if (len(decoded) != size) or (_encode(decoded) != value):
@@ -176,24 +199,5 @@ def _validate_public(public: bytes) -> None:
 
 
 def _verify_signature(public: bytes, record: dict[str, str]) -> None:
-    _validate_public(public)
     message = {key: value for key, value in record.items() if key != "signature"}
-    with tempfile.TemporaryDirectory() as directory:
-        path = pathlib.Path(directory)
-        (path / "public.der").write_bytes(public)
-        (path / "signature").write_bytes(_decode(record["signature"], SIGNATURE_SIZE))
-        (path / "message").write_bytes(rfc8785.dumps(message))
-        _openssl(
-            "pkeyutl",
-            "-verify",
-            "-rawin",
-            "-pubin",
-            "-keyform",
-            "DER",
-            "-inkey",
-            str(path / "public.der"),
-            "-sigfile",
-            str(path / "signature"),
-            "-in",
-            str(path / "message"),
-        )
+    verify_message(public, _decode(record["signature"], SIGNATURE_SIZE), rfc8785.dumps(message))

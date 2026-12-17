@@ -17,11 +17,14 @@
 
 import io
 import pathlib
+import shutil
+import subprocess
 from collections.abc import Iterator
 from typing import Final
 
 import openpgp.armor
 import openpgp.composed
+import pytest
 
 RFC9580_V6_PUBLIC_KEY_ASC: Final[str] = """-----BEGIN PGP PUBLIC KEY BLOCK-----
 
@@ -36,6 +39,18 @@ j+VjFM21J0hqWlEg+bdiojWnKfA5AQpWUWtnNwDEM0g12vYxoWM8Y81W+bHBw805
 I8kWVkXU6vFOi+HWvv/ira7ofJu16NnoUkhclkUrk0mXubZvyl4GBg==
 -----END PGP PUBLIC KEY BLOCK-----
 """
+_TESTDATA: Final[pathlib.Path] = pathlib.Path(__file__).parent / "testdata"
+SLH_DSA_ARTIFACT_BYTES: Final[bytes] = b"atr slh-dsa fixture\n"
+SLH_DSA_DETACHED_SIGNATURE_ASC: Final[str] = (_TESTDATA / "slh-dsa-signature.asc").read_text()
+SLH_DSA_OPENSSL_REQUIRED: Final = pytest.mark.skipif(
+    (shutil.which("openssl") is None)
+    or (
+        b"SLH-DSA-SHAKE-256s"
+        not in subprocess.run(["openssl", "list", "-signature-algorithms"], capture_output=True, check=False).stdout
+    ),
+    reason="OpenSSL with SLH-DSA-SHAKE-256s is required",
+)
+SLH_DSA_PUBLIC_KEY_ASC: Final[str] = (_TESTDATA / "rfc9980-a7-public-key.asc").read_text()
 
 
 # A certificate whose primary key remains valid long after its signing subkey has lapsed, which is

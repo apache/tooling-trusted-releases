@@ -29,6 +29,7 @@ import atr.log as log
 import atr.models.results as results
 import atr.models.sql as sql
 import atr.pgp as pgp
+import atr.registry as registry
 import atr.tasks.checks as checks
 import atr.tasks.task as task
 import atr.util as util
@@ -38,10 +39,11 @@ INPUT_POLICY_KEYS: Final[list[str]] = []
 INPUT_EXTRA_ARGS: Final[list[str]] = [
     "committee_key",
     "committee_signing_keys",
+    "project_key",
     "unsuffixed_file_hash",
     "unsuffixed_file_uploaders",
 ]
-CHECK_VERSION: Final[str] = "15"
+CHECK_VERSION: Final[str] = "16"
 
 
 async def check(args: checks.FunctionArguments) -> results.Results | None:
@@ -70,6 +72,7 @@ async def check(args: checks.FunctionArguments) -> results.Results | None:
     try:
         result_data = await verify(
             committee_key=committee_key,
+            project_key=str(args.project_key),
             artifact_path=str(artifact_abs_path),
             signature_path=str(primary_abs_path),
             uploader_uids=uploader_uids,
@@ -94,6 +97,7 @@ async def check(args: checks.FunctionArguments) -> results.Results | None:
 
 async def verify(
     committee_key: str,
+    project_key: str,
     artifact_path: str,
     signature_path: str,
     uploader_uids: set[str],
@@ -144,6 +148,7 @@ async def verify(
         committee_keys=committee_keys,
         apache_uid_map=apache_uid_map,
         uploader_fingerprints=uploader_fingerprints,
+        project_key=project_key,
         expiry_at=expiry_at,
     )
 
@@ -154,6 +159,7 @@ def _verify_signature(
     committee_keys: list[tuple[str, str]],
     apache_uid_map: dict[str, bool],
     uploader_fingerprints: set[str],
+    project_key: str,
     expiry_at: datetime.datetime | None = None,
 ) -> dict[str, Any]:
     """Verify an OpenPGP signature for a file."""
@@ -264,6 +270,7 @@ def _verify_signature(
         signature_info=signature_info,
         num_committee_keys=len(committee_keys),
         key_has_apache_uid=apache_uid_ok,
+        project_key=project_key,
         expiry_at=expiry_at,
     )
     if refusal is not None:
@@ -358,7 +365,7 @@ def _debug_info(
         "hash_algorithm": signature_info.hash_alg() if (signature_info is not None) else "Not available",
         "signature_type": signature_info.typ() if (signature_info is not None) else "Not available",
         # The signature no longer carries its own algorithm, so this reports the certificate's instead
-        "public_key_algorithm": (key.public_key_algorithm if (key is not None) else "Not available"),
+        "public_key_algorithm": (pgp.algorithm_name(key.primary_key) if (key is not None) else "Not available"),
     }
 
 
@@ -396,7 +403,7 @@ def _first_verifying_key(
 ) -> openpgp.composed.SignedPublicKey | None:
     for candidate_key in candidate_keys:
         try:
-            signature.verify_file(candidate_key, artifact_path)
+            pgp.verify_file(signature, candidate_key, artifact_path)
             return candidate_key
         except Exception as e:
             log.debug(f"Signature verification failed for key {candidate_key.fingerprint}: {e}")
@@ -429,6 +436,7 @@ def _key_refusal_result(
     signature_info: openpgp.packet.Signature,
     num_committee_keys: int,
     key_has_apache_uid: bool,
+    project_key: str,
     expiry_at: datetime.datetime | None = None,
 ) -> dict[str, Any] | None:
     """The blocker for a key we won't accept as the signer, or None where the key is acceptable."""
@@ -468,6 +476,13 @@ def _key_refusal_result(
             matched_key=matched_key,
             signature_info=signature_info,
             shortfall=shortfall,
+            num_committee_keys=num_committee_keys,
+            key_has_apache_uid=key_has_apache_uid,
+        )
+    if pgp.slh_dsa_signed(signature_info) and (project_key not in registry.SLH_DSA_SIGNING_PROJECTS):
+        return _unpermitted_algorithm_result(
+            matched_key=matched_key,
+            signature_info=signature_info,
             num_committee_keys=num_committee_keys,
             key_has_apache_uid=key_has_apache_uid,
         )
@@ -608,6 +623,29 @@ def _unidentified_key_result(
         "hint": "Sign the artifact with a key which records its own identity in the signature, then",
         "hint_link_text": "check your keys",
         "hint_link": "/keys",
+        "debug_info": debug_info,
+    }
+
+
+def _unpermitted_algorithm_result(
+    *,
+    matched_key: openpgp.composed.SignedPublicKey,
+    signature_info: openpgp.packet.Signature,
+    num_committee_keys: int,
+    key_has_apache_uid: bool,
+) -> dict[str, Any]:
+    debug_info = _debug_info(
+        key=matched_key,
+        signature_info=signature_info,
+        status="Invalid: Algorithm not permitted for this project",
+        valid=False,
+        num_committee_keys=num_committee_keys,
+        key_has_apache_uid=key_has_apache_uid,
+    )
+    return {
+        "verified": False,
+        "error": "SLH-DSA-SHAKE-256s signatures are not permitted for this project",
+        "error_kind": "unpermitted_algorithm",
         "debug_info": debug_info,
     }
 
