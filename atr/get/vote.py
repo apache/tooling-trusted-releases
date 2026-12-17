@@ -435,21 +435,27 @@ async def _overlap_vote_rounds(
 ) -> list[int]:
     if (early_task is None) or (session is None) or (release.committee is None):
         return []
-    is_ppmc_binding, _podling = await user.is_binding_for_release(release.committee, session.uid, 1)
-    is_ipmc_binding, _incubator = await user.is_binding_for_release(release.committee, session.uid, 2)
+    is_ppmc_binding, _podling = await user.is_binding_for_release(
+        release.committee, session.uid, 1, project_key=release.project_key
+    )
+    is_ipmc_binding, _incubator = await user.is_binding_for_release(
+        release.committee, session.uid, 2, project_key=release.project_key
+    )
     if is_ipmc_binding and (not is_ppmc_binding):
         return [2]
     return [1, 2]
 
 
 async def _render_binding_status(
-    page: htm.Block, committee: sql.Committee, asf_uid: str, vote_round: int | None
+    page: htm.Block, committee: sql.Committee, asf_uid: str, vote_round: int | None, *, project_key: str
 ) -> str:
-    is_binding, binding_committee = await user.is_binding_for_release(committee, asf_uid, vote_round)
+    is_binding, binding_committee = await user.is_binding_for_release(
+        committee, asf_uid, vote_round, project_key=project_key
+    )
     committee_membership = _voting_committee_membership(binding_committee, vote_round)
     article = "an" if committee_membership[:1].lower() in {"a", "e", "i", "o", "u"} else "a"
     if vote_round == 1:
-        is_ipmc_member, _incubator = await user.is_binding_for_release(committee, asf_uid, 2)
+        is_ipmc_member, _incubator = await user.is_binding_for_release(committee, asf_uid, 2, project_key=project_key)
         return _render_binding_status_round_one(page, f"{article} {committee_membership}", is_binding, is_ipmc_member)
     binding_word, non_binding_word = user.binding_terminology(vote_round)
     if is_binding:
@@ -514,7 +520,7 @@ async def _render_early_second_round_vote(
 ) -> None:
     if release.committee is None:
         raise ValueError(errors.RELEASE_NO_COMMITTEE)
-    potency = await _render_binding_status(page, release.committee, session.uid, 2)
+    potency = await _render_binding_status(page, release.committee, session.uid, 2, project_key=release.project_key)
     vote_recipient = _vote_recipient(release, early_task)
     submit_label = await _render_email_vote_status(
         page, release, session.uid, early_task.task_args["vote_seq"], vote_recipient
@@ -883,7 +889,9 @@ async def _render_trusted_vote_authenticated(
         )
 
     vote_round = interaction.trusted_vote_round(release)
-    potency = await _render_binding_status(page, release.committee, session.uid, vote_round)
+    potency = await _render_binding_status(
+        page, release.committee, session.uid, vote_round, project_key=release.project_key
+    )
 
     if latest_ballot is not None:
         page.append(_trusted_vote_status(latest_ballot, vote_recipient))
@@ -940,7 +948,9 @@ async def _render_vote_authenticated(
         return
 
     vote_round = interaction.trusted_vote_round(release)
-    potency = await _render_binding_status(page, release.committee, session.uid, vote_round)
+    potency = await _render_binding_status(
+        page, release.committee, session.uid, vote_round, project_key=release.project_key
+    )
     submit_label = await _render_email_vote_status(page, release, session.uid, release.current_vote_seq, vote_recipient)
     _render_vote_delivery(page, archive_url, release, vote_recipient, trusted_vote=False)
     _render_publish_location(page, release, latest_vote_task)
@@ -1169,6 +1179,8 @@ def _vote_recipient(release: sql.Release, latest_vote_task: sql.Task | None) -> 
 
 
 def _voting_committee_membership(binding_committee: str, vote_round: int | None) -> str:
+    if binding_committee == user.TOOLING_STAFF:
+        return f"member of {binding_committee}"
     if binding_committee == "Incubator":
         return f"{binding_committee} IPMC member"
     if vote_round == 1:

@@ -145,22 +145,47 @@ async def test_is_binding_for_release_uses_explicit_voter_and_vote_round(monkeyp
     data.committee = mock.MagicMock(return_value=query)
     monkeypatch.setattr(user.db, "session", lambda: _mock_db_session(data))
 
-    assert await user.is_binding_for_release(committee, "alice", None) == (True, "Example")
-    assert await user.is_binding_for_release(committee, "bob", None) == (False, "Example")
-    assert await user.is_binding_for_release(podling, "ppmc", 1) == (True, "Podling (Incubating)")
-    assert await user.is_binding_for_release(podling, "ipmc", 1) == (False, "Podling (Incubating)")
-    assert await user.is_binding_for_release(podling, "ipmc", 2) == (True, "Incubator")
-    assert await user.is_binding_for_release(podling, "ppmc", 2) == (False, "Incubator")
+    assert await user.is_binding_for_release(committee, "alice", None, project_key="example") == (True, "Example")
+    assert await user.is_binding_for_release(committee, "bob", None, project_key="example") == (False, "Example")
+    assert await user.is_binding_for_release(podling, "ppmc", 1, project_key="podling") == (
+        True,
+        "Podling (Incubating)",
+    )
+    assert await user.is_binding_for_release(podling, "ipmc", 1, project_key="podling") == (
+        False,
+        "Podling (Incubating)",
+    )
+    assert await user.is_binding_for_release(podling, "ipmc", 2, project_key="podling") == (True, "Incubator")
+    assert await user.is_binding_for_release(podling, "ppmc", 2, project_key="podling") == (False, "Incubator")
     with pytest.raises(ValueError, match="Podling votes require vote_round 1 or 2"):
-        await user.is_binding_for_release(podling, "ppmc", None)
+        await user.is_binding_for_release(podling, "ppmc", None, project_key="podling")
     with pytest.raises(ValueError, match="Unexpected podling vote_round: 3"):
-        await user.is_binding_for_release(podling, "ppmc", 3)
+        await user.is_binding_for_release(podling, "ppmc", 3, project_key="podling")
     with pytest.raises(ValueError, match="Non-podling votes require vote_round to be None"):
-        await user.is_binding_for_release(committee, "alice", 1)
+        await user.is_binding_for_release(committee, "alice", 1, project_key="example")
 
     assert data.committee.call_count == 2
     data.committee.assert_called_with(key="incubator")
     assert query.get.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_is_binding_for_release_uses_tooling_staff_for_presidents_committee_projects(
+    monkeypatch: MonkeyPatch,
+):
+    committee = sql.Committee(key="tooling", name="Tooling", committee_members=["example.member", "example.staff"])
+    group_members = mock.AsyncMock(return_value=frozenset({"example.staff"}))
+    monkeypatch.setattr(user.ldap, "group_members", group_members)
+
+    staff = await user.is_binding_for_release(committee, "example.staff", None, project_key="tooling-asfexample")
+    member = await user.is_binding_for_release(committee, "example.member", None, project_key="tooling-asfexample")
+    other = await user.is_binding_for_release(committee, "example.member", None, project_key="tooling")
+
+    assert staff == (True, user.TOOLING_STAFF)
+    assert member == (False, user.TOOLING_STAFF)
+    assert other == (True, "Tooling")
+    assert group_members.await_count == 2
+    group_members.assert_awaited_with(user.ldap.LDAP_TOOLING_SERVICE_BASE)
 
 
 def test_is_release_manager_requires_designation_and_committer_membership() -> None:

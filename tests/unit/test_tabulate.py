@@ -381,6 +381,38 @@ async def test_votes_applies_interpretation_to_its_email_only(monkeypatch: pytes
 
 
 @pytest.mark.asyncio
+async def test_votes_counts_only_the_given_binding_voters(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def _thread_messages(
+        _thread_id: str, *, strict: bool = False, source: bool = False
+    ) -> AsyncIterator[tuple[str, dict[str, object]]]:
+        for voter in ("example.member", "example.staff"):
+            message = _vote_message(
+                from_raw=f"Example Voter <{voter}@apache.org>",
+                message_id=f"<{voter}@mail>",
+                archive_mid=voter,
+                epoch="1",
+            )
+            yield voter, message
+
+    voters = ["example.member", "example.staff"]
+    committee = sql.Committee(key="example", committee_members=voters, committers=voters)
+    monkeypatch.setattr(tabulate.config, "is_dev_environment", lambda: False)
+    monkeypatch.setattr(
+        tabulate.cache, "email_uid_view_or_live", mock.AsyncMock(return_value=tabulate.cache.EmailUidLookup({}))
+    )
+    monkeypatch.setattr(tabulate.util, "thread_messages", _thread_messages)
+
+    _start_unixtime, tabulated_votes = await tabulate.votes(
+        committee,
+        "0123456789abcdef0123456789abcdef",
+        binding_voters=frozenset({"example.staff"}),
+    )
+
+    assert tabulated_votes["example.staff"].status == models_tabulate.VoteStatus.BINDING
+    assert tabulated_votes["example.member"].status == models_tabulate.VoteStatus.COMMITTER
+
+
+@pytest.mark.asyncio
 async def test_votes_does_not_treat_a_fractional_pmc_vote_as_binding(monkeypatch: pytest.MonkeyPatch) -> None:
     async def _thread_messages(
         _thread_id: str, *, strict: bool = False, source: bool = False

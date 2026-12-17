@@ -266,6 +266,8 @@ INACTIVITY_WARNING_DAYS: Final[int] = 80
 
 KEYS_FILE_LIMIT_BYTES: Final[int] = 10 * 1024 * 1024
 
+PRESIDENTS_COMMITTEE_EARLY_VOTE_REASON: Final[str] = "This is a President's committee."
+
 SECURITY_COMMITTEE_KEY: Final[str] = "security"
 
 # Fixed sub claim on JWTs minted from system PATs, and the UID we log for

@@ -730,7 +730,9 @@ async def test_vote_decision_labels_reflect_membership(
     monkeypatch.setattr(
         vote.user,
         "is_binding_for_release",
-        mock.AsyncMock(side_effect=lambda _committee, _uid, vote_round: (binding_by_round[vote_round], "Project")),
+        mock.AsyncMock(
+            side_effect=lambda _committee, _uid, vote_round, **_kwargs: (binding_by_round[vote_round], "Project")
+        ),
     )
     release = _release(vote_mode)
     release.committee.is_podling = is_podling
@@ -862,6 +864,7 @@ def _release(vote_mode: sql.VoteMode, current_vote_seq: int | None = 1) -> Simpl
         effective_vote_mode=vote_mode,
         phase=sql.ReleasePhase.RELEASE_CANDIDATE,
         podling_thread_id=None,
+        project_key="project",
         project=SimpleNamespace(
             key="project",
             is_archived=False,

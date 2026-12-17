@@ -51,3 +51,9 @@ STANDING_COMMITTEES: Final[frozenset[str]] = frozenset(
         "whimsy",
     }
 )
+
+TOOLING_PRESIDENTS_COMMITTEE_PROJECTS: Final[frozenset[str]] = frozenset(
+    {
+        "tooling-asfexample",
+    }
+)

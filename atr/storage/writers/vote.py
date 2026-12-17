@@ -37,6 +37,7 @@ import atr.models.args as args
 import atr.models.results as results
 import atr.models.safe as safe
 import atr.models.sql as sql
+import atr.registry as registry
 import atr.storage as storage
 import atr.tabulate as tabulate
 import atr.user as user
@@ -116,6 +117,7 @@ class FoundationCommitter(GeneralPublic):
                 release.committee,
                 self.__asf_uid,
                 vote_round,
+                project_key=release.project_key,
                 caller_data=self.__data,
             )
             potency_label = _vote_potency_label(release, is_binding)
@@ -244,7 +246,7 @@ class FoundationCommitter(GeneralPublic):
         if release.committee.is_podling:
             vote_round = 2 if (early_second_round or (release.podling_thread_id is not None)) else 1
         is_binding, _binding_committee = await user.is_binding_for_release(
-            release.committee, self.__asf_uid, vote_round, caller_data=self.__data
+            release.committee, self.__asf_uid, vote_round, project_key=release.project_key, caller_data=self.__data
         )
         vote_thread_mid = interaction.task_mid_get(latest_vote_task)
         if vote_thread_mid is None:
@@ -790,6 +792,7 @@ class ReleaseManager(CommitteeParticipant):
         ):
             completed_early_reason = await self.__early_completion_reason(
                 release.committee,
+                release.project_key,
                 voting_round,
                 vote_result,
                 interaction.vote_end_get(latest_vote_task),
@@ -1178,7 +1181,7 @@ class ReleaseManager(CommitteeParticipant):
                 and (not resolution_bypass)
             ):
                 completed_early_reason = await self.__early_completion_reason(
-                    release.committee, voting_round, vote_result, vote_end, early_reason
+                    release.committee, release.project_key, voting_round, vote_result, vote_end, early_reason
                 )
 
             ballots = await interaction.ballots_for_resolution(release.key, vote_seq, self.__data)
@@ -1472,12 +1475,15 @@ class ReleaseManager(CommitteeParticipant):
     async def __early_completion_reason(
         self,
         committee: sql.Committee,
+        project_key: str,
         voting_round: int | None,
         vote_result: Literal["passed", "failed", "cancelled"],
         vote_end: datetime.datetime | None,
         early_reason: str,
     ) -> str:
         reason = early_reason.strip()
+        if project_key in registry.TOOLING_PRESIDENTS_COMMITTEE_PROJECTS:
+            reason = constants.PRESIDENTS_COMMITTEE_EARLY_VOTE_REASON
         if (vote_result != "passed") or (vote_end is None):
             raise storage.AccessError(
                 "The vote cannot be resolved before the voting period has ended unless it is cancelled.",
@@ -1493,7 +1499,7 @@ class ReleaseManager(CommitteeParticipant):
                 status=400,
             )
         is_binding, _binding_committee = await user.is_binding_for_release(
-            committee, self.__asf_uid, voting_round, caller_data=self.__data
+            committee, self.__asf_uid, voting_round, project_key=project_key, caller_data=self.__data
         )
         if not is_binding:
             raise storage.AccessError("Only binding voters can complete this vote early", status=403)

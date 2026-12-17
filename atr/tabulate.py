@@ -126,6 +126,7 @@ async def vote_details(
     start_unixtime, tabulated_votes = await votes(
         committee,
         thread_id,
+        binding_voters=await user.presidents_committee_voters(release.project_key),
         excluded_message_ids=excluded_message_ids,
         identifications=identifications,
         interpretations={interpretation.asf_eid: interpretation.choice for interpretation in interpretations},
@@ -232,6 +233,7 @@ async def votes(  # noqa: C901
     committee: sql.Committee | None,
     thread_id: str,
     *,
+    binding_voters: frozenset[str] | None = None,
     excluded_message_ids: set[str] | None = None,
     identifications: dict[str, str] | None = None,
     interpretations: dict[str, sql.VoteChoice] | None = None,
@@ -274,7 +276,7 @@ async def votes(  # noqa: C901
 
         if asf_uid is not None:
             asf_uid_or_email = asf_uid
-            status = await _vote_status(asf_uid, list_raw, committee)
+            status = await _vote_status(asf_uid, list_raw, committee, binding_voters)
         else:
             asf_uid_or_email = from_email_lower
             status = models.tabulate.VoteStatus.CONTRIBUTOR
@@ -694,7 +696,9 @@ def _vote_resolution_votes(  # noqa: C901
         yield ""
 
 
-async def _vote_status(asf_uid: str, list_raw: str, committee: sql.Committee | None) -> models.tabulate.VoteStatus:
+async def _vote_status(
+    asf_uid: str, list_raw: str, committee: sql.Committee | None, binding_voters: frozenset[str] | None
+) -> models.tabulate.VoteStatus:
     status = models.tabulate.VoteStatus.UNKNOWN
 
     if config.is_dev_environment():
@@ -702,7 +706,7 @@ async def _vote_status(asf_uid: str, list_raw: str, committee: sql.Committee | N
         async with db.session() as data:
             committee = await data.committee(key=committee_label).get()
     if committee is not None:
-        if asf_uid in committee.committee_members:
+        if asf_uid in (committee.committee_members if (binding_voters is None) else binding_voters):
             status = models.tabulate.VoteStatus.BINDING
         elif asf_uid in committee.committers:
             status = models.tabulate.VoteStatus.COMMITTER

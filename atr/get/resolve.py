@@ -35,6 +35,7 @@ import atr.models as models
 import atr.models.safe as safe
 import atr.models.sql as sql
 import atr.post as post
+import atr.registry as registry
 import atr.render as render
 import atr.shared as shared
 import atr.source as source
@@ -263,7 +264,9 @@ async def selected(  # noqa: C901
         and binding_sufficient
         and (vote_end is not None)
         and (release.committee is not None)
-        and (await user.is_binding_for_release(release.committee, asf_uid, vote_round))[0]
+        and (
+            await user.is_binding_for_release(release.committee, asf_uid, vote_round, project_key=release.project_key)
+        )[0]
     )
     if early_completion:
         form_cls = shared.resolve.SubmitForm
@@ -339,7 +342,7 @@ async def selected(  # noqa: C901
     else:
         custom["email_cc"] = await _result_recipients_grid(release, session.uid, vote_recipient, latest_vote_task)
     skip.append("email_bcc")
-    if not early_completion:
+    if (not early_completion) or (release.project_key in registry.TOOLING_PRESIDENTS_COMMITTEE_PROJECTS):
         skip.append("early_reason")
     if not is_security_team:
         skip.append("security_override")

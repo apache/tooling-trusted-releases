@@ -20,19 +20,23 @@
 from __future__ import annotations
 
 import functools
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import asfquart
 
 import atr.cache as cache
 import atr.config as config
 import atr.db as db
+import atr.ldap as ldap
 import atr.log as log
 import atr.models.sql as sql
+import atr.registry as registry
 import atr.util as util
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
+
+TOOLING_STAFF: Final = "Tooling staff"
 
 
 def binding_label_inline(label: str) -> str:
@@ -123,11 +127,16 @@ async def is_binding_for_release(
     committee: sql.Committee,
     asf_uid: str,
     vote_round: int | None,
+    *,
+    project_key: str,
     caller_data: db.Session | None = None,
 ) -> tuple[bool, str]:
     if not committee.is_podling:
         if vote_round is not None:
             raise ValueError("Non-podling votes require vote_round to be None")
+        voters = await presidents_committee_voters(project_key)
+        if voters is not None:
+            return asf_uid in voters, TOOLING_STAFF
         return is_committee_member(committee, asf_uid), committee.display_name
 
     if vote_round is None:
@@ -165,6 +174,12 @@ def is_release_manager(committee: sql.Committee | None, uid: str) -> bool:
     if committee is None:
         return False
     return (uid in committee.release_managers) and (uid in committee.committers)
+
+
+async def presidents_committee_voters(project_key: str) -> frozenset[str] | None:
+    if project_key not in registry.TOOLING_PRESIDENTS_COMMITTEE_PROJECTS:
+        return None
+    return await ldap.group_members(ldap.LDAP_TOOLING_SERVICE_BASE)
 
 
 async def projects(uid: str, committee_only: bool = False, super_project: bool = False) -> list[sql.Project]:

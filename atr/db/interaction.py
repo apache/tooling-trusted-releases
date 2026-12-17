@@ -1933,12 +1933,14 @@ async def _trusted_ballot_details_from_ballots(
                 release.committee,
                 ballot.voter_asf_uid,
                 active_round,
+                project_key=release.project_key,
             )
         else:
             is_binding, _binding_committee = await user.is_binding_for_release(
                 release.committee,
                 ballot.voter_asf_uid,
                 active_round,
+                project_key=release.project_key,
                 caller_data=caller_data,
             )
         _trusted_summary_add(summary, ballot.choice, is_binding)

@@ -731,6 +731,18 @@ async def test_resolve_completes_passing_email_vote_early(
 
 
 @pytest.mark.asyncio
+async def test_resolve_completes_passing_presidents_committee_vote_early_with_its_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    writer, release, resolve_release = _early_email_writer(monkeypatch, is_binding=True, passed=True)
+    release.project_key = "tooling-asfexample"
+
+    await writer.resolve(_project_key(), _version_key(), "passed", "Chair", "The vote has passed.")
+
+    assert resolve_release.await_args.kwargs["early_reason"] == "This is a President's committee."
+
+
+@pytest.mark.asyncio
 async def test_resolve_page_allows_manual_continuation_when_archive_lookup_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1226,7 +1238,7 @@ async def test_trusted_ballot_rows_use_recomputed_bindingness_and_receipt_contex
     ]
     assert summary.binding_votes_yes == 1
     assert summary.non_binding_votes_yes == 0
-    is_binding_for_release.assert_awaited_once_with(release.committee, "voter", None)
+    is_binding_for_release.assert_awaited_once_with(release.committee, "voter", None, project_key=release.project_key)
 
 
 def test_trusted_email_context_labels_avoid_authoritative_terms() -> None:
