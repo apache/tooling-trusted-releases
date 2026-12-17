@@ -342,7 +342,7 @@ POST /api/distribution/stage/repository
 
 This replaces the packages recorded from an earlier staging repository, and the response returns the
 number of packages recorded. See
-[Recording a staging repository](third-party-distributions#recording-a-staging-repository).
+[Maven Central](third-party-distributions#maven-central).
 
 ### Projects with several source repositories
 
