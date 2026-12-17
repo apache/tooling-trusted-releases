@@ -60,6 +60,9 @@ PENDING_QUARANTINE_VOTE_BLOCK_MESSAGE: Final[str] = (
 _ATR_DEV_VOTE_RESOLUTION_BYPASS_HOST: Final[str] = "tooling-vm-ec2-de.apache.org"
 _NO_EXPECTED_VOTE_ROUND: Final[object] = object()
 _TOOLING_COMMITTEE_KEY: Final[str] = "tooling"
+_VOTED_PHASES: Final[frozenset[sql.ReleasePhase]] = frozenset(
+    {sql.ReleasePhase.RELEASE_PREVIEW, sql.ReleasePhase.RELEASE}
+)
 
 
 class ApacheUserMissingError(RuntimeError):
@@ -658,6 +661,13 @@ async def first_release_guidance(project_key: str, asf_uid: str) -> Literal["pro
         if (await data.execute(worked)).first() is None:
             return "user"
     return None
+
+
+async def gate_unvoted_projects(data: db.Session, repository: str, workflow: str, run_id: int) -> list[str]:
+    projects = await _trusted_project_upload_matches(data, workflow, repository)
+    return sorted(
+        [project.key for project in projects if not await _gate_run_voted(data, project.key, repository, run_id)]
+    )
 
 
 async def latest_catalogued_directory(project_key: str, excluding_version: str) -> tuple[str, str] | None:
@@ -1888,6 +1898,33 @@ def _content_in_progress() -> sqlalchemy.Subquery:
     )
 
 
+async def _gate_release_voted(release: sql.Release, uploaded_revision: safe.RevisionNumber) -> bool:
+    if (release.phase not in _VOTED_PHASES) or (release.voted_revision_number is None):
+        return False
+    project_key, version_key = release.safe_project_key, release.safe_version_key
+    uploaded = await attestable.load(project_key, version_key, uploaded_revision)
+    voted = await attestable.load(project_key, version_key, safe.RevisionNumber(release.voted_revision_number))
+    if (uploaded is None) or (voted is None):
+        return False
+    uploaded_hashes = attestable.path_hashes(uploaded)
+    return bool(uploaded_hashes) and (uploaded_hashes.items() <= attestable.path_hashes(voted).items())
+
+
+async def _gate_run_voted(data: db.Session, project_key: str, repository: str, run_id: int) -> bool:
+    uploaded = False
+    for release in await data.release(project_key=project_key, _project=False, _committee=False).all():
+        latest = await attestable.latest_github_tp_revision(release.safe_project_key, release.safe_version_key)
+        if latest is None:
+            continue
+        revision, payload = latest
+        if (payload.repository.lower() != repository.lower()) or (payload.run_id != str(run_id)):
+            continue
+        if not await _gate_release_voted(release, revision):
+            return False
+        uploaded = True
+    return uploaded
+
+
 def _svn_publish_result(task: sql.Task) -> results.SvnPublish | None:
     result = task.result
     if isinstance(result, results.SvnPublish):
@@ -2078,7 +2115,7 @@ async def _trusted_project_upload_matches(
             allowed = {"apache/" + project.policy_github_repository_name}
         else:
             allowed = project.github_repositories
-        if repository in allowed:
+        if repository.lower() in {name.lower() for name in allowed}:
             matches.append(project)
     return matches
 

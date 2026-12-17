@@ -16,18 +16,29 @@
 # under the License.
 
 import asyncio
+import datetime
 import hashlib
 import hmac
 import types
 import unittest.mock as mock
+from collections.abc import AsyncIterator
+from typing import Final
 
 import pytest
 import quart
+import sqlalchemy.ext.asyncio
+import sqlalchemy.pool
+import sqlmodel
 
+import atr.attestable as attestable
 import atr.config as config
+import atr.db as db
 import atr.gates as gates
 import atr.ldap as ldap
 import atr.models.sql as sql
+import atr.sessions as sessions
+import atr.storage as storage
+import atr.storage.writers as writers
 
 _GATE = sql.GateConfig(
     repository_id=1,
@@ -41,6 +52,112 @@ _GATE = sql.GateConfig(
     notify="dev@tooling.apache.org",
 )
 _RUN = {"repository": {"id": 1}, "path": ".github/workflows/publish.yml", "event": "push", "head_branch": "v0.0.1"}
+_HEAD_SHA: Final = "0123456789abcdef0123456789abcdef01234567"
+_CANDIDATE: Final = sql.ReleasePhase.RELEASE_CANDIDATE
+_PREVIEW: Final = sql.ReleasePhase.RELEASE_PREVIEW
+
+
+@pytest.fixture
+async def sqlite_sessionmaker() -> AsyncIterator[sqlalchemy.ext.asyncio.async_sessionmaker[db.Session]]:
+    engine = sqlalchemy.ext.asyncio.create_async_engine(
+        "sqlite+aiosqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=sqlalchemy.pool.StaticPool,
+    )
+    async with engine.begin() as connection:
+        await connection.run_sync(sqlmodel.SQLModel.metadata.create_all)
+    yield sqlalchemy.ext.asyncio.async_sessionmaker(engine, class_=db.Session, expire_on_commit=False)
+    await engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("repository", "phases", "upload_run_id", "voted_hash", "approve", "status"),
+    [
+        ("apache/tooling-asf-example", (_PREVIEW,), "1", "h1", True, sql.GateStatus.PENDING),
+        ("apache/tooling-asf-example", (_CANDIDATE,), "1", "h1", True, None),
+        ("apache/tooling-asf-example", (_CANDIDATE,), "1", "h1", False, sql.GateStatus.REJECTED),
+        ("apache/tooling-asf-example", (_PREVIEW,), "2", "h1", True, None),
+        ("apache/tooling-asf-example", (_PREVIEW,), "1", "h2", True, None),
+        ("apache/tooling-asf-example", (_PREVIEW, _CANDIDATE), "1", "h1", True, None),
+        ("apache/tooling-noisy-secrets", (_CANDIDATE,), "1", "h1", True, sql.GateStatus.PENDING),
+    ],
+)
+async def test_decide_waits_for_the_vote(
+    sqlite_sessionmaker: sqlalchemy.ext.asyncio.async_sessionmaker[db.Session],
+    monkeypatch: pytest.MonkeyPatch,
+    repository: str,
+    phases: tuple[sql.ReleasePhase, ...],
+    upload_run_id: str,
+    voted_hash: str,
+    approve: bool,
+    status: sql.GateStatus | None,
+) -> None:
+    monkeypatch.setattr(gates, "eligible", mock.AsyncMock(return_value={"alice", "bob"}))
+    session = types.SimpleNamespace(uid="alice", admin_uid=None, mfa=True)
+    monkeypatch.setattr(sessions, "read", mock.AsyncMock(return_value=session))
+    payload = types.SimpleNamespace(repository="apache/tooling-asf-example", run_id=upload_run_id)
+    monkeypatch.setattr(attestable, "latest_github_tp_revision", mock.AsyncMock(return_value=("00001", payload)))
+    snapshots = {
+        "00001": types.SimpleNamespace(paths={"asfexample-0.0.7.tar.gz": "h1"}),
+        "00002": types.SimpleNamespace(
+            paths={"asfexample-0.0.7.tar.gz": voted_hash, "asfexample-0.0.7.tar.gz.asc": "h3"}
+        ),
+    }
+    monkeypatch.setattr(
+        attestable, "load", mock.AsyncMock(side_effect=lambda _p, _v, revision: snapshots[str(revision)])
+    )
+    created = datetime.datetime(2026, 12, 17, tzinfo=datetime.UTC)
+    async with sqlite_sessionmaker() as data:
+        data.add(sql.Committee(key="tooling", name="Tooling"))
+        data.add(
+            sql.Project(
+                key="tooling-asfexample",
+                name="Apache Tooling ASF Example",
+                committee_key="tooling",
+                repositories=["https://github.com/apache/tooling-asf-example"],
+            )
+        )
+        data.add(
+            sql.ProjectSecurityOptions(
+                project_key="tooling-asfexample", github_upload_workflow_paths=[".github/workflows/publish.yml"]
+            )
+        )
+        for index, phase in enumerate(phases):
+            data.add(
+                sql.Release(
+                    project_key="tooling-asfexample",
+                    version=f"0.0.{7 + index}",
+                    phase=phase,
+                    created=created,
+                    voted_revision_number="00002",
+                )
+            )
+        gate = sql.GateConfig(
+            repository_id=1,
+            repository=repository,
+            committee_key="tooling",
+            environment="pypi",
+            workflow=".github/workflows/publish.yml",
+            event="push",
+            ref_type="tag",
+            ref_pattern="v[0-9]*",
+            status=sql.GateStatus.APPROVED,
+            decided=created,
+        )
+        request = sql.GateRequest(
+            repository_id=1, run_id=1, run_attempt=1, head_sha=_HEAD_SHA, ref="refs/tags/v0.0.7", actor="sbp"
+        )
+        data.add_all([gate, request])
+        await data.commit()
+        write = types.SimpleNamespace(authorisation=types.SimpleNamespace(is_asfquart_session=True))
+        write_as = types.SimpleNamespace(asf_uid="alice", append_to_audit_log=mock.Mock())
+        writer = writers.gates.FoundationCommitter(write, write_as, data)
+
+        if status is None:
+            with pytest.raises(storage.AccessError, match="ATR vote"):
+                await writer.decide(request.id, approve)
+        else:
+            assert await writer.decide(request.id, approve) == status
 
 
 async def test_eligible(monkeypatch: pytest.MonkeyPatch) -> None:

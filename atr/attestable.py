@@ -327,6 +327,13 @@ async def latest_revision_number(
 async def latest_github_tp_payload(
     project_key: safe.ProjectKey, version_key: safe.VersionKey
 ) -> github.TrustedPublisherPayload | None:
+    latest = await latest_github_tp_revision(project_key, version_key)
+    return None if (latest is None) else latest[1]
+
+
+async def latest_github_tp_revision(
+    project_key: safe.ProjectKey, version_key: safe.VersionKey
+) -> tuple[safe.RevisionNumber, github.TrustedPublisherPayload] | None:
     # Only Trusted Publishing uploads leave a .github-tp.json, and a later hand upload
     # doesn't, so we walk back from the newest revision to the most recent one that did
     directory = paths.get_attestable_dir() / str(project_key) / str(version_key)
@@ -340,7 +347,7 @@ async def latest_github_tp_payload(
         if (len(stem) == 5) and stem.isascii() and stem.isdigit():
             payload = await github_tp_payload_read(project_key, version_key, safe.RevisionNumber(stem))
             if payload is not None:
-                return payload
+                return safe.RevisionNumber(stem), payload
     return None
 
 

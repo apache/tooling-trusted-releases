@@ -20,6 +20,7 @@ import datetime
 import atr.config as config
 import atr.constants as constants
 import atr.db as db
+import atr.db.interaction as interaction
 import atr.gates as gates
 import atr.models.args as args
 import atr.models.sql as sql
@@ -42,10 +43,19 @@ class FoundationCommitter:
         if gate is None:
             raise not_found
         eligible = await self.__team_member(gate.committee_key, gate.repository)
+        repository, workflow = gate.repository, gate.workflow
 
         await self.__data.begin_immediate()
         self.__data.expire_all()
         request = await self.__data.gate_request(id=request_id).demand(not_found)
+        if approve and (
+            unvoted := await interaction.gate_unvoted_projects(self.__data, repository, workflow, request.run_id)
+        ):
+            raise storage.AccessError(
+                f"This run publishes {', '.join(unvoted)} through ATR, so it can be approved only once the ATR vote"
+                " on the release this run uploaded has passed",
+                status=409,
+            )
         self.__vote(request, approve, eligible)
         if request.status != sql.GateStatus.PENDING:
             self.__data.add(

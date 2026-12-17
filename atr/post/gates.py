@@ -28,8 +28,11 @@ import atr.web as web
 @post.typed
 async def decide(session: web.Committer, _gates_decide: Literal["gates/decide"]) -> web.WerkzeugResponse:
     request_id, approve = await _decision()
-    async with storage.write(session) as write:
-        status = await write.as_foundation_committer().gates.decide(request_id, approve)
+    try:
+        async with storage.write(session) as write:
+            status = await write.as_foundation_committer().gates.decide(request_id, approve)
+    except storage.AccessError as e:
+        return await session.redirect(get.gates.index, error=str(e))
     await quart.flash(f"Your decision is recorded. The request is now {status.value}.", "success")
     return await session.redirect(get.gates.index)
 
