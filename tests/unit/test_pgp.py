@@ -634,13 +634,14 @@ def test_revocations_dropped_detects_a_subkey_revocation_removed_on_re_upload() 
 
 
 @pgp_fixtures.SLH_DSA_OPENSSL_REQUIRED
-def test_slh_dsa_shake_256s_verifies_the_rfc_9980_sample_key() -> None:
+def test_slh_dsa_shake_256s_verifies_self_signatures_and_bindings() -> None:
     key, _ = openpgp.composed.SignedPublicKey.from_armor(pgp_fixtures.SLH_DSA_PUBLIC_KEY_ASC)
     direct = key.details.direct_signatures[0]
-    facts = pgp.signing_key_facts(key)[0]
+    facts = [(fact.algorithm, fact.can_sign) for fact in pgp.signing_key_facts(key)]
 
-    assert (facts.algorithm, facts.can_sign) == (pgp.SLH_DSA_SHAKE_256S, True)
+    assert facts == [(pgp.SLH_DSA_SHAKE_256S, False), (pgp.SLH_DSA_SHAKE_256S, True)]
     pgp._verify_key(direct, key.primary_key)
+    pgp._verify_bindings(key.primary_key, key.public_subkeys[0])
     with pytest.raises(ValueError):
         pgp._slh_dsa_verify(direct, key.primary_key, [b"atr"])
 

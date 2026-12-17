@@ -50,7 +50,7 @@ SLH_DSA_OPENSSL_REQUIRED: Final = pytest.mark.skipif(
     ),
     reason="OpenSSL with SLH-DSA-SHAKE-256s is required",
 )
-SLH_DSA_PUBLIC_KEY_ASC: Final[str] = (_TESTDATA / "rfc9980-a7-public-key.asc").read_text()
+SLH_DSA_PUBLIC_KEY_ASC: Final[str] = (_TESTDATA / "slh-dsa-public-key.asc").read_text()
 
 
 # A certificate whose primary key remains valid long after its signing subkey has lapsed, which is

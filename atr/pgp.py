@@ -575,7 +575,7 @@ def verify_file(
         raise ValueError("SLH-DSA signatures must be binary signatures")
     with open(path, "rb") as handle:
         chunks = iter(lambda: handle.read(_SLH_DSA_CHUNK_SIZE), b"")
-        _slh_dsa_verify(signature.signature, key.primary_key, chunks)
+        _slh_dsa_verify(signature.signature, _slh_dsa_signer(key, signature.signature), chunks)
 
 
 def _armored(data: bytes) -> str:
@@ -1011,12 +1011,26 @@ def _signature_order(pair: tuple[bytes, openpgp.packet.Signature]) -> tuple[floa
     return (signature.created() or 0, signature.typ() or "", body)
 
 
+def _slh_dsa_signer(
+    key: openpgp.composed.SignedPublicKey, signature: openpgp.packet.Signature
+) -> openpgp.packet.PublicKey | openpgp.packet.PublicSubkey:
+    fingerprints = {fingerprint.lower() for fingerprint in signature.issuer_fingerprint()}
+    key_ids = {key_id.lower() for key_id in signature.issuer_key_id()}
+    subkey = _issuing_subkey(key, fingerprints, key_ids)
+    if subkey is None:
+        return key.primary_key
+    _verify_bindings(key.primary_key, subkey)
+    return subkey.key
+
+
 def _slh_dsa_verify(
-    signature: openpgp.packet.Signature, primary: openpgp.packet.PublicKey, data: Iterable[bytes]
+    signature: openpgp.packet.Signature,
+    key: openpgp.packet.PublicKey | openpgp.packet.PublicSubkey,
+    data: Iterable[bytes],
 ) -> None:
     hash_algorithm = signature.hash_algorithm()
     salt = signature.salt() or b""
-    if (not slh_dsa_key(primary)) or (hash_algorithm is None) or (len(salt) != hash_algorithm.salt_len()):
+    if (not slh_dsa_key(key)) or (hash_algorithm is None) or (len(salt) != hash_algorithm.salt_len()):
         raise ValueError("Expected a v6 SLH-DSA-SHAKE-256s key and signature")
     digest = hashlib.new(hash_algorithm.value.replace("-", "_"), salt)
     if digest.digest_size < _SLH_DSA_MINIMUM_DIGEST_SIZE:
@@ -1029,7 +1043,7 @@ def _slh_dsa_verify(
     message = digest.digest()
     if message[:2] != signature.signed_hash_value():
         raise ValueError("SLH-DSA signature does not match its hash prefix")
-    public = sealing.PUBLIC_PREFIX + primary.public_params.to_bytes()
+    public = sealing.PUBLIC_PREFIX + key.public_params.to_bytes()
     sealing.verify_message(public, body[-sealing.SIGNATURE_SIZE :], message)
 
 
@@ -1059,6 +1073,19 @@ def _subkey_is_revoked(primary: openpgp.packet.PublicKey, subkey: openpgp.compos
             continue
         return True
     return False
+
+
+def _verify_bindings(primary: openpgp.packet.PublicKey, subkey: openpgp.composed.SignedPublicSubKey) -> None:
+    if not subkey.signatures:
+        raise ValueError("Subkey has no binding signature")
+    for signature in subkey.signatures:
+        _verify_subkey_binding(signature, primary, subkey.key)
+        if not signature.key_flags().sign:
+            continue
+        back_signature = signature.embedded_signature()
+        if back_signature is None:
+            raise ValueError("Signing subkey has no back signature")
+        _slh_dsa_verify(back_signature, subkey.key, [_hashed_key(primary), _hashed_key(subkey.key)])
 
 
 def _verify_key(signature: openpgp.packet.Signature, primary: openpgp.packet.PublicKey) -> None:

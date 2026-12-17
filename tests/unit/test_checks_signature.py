@@ -552,12 +552,18 @@ def test_key_matches_signature_accepts_subkey_issuer_metadata() -> None:
 
 @pgp_fixtures.SLH_DSA_OPENSSL_REQUIRED
 @pytest.mark.parametrize(
-    ("project_key", "error_kind"), [("tooling-asfexample", None), ("example", "unpermitted_algorithm")]
+    ("project_key", "broken_binding", "error_kind"),
+    [
+        ("tooling-asfexample", False, None),
+        ("example", False, "unpermitted_algorithm"),
+        ("tooling-asfexample", True, "missing_signature"),
+    ],
 )
 def test_check_core_logic_permits_slh_dsa_only_for_listed_projects(
-    tmp_path: pathlib.Path, project_key: str, error_kind: str | None
+    tmp_path: pathlib.Path, project_key: str, broken_binding: bool, error_kind: str | None
 ) -> None:
-    key, _ = openpgp.composed.SignedPublicKey.from_armor(pgp_fixtures.SLH_DSA_PUBLIC_KEY_ASC)
+    block = _slh_dsa_block_with_broken_binding() if broken_binding else pgp_fixtures.SLH_DSA_PUBLIC_KEY_ASC
+    key, _ = openpgp.composed.SignedPublicKey.from_armor(block)
     fingerprint = key.fingerprint.lower()
     artifact_path = tmp_path / "artifact.txt"
     artifact_path.write_bytes(pgp_fixtures.SLH_DSA_ARTIFACT_BYTES)
@@ -567,13 +573,21 @@ def test_check_core_logic_permits_slh_dsa_only_for_listed_projects(
     result = signature_check._verify_signature(
         signature_path=str(signature_path),
         artifact_path=str(artifact_path),
-        committee_keys=[(fingerprint, pgp_fixtures.SLH_DSA_PUBLIC_KEY_ASC)],
+        committee_keys=[(fingerprint, block)],
         apache_uid_map={fingerprint: True},
         uploader_fingerprints={fingerprint},
         project_key=project_key,
     )
 
     assert result.get("error_kind") == error_kind
+
+
+def _slh_dsa_block_with_broken_binding() -> str:
+    frames = pgp._frames(pgp._dearmored(pgp_fixtures.SLH_DSA_PUBLIC_KEY_ASC))
+    index = next(index for index, (tag, _) in enumerate(frames) if (tag == 2) and (frames[index - 1][0] == 14))
+    tag, body = frames[index]
+    frames[index] = (tag, body[:-1] + bytes([body[-1] ^ 1]))
+    return pgp._armored(b"".join(pgp._framed(tag, body) for tag, body in frames))
 
 
 def _write_embedded_signature_fixture(tmp_path: pathlib.Path) -> tuple[str, str]:
