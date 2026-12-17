@@ -309,18 +309,23 @@ class FoundationAdmin(FoundationCommitter):
         )
 
     async def __dist_facts(self, release: sql.Release, facts: DistArtifactFacts) -> None:
-        # The artifact's row takes what was on dist when it was checked, so a signature that no
-        # longer verifies leaves no signer behind
+        # A check only fills in what the artifact's row doesn't have yet, and never clears or
+        # replaces what it does
         artifact = await self.__data.artifact(
             release_key=release.key, artifact_path=facts.artifact_path, managed=False, _unannounced=True
         ).get()
         if artifact is None:
             return
-        artifact.signature_path = facts.signature_path
-        artifact.checksum_path = facts.checksum_path
-        artifact.signature_sha3_256 = facts.signature_sha3_256
-        artifact.key_fingerprint = None
-        if facts.key_fingerprint is not None:
+        if artifact.signature_path is None:
+            artifact.signature_path = facts.signature_path
+        if artifact.checksum_path is None:
+            artifact.checksum_path = facts.checksum_path
+        # The hash and key are of the signature the check read, so they only go on a row that names it
+        if artifact.signature_path != facts.signature_path:
+            return
+        if artifact.signature_sha3_256 is None:
+            artifact.signature_sha3_256 = facts.signature_sha3_256
+        if (artifact.key_fingerprint is None) and (facts.key_fingerprint is not None):
             # The key is only recorded where ATR models it, which every key it verifies with should be
             via = sql.validate_instrumented_attribute
             modelled = await self.__data.execute(
@@ -330,7 +335,6 @@ class FoundationAdmin(FoundationCommitter):
             )
             if modelled.scalar_one_or_none() is not None:
                 artifact.key_fingerprint = facts.key_fingerprint
-        self.__data.add(artifact)
 
 
 def _validate_ignore_patterns(*patterns: str | None) -> None:

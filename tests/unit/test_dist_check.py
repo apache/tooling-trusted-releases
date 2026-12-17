@@ -356,12 +356,38 @@ async def test_recording_replaces_earlier_results_and_records_the_signer(session
         artifact = await data.artifact(release_key="alpha-one-1.0.0", _unannounced=True).demand(RuntimeError())
         assert (artifact.key_fingerprint, artifact.signature_sha3_256) == (_FINGERPRINT, "bb" * 32)
 
-        # A signature that no longer verifies leaves no signer behind
-        unverified = _facts(None, "cc" * 32)
-        await writer.dist_record(safe.ProjectKey("alpha-one"), safe.VersionKey("1.0.0"), "1", [], [unverified])
+        stored = (_FINGERPRINT, "bb" * 32, f"{_NAME}.asc", f"{_NAME}.sha512")
+        # A later check that finds something else replaces nothing, and one that finds less clears nothing
+        differing = checks_writer.DistArtifactFacts(_NAME, f"{_NAME}.asc", f"{_NAME}.sha256", None, "cc" * 32)
+        unverified = checks_writer.DistArtifactFacts(_NAME, None, None, None, None)
+        for facts in [differing, unverified]:
+            await writer.dist_record(safe.ProjectKey("alpha-one"), safe.VersionKey("1.0.0"), "1", [], [facts])
+            data.expire_all()
+            artifact = await data.artifact(release_key="alpha-one-1.0.0", _unannounced=True).demand(RuntimeError())
+            row = (
+                artifact.key_fingerprint,
+                artifact.signature_sha3_256,
+                artifact.signature_path,
+                artifact.checksum_path,
+            )
+            assert row == stored
+
+
+@pytest.mark.asyncio
+async def test_a_signature_other_than_the_one_the_row_names_adds_no_hash_or_key(sessionmaker) -> None:
+    async with sessionmaker() as data:
+        await _seed_catalogued(data)
+        await _seed_signing_key(data)
+        # The row names the .asc, but the check read a .sig beside it
+        read_sig = checks_writer.DistArtifactFacts(_NAME, f"{_NAME}.sig", f"{_NAME}.sha512", _FINGERPRINT, "bb" * 32)
+        await _checks_writer(data).dist_record(
+            safe.ProjectKey("alpha-one"), safe.VersionKey("1.0.0"), "1", [], [read_sig]
+        )
         data.expire_all()
+
         artifact = await data.artifact(release_key="alpha-one-1.0.0", _unannounced=True).demand(RuntimeError())
-        assert (artifact.key_fingerprint, artifact.signature_sha3_256) == (None, "cc" * 32)
+        row = (artifact.signature_path, artifact.signature_sha3_256, artifact.key_fingerprint)
+        assert row == (f"{_NAME}.asc", None, None)
 
 
 @pytest.mark.asyncio
