@@ -25,13 +25,13 @@ The Users dashboard lets you look up people and their sessions, and manage crede
 
 ## Browse as user
 
-Browse as user lets you see ATR the way someone else sees it, for example to work out why a release manager can't see or do something. Enter their ASF UID and ATR switches your session to that user, with their committee memberships. The UID has to exist in LDAP.
+Browse as user lets you see ATR the way someone else sees it, for example to work out why a release manager can't see or do something. Enter their ASF UID, and ATR switches your session to that user, with their committee memberships. The UID has to exist in LDAP.
 
-While you're browsing as someone, any form you submit is submitted as them. ATR still records you as the admin, and your UID shows in the Admin column on the [Sessions](#sessions) and [Embargo denials](#embargo-denials) tabs. To get back to your own account, log out and log back in.
+While you're browsing as someone, any form you submit is recorded as being submitted by them. ATR still records you as the admin, and your UID shows in the Admin column on the [Sessions](#sessions) and [Embargo denials](#embargo-denials) tabs. To get back to your own account, log out and log back in.
 
 ## LDAP lookup
 
-Search ASF LDAP by ASF UID or email address to see what LDAP holds for someone. Entering `*` as the ASF UID returns everyone. If the lookup fails, the page shows which server ATR tried and the error it got back.
+Search ASF LDAP by ASF UID or email address to see what LDAP holds for someone. Entering `*` as the ASF UID returns everyone' records. If the lookup fails, the page shows which server ATR tried and the error it got back.
 
 ## Sessions
 
@@ -41,9 +41,11 @@ Shows who has been using ATR, when, and from which IP address, most recently act
 
 Revokes every PAT linked to one ASF UID. The table below the form shows how many PATs each user owns and how many system tokens they created.
 
-**This also revokes any system tokens the user created** on the [System tokens](#system-tokens) tab. The services using those tokens will stop working until someone gives them a new one. Check the System PATs owned column before you go ahead, and if you only want to stop one service, revoke its token on the System tokens tab instead. Type `REVOKE USER TOKENS INCLUDING SYSTEM PATS` to confirm.
+**This also revokes any system tokens the user created** on the [System tokens](#system-tokens) tab. The services using those tokens will stop working until someone gives them a new one. Check the System PATs Owned column before you go ahead, and if you only want to stop one service, revoke its token on the System tokens tab instead. Type `REVOKE USER TOKENS INCLUDING SYSTEM PATS` to confirm.
 
-ATR emails the user to say their tokens were revoked. The count in that email, and in the message you see afterwards, includes any system tokens. Web sessions and SSH keys aren't affected - if you're shutting an account down, use [Revoke SSH keys](#revoke-ssh-keys) as well.
+ATR emails the user to say their tokens were revoked. The count in that email, and in the message you see afterwards, includes any system tokens. Web sessions and SSH keys aren't affected.
+
+If you're shutting an account down, use [Revoke SSH keys](#revoke-ssh-keys) as well.
 
 ## Revoke all user PATs
 
