@@ -66,6 +66,8 @@ repos:
     - id: insert-license
       name: add a license for shell and other scripts
       files: (\.sh$|^scripts/(build|check-certs|check-perms|generate-certificates)$)
+      # atr/static/sh/ holds templates that users copy from a page; no header there.
+      exclude: ^atr/static/sh/
       args:
         - --comment-style
         - "|#|"
