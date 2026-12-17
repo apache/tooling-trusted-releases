@@ -264,6 +264,7 @@ class FoundationAdmin(FoundationCommitter):
         checker_version: str,
         results: Sequence[DistResult],
         facts: Sequence[DistArtifactFacts],
+        checked: datetime.datetime | None = None,
     ) -> None:
         # The results of checking a release ATR didn't publish replace those of any earlier check.
         # They have no revision, since ATR never held the files, and nothing else records results
@@ -278,7 +279,8 @@ class FoundationAdmin(FoundationCommitter):
                 via(sql.CheckResult.release_key) == release.key, via(sql.CheckResult.revision_number).is_(None)
             )
         )
-        created = datetime.datetime.now(datetime.UTC)
+        # Results checked elsewhere and brought in later keep the time they were checked
+        created = checked or datetime.datetime.now(datetime.UTC)
         for result in results:
             self.__data.add(
                 sql.CheckResult(

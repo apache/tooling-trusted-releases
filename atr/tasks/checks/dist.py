@@ -16,6 +16,7 @@
 # under the License.
 
 import dataclasses
+import datetime
 import hashlib
 import pathlib
 import re
@@ -111,18 +112,8 @@ async def check(task_args: args.DistCheck, *, task_id: int) -> results.DistCheck
     # Until the last attempt a missing file defers the whole check, since it may still be on its
     # way. The last attempt records what it couldn't fetch instead
     last_attempt = (progress.attempts + 1) >= _ATTEMPTS
-    facts: list[storage.writers.checks.DistArtifactFacts] = []
     async with util.create_secure_session(timeout=aiohttp.ClientTimeout(connect=30, sock_read=120)) as session:
-        plans, found = await _plans(session, on_dist, progress, last_attempt)
-        for plan in plans:
-            try:
-                plan_found, plan_facts = await _artifact(session, release.committee.key, plan)
-            except _UnavailableError as e:
-                _defer_unless_last(progress, last_attempt, e)
-                plan_found, plan_facts = [_unavailable(plan.artifact, e)], None
-            found.extend(plan_found)
-            if plan_facts is not None:
-                facts.append(plan_facts)
+        found, facts = await check_files(session, release.committee.key, on_dist, progress, last_attempt)
     async with storage.write_as_system(storage.WriteAsDistCheckService) as wadcs:
         await wadcs.checks_dist_record(task_args.project_key, task_args.version_key, CHECK_VERSION, found, facts)
     return results.DistCheck(
@@ -130,8 +121,32 @@ async def check(task_args: args.DistCheck, *, task_id: int) -> results.DistCheck
     )
 
 
+async def check_files(
+    session: aiohttp.ClientSession,
+    committee_key: str,
+    artifacts: list[sql.Artifact],
+    progress: results.DistCheck,
+    last_attempt: bool,
+    expiry_at: datetime.datetime | None = None,
+) -> tuple[list[storage.writers.checks.DistResult], list[storage.writers.checks.DistArtifactFacts]]:
+    """Check the files of a release on the download servers, deferring for any not there yet
+    unless this is the last attempt. Keys are judged expired by expiry_at, or by now."""
+    facts: list[storage.writers.checks.DistArtifactFacts] = []
+    plans, found = await _plans(session, artifacts, progress, last_attempt)
+    for plan in plans:
+        try:
+            plan_found, plan_facts = await _artifact(session, committee_key, plan, expiry_at)
+        except _UnavailableError as e:
+            _defer_unless_last(progress, last_attempt, e)
+            plan_found, plan_facts = [_unavailable(plan.artifact, e)], None
+        found.extend(plan_found)
+        if plan_facts is not None:
+            facts.append(plan_facts)
+    return found, facts
+
+
 async def _artifact(
-    session: aiohttp.ClientSession, committee_key: str, plan: _Plan
+    session: aiohttp.ClientSession, committee_key: str, plan: _Plan, expiry_at: datetime.datetime | None
 ) -> tuple[list[storage.writers.checks.DistResult], storage.writers.checks.DistArtifactFacts]:
     # Hash and signature findings for one artifact, fetched with its checksum and signature into
     # a directory of its own which goes once they're read
@@ -166,7 +181,7 @@ async def _artifact(
             found.append(_result(artifact, SIGNATURE_CHECKER, sql.CheckResultStatus.BLOCKER, message, {}))
             return found, unsigned
         signature_found, fingerprint = await _signature(
-            committee_key, artifact, plan.signature_path, artifact_file, signature_file
+            committee_key, artifact, plan.signature_path, artifact_file, signature_file, expiry_at
         )
         signature_sha3 = await hashes.file_sha3(str(signature_file))
     facts = storage.writers.checks.DistArtifactFacts(
@@ -282,7 +297,7 @@ def _hash_result(
     if not secrets.compare_digest(computed, expected_value):
         return _result(artifact, HASHING_CHECKER, blocker, f"Hash ({algorithm}) mismatch", data)
     if algorithm in _WEAK_ALGORITHMS:
-        message = f"Hash ({algorithm}) matches, but {algorithm} checksums are not allowed for new releases"
+        message = f"Hash ({algorithm}) matches, but {algorithm} is no longer accepted"
         return _result(artifact, HASHING_CHECKER, sql.CheckResultStatus.CONCERN, message, data)
     return _result(artifact, HASHING_CHECKER, sql.CheckResultStatus.NOTE, f"Hash ({algorithm}) matches", data)
 
@@ -379,11 +394,17 @@ async def _signature(
     signature_path: str,
     artifact_file: pathlib.Path,
     signature_file: pathlib.Path,
+    expiry_at: datetime.datetime | None,
 ) -> tuple[list[storage.writers.checks.DistResult], str | None]:
     # The findings, and the fingerprint of the key that made the signature where it verifies
     committer = {artifact.svn_committer} if artifact.svn_committer else set()
-    outcome = await signature.verify(committee_key, str(artifact_file), str(signature_file), committer)
+    outcome = await signature.verify(
+        committee_key, str(artifact_file), str(signature_file), committer, expiry_at=expiry_at
+    )
     data = {**outcome, "signature_path": signature_path}
+    if outcome.get("error_kind") == "unknown_key":
+        # A PMC's KEYS file can hold keys that were never added to ATR
+        return [_result(artifact, SIGNATURE_CHECKER, sql.CheckResultStatus.CONCERN, "Unknown signing key", data)], None
     if (error := outcome.get("error")) or (not outcome.get("verified")):
         message = error if isinstance(error, str) else "No valid signature found"
         return [_result(artifact, SIGNATURE_CHECKER, sql.CheckResultStatus.BLOCKER, message, data)], None

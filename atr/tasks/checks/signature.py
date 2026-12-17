@@ -93,9 +93,16 @@ async def check(args: checks.FunctionArguments) -> results.Results | None:
 
 
 async def verify(
-    committee_key: str, artifact_path: str, signature_path: str, uploader_uids: set[str]
+    committee_key: str,
+    artifact_path: str,
+    signature_path: str,
+    uploader_uids: set[str],
+    expiry_at: datetime.datetime | None = None,
 ) -> dict[str, Any]:
-    """Verify a signature file using the committee's public signing keys."""
+    """Verify a signature file using the committee's public signing keys.
+
+    A key that has expired by expiry_at is refused, or by now when it's None.
+    """
     log.info(f"Attempting to fetch keys for committee_key: '{committee_key}'")
     async with db.session() as session:
         statement = (
@@ -137,6 +144,7 @@ async def verify(
         committee_keys=committee_keys,
         apache_uid_map=apache_uid_map,
         uploader_fingerprints=uploader_fingerprints,
+        expiry_at=expiry_at,
     )
 
 
@@ -146,6 +154,7 @@ def _verify_signature(
     committee_keys: list[tuple[str, str]],
     apache_uid_map: dict[str, bool],
     uploader_fingerprints: set[str],
+    expiry_at: datetime.datetime | None = None,
 ) -> dict[str, Any]:
     """Verify an OpenPGP signature for a file."""
     start = time.perf_counter_ns()
@@ -173,11 +182,11 @@ def _verify_signature(
 
     try:
         with open(signature_path, "rb") as sig_file:
-            armored = sig_file.read()
+            signature_data = sig_file.read()
     except OSError as e:
         raise task.CheckRetryableError("Unable to read the signature file", {"error": str(e)}) from e
     try:
-        signature, _ = openpgp.composed.DetachedSignature.from_armor(armored.decode("utf-8"))
+        signature = _parse_signature(signature_data)
     except Exception as e:
         return {
             "verified": False,
@@ -215,6 +224,20 @@ def _verify_signature(
     issuer_fingerprints = {fingerprint.lower() for fingerprint in signature_info.issuer_fingerprint()}
     issuer_key_ids = {key_id.lower() for key_id in signature_info.issuer_key_id()}
     candidate_keys = [key for key in public_keys if _key_matches_signature(key, issuer_fingerprints, issuer_key_ids)]
+    if not candidate_keys:
+        return {
+            "verified": False,
+            "error": "Unknown signing key",
+            "error_kind": "unknown_key",
+            "debug_info": _debug_info(
+                key=None,
+                signature_info=signature_info,
+                status="Unknown signing key",
+                valid=False,
+                num_committee_keys=len(committee_keys),
+                key_has_apache_uid=False,
+            ),
+        }
 
     matched_key = _first_verifying_key(signature, candidate_keys, artifact_path)
     if matched_key is None:
@@ -241,6 +264,7 @@ def _verify_signature(
         signature_info=signature_info,
         num_committee_keys=len(committee_keys),
         key_has_apache_uid=apache_uid_ok,
+        expiry_at=expiry_at,
     )
     if refusal is not None:
         return refusal
@@ -405,6 +429,7 @@ def _key_refusal_result(
     signature_info: openpgp.packet.Signature,
     num_committee_keys: int,
     key_has_apache_uid: bool,
+    expiry_at: datetime.datetime | None = None,
 ) -> dict[str, Any] | None:
     """The blocker for a key we won't accept as the signer, or None where the key is acceptable."""
     if not status.identified:
@@ -421,7 +446,7 @@ def _key_refusal_result(
             num_committee_keys=num_committee_keys,
             key_has_apache_uid=key_has_apache_uid,
         )
-    if (status.expires is not None) and (status.expires <= datetime.datetime.now(datetime.UTC)):
+    if (status.expires is not None) and (status.expires <= (expiry_at or datetime.datetime.now(datetime.UTC))):
         return _expired_key_result(
             matched_key=matched_key,
             signature_info=signature_info,
@@ -488,6 +513,15 @@ def _parse_public_keys(committee_keys: list[tuple[str, str]]) -> list[openpgp.co
             continue
         public_keys.append(public_key)
     return public_keys
+
+
+def _parse_signature(data: bytes) -> openpgp.composed.DetachedSignature:
+    # gpg --detach-sign writes a binary signature unless asked to armour it, and some projects
+    # publish those under .asc too
+    if data.lstrip().startswith(b"-----BEGIN"):
+        signature, _ = openpgp.composed.DetachedSignature.from_armor(data.decode("utf-8"))
+        return signature
+    return openpgp.composed.DetachedSignature.from_bytes(data)
 
 
 async def _record_strength_suggestion(

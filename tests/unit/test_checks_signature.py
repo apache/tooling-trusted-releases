@@ -17,6 +17,7 @@
 
 import base64
 import dataclasses
+import datetime
 import pathlib
 
 import openpgp
@@ -356,6 +357,63 @@ def test_check_core_logic_rejects_signature_from_an_expired_subkey(tmp_path: pat
 
     assert result["verified"] is False
     assert result["error_kind"] == "key_expired"
+
+
+@pytest.mark.parametrize(
+    ("expiry_at", "verified"),
+    [
+        # The signing subkey lapsed on 2020-12-31
+        (datetime.datetime(2020, 6, 1, tzinfo=datetime.UTC), True),
+        (None, False),
+    ],
+)
+def test_check_core_logic_judges_expiry_at_the_time_given(
+    tmp_path: pathlib.Path, expiry_at: datetime.datetime | None, verified: bool
+) -> None:
+    signature_path, artifact_path = pgp_fixtures.write_expired_subkey_fixture(tmp_path)
+
+    result = signature_check._verify_signature(
+        signature_path=signature_path,
+        artifact_path=artifact_path,
+        committee_keys=[(pgp_fixtures.EXPIRED_SUBKEY_PRIMARY_FINGERPRINT, pgp_fixtures.EXPIRED_SUBKEY_PUBLIC_KEY_ASC)],
+        apache_uid_map={pgp_fixtures.EXPIRED_SUBKEY_PRIMARY_FINGERPRINT: True},
+        uploader_fingerprints={pgp_fixtures.EXPIRED_SUBKEY_PRIMARY_FINGERPRINT},
+        expiry_at=expiry_at,
+    )
+
+    assert result["verified"] is verified
+
+
+def test_check_core_logic_verifies_a_binary_signature_named_asc(tmp_path: pathlib.Path) -> None:
+    signature_path, artifact_path = pgp_fixtures.write_expired_subkey_fixture(tmp_path)
+    armored, _ = openpgp.composed.DetachedSignature.from_armor(pathlib.Path(signature_path).read_text())
+    binary_path = tmp_path / "binary.asc"
+    binary_path.write_bytes(armored.to_bytes())
+
+    result = signature_check._verify_signature(
+        signature_path=str(binary_path),
+        artifact_path=artifact_path,
+        committee_keys=[(pgp_fixtures.EXPIRED_SUBKEY_PRIMARY_FINGERPRINT, pgp_fixtures.EXPIRED_SUBKEY_PUBLIC_KEY_ASC)],
+        apache_uid_map={pgp_fixtures.EXPIRED_SUBKEY_PRIMARY_FINGERPRINT: True},
+        uploader_fingerprints={pgp_fixtures.EXPIRED_SUBKEY_PRIMARY_FINGERPRINT},
+        expiry_at=datetime.datetime(2020, 6, 1, tzinfo=datetime.UTC),
+    )
+
+    assert result["verified"] is True
+
+
+def test_check_core_logic_names_a_signing_key_the_committee_does_not_have(tmp_path: pathlib.Path) -> None:
+    signature_path, artifact_path = pgp_fixtures.write_expired_subkey_fixture(tmp_path)
+
+    result = signature_check._verify_signature(
+        signature_path=signature_path,
+        artifact_path=artifact_path,
+        committee_keys=[(pgp_fixtures.REVOKED_SUBKEY_PRIMARY_FINGERPRINT, pgp_fixtures.REVOKED_SUBKEY_PUBLIC_KEY_ASC)],
+        apache_uid_map={},
+        uploader_fingerprints=set(),
+    )
+
+    assert (result["verified"], result["error_kind"]) == (False, "unknown_key")
 
 
 def test_check_core_logic_rejects_signature_from_a_key_below_the_signing_floor(

@@ -179,7 +179,7 @@ async def test_a_signer_other_than_the_committer_is_a_concern(monkeypatch, tmp_p
     monkeypatch.setattr(dist.signature, "verify", mock.AsyncMock(return_value=verified))
 
     found, fingerprint = await dist._signature(
-        "alpha", _artifact_row(svn_committer="alice"), f"{_NAME}.asc", tmp_path, signature_file
+        "alpha", _artifact_row(svn_committer="alice"), f"{_NAME}.asc", tmp_path, signature_file, None
     )
 
     assert [(result.checker, result.status) for result in found] == [
@@ -197,7 +197,9 @@ async def test_no_committer_means_no_comparison_with_the_signer(monkeypatch, tmp
     verified = {"verified": True, "fingerprint": _FINGERPRINT, "signer_is_uploader": False}
     monkeypatch.setattr(dist.signature, "verify", mock.AsyncMock(return_value=verified))
 
-    found, _fingerprint = await dist._signature("alpha", _artifact_row(), f"{_NAME}.asc", tmp_path, signature_file)
+    found, _fingerprint = await dist._signature(
+        "alpha", _artifact_row(), f"{_NAME}.asc", tmp_path, signature_file, None
+    )
 
     assert [result.checker for result in found] == [dist.SIGNATURE_CHECKER]
 
@@ -210,11 +212,28 @@ async def test_a_bad_signature_is_a_blocker_and_names_no_signer(monkeypatch, tmp
     monkeypatch.setattr(dist.signature, "verify", mock.AsyncMock(return_value=refused))
 
     found, fingerprint = await dist._signature(
-        "alpha", _artifact_row(svn_committer="alice"), f"{_NAME}.asc", tmp_path, signature_file
+        "alpha", _artifact_row(svn_committer="alice"), f"{_NAME}.asc", tmp_path, signature_file, None
     )
 
     assert [(result.status, result.message) for result in found] == [
         (sql.CheckResultStatus.BLOCKER, "No valid signature found")
+    ]
+    assert fingerprint is None
+
+
+@pytest.mark.asyncio
+async def test_a_signature_from_a_key_atr_does_not_have_is_a_concern(monkeypatch, tmp_path) -> None:
+    signature_file = tmp_path / "artifact.asc"
+    signature_file.write_text("signature")
+    unknown = {"verified": False, "error": "Unknown signing key", "error_kind": "unknown_key"}
+    monkeypatch.setattr(dist.signature, "verify", mock.AsyncMock(return_value=unknown))
+
+    found, fingerprint = await dist._signature(
+        "alpha", _artifact_row(svn_committer="alice"), f"{_NAME}.asc", tmp_path, signature_file, None
+    )
+
+    assert [(result.status, result.message) for result in found] == [
+        (sql.CheckResultStatus.CONCERN, "Unknown signing key")
     ]
     assert fingerprint is None
 
@@ -322,11 +341,16 @@ async def test_recording_replaces_earlier_results_and_records_the_signer(session
         await writer.dist_record(safe.ProjectKey("alpha-one"), safe.VersionKey("1.0.0"), "1", [first], [])
         second = _finding(sql.CheckResultStatus.NOTE, "Hash (sha512) matches")
         signed = _facts(_FINGERPRINT, "bb" * 32)
-        await writer.dist_record(safe.ProjectKey("alpha-one"), safe.VersionKey("1.0.0"), "1", [second], [signed])
+        checked = datetime.datetime(2026, 12, 16, 9, 0, tzinfo=datetime.UTC)
+        await writer.dist_record(
+            safe.ProjectKey("alpha-one"), safe.VersionKey("1.0.0"), "1", [second], [signed], checked=checked
+        )
         data.expire_all()
 
         rows = (await data.execute(sqlmodel.select(sql.CheckResult))).scalars().all()
         assert [(row.revision_number, row.message) for row in rows] == [(None, "Hash (sha512) matches")]
+        # Brought in from a check made elsewhere, so dated when that ran
+        assert rows[0].created == checked
         # The static catalogue is rebuilt to show them
         assert await data.task(task_type=sql.TaskType.CATALOG_SITE_GENERATE).all()
         artifact = await data.artifact(release_key="alpha-one-1.0.0", _unannounced=True).demand(RuntimeError())
@@ -431,7 +455,7 @@ def _patch_check(monkeypatch, maker, present: set[str]) -> tuple[list[tuple[list
     async def record(_project_key, _version_key, _checker_version, found, facts) -> None:
         recorded.append((list(found), list(facts)))
 
-    async def artifact(_session, _committee_key, plan):
+    async def artifact(_session, _committee_key, plan, _expiry_at):
         downloaded.append(plan.artifact.artifact_path)
         return [], None
 
