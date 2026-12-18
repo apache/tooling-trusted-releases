@@ -63,6 +63,26 @@ repos:
         - --license-filepath
         - scripts/ci/LICENSE-template.txt
         - --fuzzy-match-generates-todo
+    - id: insert-license
+      name: add a license for shell and other scripts
+      files: (\.sh$|^scripts/(build|check-certs|check-perms|generate-certificates)$)
+      # atr/static/sh/ holds templates that users copy from a page; no header there.
+      exclude: ^atr/static/sh/
+      args:
+        - --comment-style
+        - "|#|"
+        - --license-filepath
+        - scripts/ci/LICENSE-template.txt
+        - --fuzzy-match-generates-todo
+    - id: insert-license
+      name: add a license for pyproject.toml
+      files: ^pyproject\.toml$
+      args:
+        - --comment-style
+        - "|#|"
+        - --license-filepath
+        - scripts/ci/LICENSE-template.txt
+        - --fuzzy-match-generates-todo
 - repo: https://github.com/igorshubovych/markdownlint-cli
   rev: bf6d1792b8bc7f6cc93f10cc27735a4cb0c38e47  # frozen: v0.50.1
   hooks:
