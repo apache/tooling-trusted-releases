@@ -18,12 +18,14 @@
 import asyncio
 import contextlib
 import dataclasses
+import json
 import os
 import pathlib
 import posixpath
 import shutil
 import subprocess
 import time
+import tomllib
 from collections.abc import Mapping
 from typing import Final
 
@@ -65,7 +67,7 @@ _PERMITTED_ADDED_PATHS: Final[dict[str, list[str]]] = {
 # Release policy fields which this check relies on - used for result caching
 INPUT_POLICY_KEYS: Final[list[str]] = []
 INPUT_EXTRA_ARGS: Final[list[str]] = ["github_tp_sha"]
-CHECK_VERSION: Final[str] = "12"
+CHECK_VERSION: Final[str] = "13"
 
 
 @dataclasses.dataclass
@@ -295,6 +297,8 @@ async def _compare_checkout_and_archive(  # noqa: C901
                 "Failed to compare source tree against GitHub checkout",
                 {"error": str(exc)},
             ) from exc
+        if await asyncio.to_thread(_uv_rewrote_pyproject, github_dir, archive_content_dir):
+            comparison.invalid -= {"pyproject.toml", "pyproject.toml.orig"}
         invalid_filtered: set[str] = set()
         for path in comparison.invalid:
             required = _PERMITTED_ADDED_PATHS.get(path)
@@ -458,3 +462,21 @@ def _uncompared_reason(payload: atr.models.attestable.SourceV2) -> str | None:
     if len(payload.candidates) > 1:
         return "Several GitHub repositories are listed and none is declared for this archive. Declare one under Tools"
     return "No source commit has been recorded for this release"
+
+
+def _uv_rewrote_pyproject(repo_dir: safe.StatePath, archive_dir: safe.StatePath) -> bool:
+    files = [repo_dir / "pyproject.toml", archive_dir / "pyproject.toml.orig", archive_dir / "pyproject.toml"]
+    if not all(f.path.is_file(follow_symlinks=False) for f in files):
+        return False
+    original, kept, rewritten = (f.path.read_bytes() for f in files)
+    if kept != original:
+        return False
+    try:
+        data = tomllib.loads(original.decode())
+        same = json.dumps(data, sort_keys=True) == json.dumps(tomllib.loads(rewritten.decode()), sort_keys=True)
+    except TypeError, ValueError:
+        return False
+    match data:
+        case {"build-system": {"build-backend": "uv_build"}}:
+            return same
+    return False

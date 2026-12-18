@@ -1334,6 +1334,31 @@ async def test_source_trees_skips_when_not_source(monkeypatch: pytest.MonkeyPatc
     await atr.tasks.checks.compare.source_trees(args)
 
 
+@pytest.mark.parametrize(
+    ("backend", "kept", "rewritten", "expected"),
+    [
+        ("uv_build", "a   = 1\n", "a = 1\n", True),
+        ("uv_build", "a = 2\n", "a = 1\n", False),
+        ("uv_build", "a   = 1\n", "a = 2\n", False),
+        ("uv_build", "a   = 1\n", "a = true\n", False),
+        ("uv_build", "a   = 1\n", "a = [\n", False),
+        ("hatchling.build", "a   = 1\n", "a = 1\n", False),
+    ],
+)
+def test_uv_rewrote_pyproject(tmp_path: pathlib.Path, backend: str, kept: str, rewritten: str, expected: bool) -> None:
+    temp_dir = safe.StatePath(tmp_path)
+    repo_dir = temp_dir / "repo"
+    archive_dir = temp_dir / "archive"
+    header = f'build-system.build-backend = "{backend}"\n'
+    _make_tree(repo_dir.path, [])
+    _make_tree(archive_dir.path, [])
+    (repo_dir / "pyproject.toml").path.write_text(header + "a   = 1\n")
+    (archive_dir / "pyproject.toml.orig").path.write_text(header + kept)
+    (archive_dir / "pyproject.toml").path.write_text(header + rewritten)
+
+    assert atr.tasks.checks.compare._uv_rewrote_pyproject(repo_dir, archive_dir) is expected
+
+
 def _make_args(recorder: atr.tasks.checks.Recorder) -> atr.tasks.checks.FunctionArguments:
     return atr.tasks.checks.FunctionArguments(
         recorder=RecorderFactory(recorder),
