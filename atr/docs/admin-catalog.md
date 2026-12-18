@@ -42,20 +42,20 @@ Here you can fix a committee's projects: their names, which committee they belon
 * **Releases** - open [the project's releases](#a-projects-releases).
 * **Rename** - change the project's key, and optionally its display name. Every release, artifact and lifecycle event moves with it.
 * **Move** - move the project to another committee. Moving across a podling boundary changes the incubating badge.
-* **Archive** - mark an active project dormant, so its PMC can unarchive it. If the committee is retired, in the Attic or a retired podling, the project is marked retired instead.
+* **Archive** - mark an active project dormant, so its PMC can unarchive it. If the project is retired, in the Attic or a retired podling, it is marked retired instead.
 * **Restore** - make an archived project active again.
 * **Delete or merge** - delete the project with its releases and artifacts, or merge them into another project. A merge stops if any release version or artifact already exists in the target. Type `DELETE PROJECT` or `MERGE PROJECT` to confirm.
 
-Below the projects, **Mark as reviewed** records that the PMC has been through the catalogue ATR set up for them. Until then, the catalogue tells readers its information is unreviewed. This can't be undone.
+Below the projects, **Mark as reviewed** records that the PMC has reviewed and approved the catalogue ATR set up for them. Until then, the catalogue tells readers that this project's information is unreviewed. This can't be undone.
 
 **Retire committee** marks the committee retired, with a retirement date if you know it. The daily update sets retirement from the ASF retirement records and clears it for any committee still listed in a current ASF source, so retiring a committee here is only for committees those records miss. **Restore committee** reverses a retirement.
 
 ### A project's releases
 
-Use this page to fix a project's releases: their dates, which project they belong to, and whether they're current. Each release has these actions:
+Use this page to fix information about a project's releases: their dates, which project they belong to, and whether they're current. Each release has these actions:
 
 * **Artifacts** - open [the release's artifacts](#a-releases-artifacts).
-* **Set date** - correct the release date, taken as UTC. Only available once a release has finished. A historical release is dated from when its files reached the archive, which can be days after the vote.
+* **Set date** - correct the release date, with the time expressed as UTC. Only available once a release has finished. A historical release is dated from when its files reached the archive, which can be days after the vote to approve its release.
 * **Move** - move the release to another project, in any committee. Releases managed by ATR can't be moved.
 * **Archive** - archive the release and remove its files from dist. Type `ARCHIVE RELEASE` to confirm.
 * **Restore** - bring an archived release back to current, without touching its files. This isn't available once the files have left dist, as the release then needs republishing.
@@ -74,7 +74,7 @@ Shows where each of a release's files is recorded, so you can correct a file's r
 
 **Import CSVs** on a committee's page updates its catalogue from projects, releases and artifacts CSV files. Each file is optional. The page has downloads of the committee's current entries in the same format, so you can edit those and upload them again. Nothing is written until you confirm the preview.
 
-By default, rows are matched against what's already catalogued. A row that matches nothing is added, a row naming a different project moves the entry to that project, and nothing is deleted. With **Overwrite everything for this PMC** ticked, the files become the committee's whole catalogue, so anything they don't list is deleted. Type `OVERWRITE PMC CATALOG DATA` to confirm an overwrite.
+By default, rows are matched against what's already catalogued. A row that matches nothing is added, a row naming a different project moves the entry to that project, and nothing is deleted. With **Overwrite everything for this PMC** seleccted, the files become the committee's whole catalogue, so anything they don't list is deleted. Type `OVERWRITE PMC CATALOG DATA` to confirm an overwrite.
 
 ## Dist watcher rules
 
