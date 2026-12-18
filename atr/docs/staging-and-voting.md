@@ -33,15 +33,15 @@ particular one. ATR is a further place where candidates may be staged.
 
 ## What to link in a vote announcement
 
-The default ATR vote template links to two things: the release candidate page on ATR, which is where
-the downloads are, and the committee `KEYS` file. It deliberately does not link to any other source
+The default ATR vote template includes links to the release candidate page on ATR, which is where
+the downloads are, the [file manifest](file-manifest) of the revision under vote, and the committee `KEYS` file. It deliberately does not link to any other source
 of the same artifacts.
 
-We recommend that you keep it that way, and link only to the ATR release candidate page in your vote
+We recommend that you keep these links, and use ATR as the only source of the artifacts in your vote
 emails.
 
-The reason is that a vote is a vote on one identified set of files. ATR pins the candidate to a
-specific revision, so the files behind the link cannot change underneath the voters. If a vote email
+The reason is that a vote is a vote on one identified set of files. ATR holds each vote on one
+specific revision, so the files behind the link cannot change while the vote is open. If a vote email
 also points at a copy of the artifacts held somewhere else, then there are two sets of files in play
 and nothing guarantees that they stay identical. Voters may then be voting on different bytes to one
 another, and it becomes the release manager's job to keep the copies in step for the duration of the
@@ -50,6 +50,8 @@ vote.
 If your project does choose to link to another source as well, mark those links clearly as
 informational. They should not be presented as a formal part of the vote. The artifacts that the
 vote is being held on are the ones on ATR.
+
+The release candidate page and its download links follow the version, not the revision. If a vote fails or is canceled and a new revision is created, the download links serve the new files, even to someone reading the earlier vote email. The file manifest names the revision and lists the digest of each file, so voters can check that the files they downloaded are the ones named in the vote email.
 
 ## Verifying artifacts during a vote
 

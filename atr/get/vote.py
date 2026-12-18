@@ -37,6 +37,7 @@ import atr.get.checklist as checklist
 import atr.get.distribution as distribution
 import atr.get.download as download
 import atr.get.keys as keys
+import atr.get.manifest as manifest
 import atr.get.resolve as resolve
 import atr.get.root as root
 import atr.htm as htm
@@ -170,7 +171,8 @@ async def render_vote_closed_page(release: sql.Release) -> str:
 
     phase_messages = {
         sql.ReleasePhase.RELEASE_CANDIDATE_DRAFT: (
-            "This release is still being composed and voting has not yet started."
+            "This release is being prepared, and no vote is open. "
+            "If a vote email brought you here, the files may have changed since that vote."
         ),
         sql.ReleasePhase.RELEASE_PREVIEW: ("Voting has concluded and the release is now being finalised."),
         sql.ReleasePhase.RELEASE: ("This release has been completed and is now available for distribution."),
@@ -618,6 +620,15 @@ def _render_header(
         f" currently voting on the release candidate for {release.project.display_name} {release.version}.",
         [" This release was cut from SHA ", commit_link, "."] if (commit_link is not None) else "",
     ]
+    if (revision := release.voted_revision_number) is not None:
+        manifest_url = util.as_url(
+            manifest.selected, project_key=release.project.key, version_key=release.version, revision_number=revision
+        )
+        page.p[
+            "If your vote email names an earlier revision, that vote has ended. This vote is on ATR revision ",
+            htpy.a(href=manifest_url)[revision],
+            ".",
+        ]
     if workflow_upload_note is not None:
         page.append(workflow_upload_note)
 
@@ -747,6 +758,11 @@ def _render_section_download(
     page.p[
         "Download the release files to verify signatures, licenses, and test functionality before casting your vote."
     ]
+    if (revision := release.voted_revision_number) is not None:
+        page.p[
+            f"These links and commands download revision {revision} while this vote is open. ",
+            "If the vote fails or is cancelled, they will serve any new revision as soon as it is created.",
+        ]
 
     is_authenticated = user_category != UserCategory.UNAUTHENTICATED
 
