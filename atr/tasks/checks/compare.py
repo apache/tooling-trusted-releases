@@ -65,7 +65,7 @@ _PERMITTED_ADDED_PATHS: Final[dict[str, list[str]]] = {
 # Release policy fields which this check relies on - used for result caching
 INPUT_POLICY_KEYS: Final[list[str]] = []
 INPUT_EXTRA_ARGS: Final[list[str]] = ["github_tp_sha"]
-CHECK_VERSION: Final[str] = "11"
+CHECK_VERSION: Final[str] = "12"
 
 
 @dataclasses.dataclass
@@ -353,26 +353,16 @@ def _compare_trees_rsync(repo_dir: safe.StatePath, archive_dir: safe.StatePath) 
     repo_only: set[str] = set()
     archive_only_dirs: set[str] = set()
     for line in (result.stdout + "\n" + result.stderr).splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        rel_path: str | None = None
+        flags, rel_path = line[:11], line[12:].rstrip("/")
         is_repo_only = False
         is_content_diff = False
-        if line.startswith("*deleting ") or line.startswith("deleting "):
-            prefix = "*deleting " if line.startswith("*deleting ") else "deleting "
-            rel_path = line.removeprefix(prefix).strip().rstrip("/")
+        if flags.startswith("*deleting"):
             is_content_diff = True
-        else:
-            parts = line.split(" ", 1)
-            if len(parts) == 2:
-                flags = parts[0]
-                rel_path = parts[1].rstrip("/")
-                if (len(flags) >= 3) and (flags[1] in ("d", "f", "L")):
-                    if flags[2] == "+":
-                        is_repo_only = True
-                    elif (flags[0] in (">", "<", "c")) and (flags[2] in ("c", "s")):
-                        is_content_diff = True
+        elif (len(flags) >= 3) and (flags[1] in ("d", "f", "L")):
+            if flags[2] == "+":
+                is_repo_only = True
+            elif (flags[0] in (">", "<", "c")) and (flags[2] in ("c", "s")):
+                is_content_diff = True
         # rsync itemises the top of the tree as "./" when its timestamp differs, which isn't a file
         if (not rel_path) or (rel_path == "."):
             continue

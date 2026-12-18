@@ -446,7 +446,7 @@ def test_compare_trees_rsync_archive_has_extra_file(
         args=["rsync"],
         returncode=0,
         stdout="",
-        stderr=f"*deleting {rel_path}\n",
+        stderr=f"*deleting   {rel_path}\n",
     )
     run_recorder = RunRecorder(completed)
 
@@ -512,7 +512,7 @@ def test_compare_trees_rsync_content_differs(
     completed = subprocess.CompletedProcess(
         args=["rsync"],
         returncode=0,
-        stdout=f">fc......... {rel_path}\n",
+        stdout=f">fc........ {rel_path}\n",
         stderr="",
     )
     run_recorder = RunRecorder(completed)
@@ -536,7 +536,7 @@ def test_compare_trees_rsync_distinct_files(monkeypatch: pytest.MonkeyPatch, tmp
         args=["rsync"],
         returncode=0,
         stdout=">f+++++++++ a.txt\n",
-        stderr="*deleting b.txt\n",
+        stderr="*deleting   b.txt\n",
     )
     run_recorder = RunRecorder(completed)
 
@@ -600,6 +600,23 @@ def test_compare_trees_rsync_ignores_timestamp_only(
     assert result.repo_only == set()
 
 
+@pytest.mark.skipif(shutil.which("rsync") is None, reason="rsync is not available")
+@pytest.mark.parametrize("name", [" PKG-INFO", "PKG-INFO "])
+@pytest.mark.parametrize("tree", ["repo", "archive"])
+def test_compare_trees_rsync_keeps_spaces_in_names(tmp_path: pathlib.Path, name: str, tree: str) -> None:
+    temp_dir = safe.StatePath(tmp_path)
+    repo_dir = temp_dir / "repo"
+    archive_dir = temp_dir / "archive"
+    _make_tree(repo_dir.path, ["PKG-INFO"])
+    _make_tree(archive_dir.path, ["PKG-INFO"])
+    _make_tree(tmp_path / tree, [name])
+
+    result = atr.tasks.checks.compare._compare_trees_rsync(repo_dir, archive_dir)
+
+    assert result.invalid == ({name} if (tree == "archive") else set())
+    assert result.repo_only == ({name} if (tree == "repo") else set())
+
+
 @pytest.mark.parametrize("absolute", [False, True])
 def test_compare_trees_rsync_rejects_paths_outside_trees(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, absolute: bool
@@ -615,7 +632,7 @@ def test_compare_trees_rsync_rejects_paths_outside_trees(
     completed = subprocess.CompletedProcess(
         args=["rsync"],
         returncode=0,
-        stdout=f">fc......... {rel_path}\n",
+        stdout=f">fc........ {rel_path}\n",
         stderr="",
     )
 
@@ -643,7 +660,7 @@ def test_compare_trees_rsync_rejects_symlinks_outside_trees(
     completed = subprocess.CompletedProcess(
         args=["rsync"],
         returncode=0,
-        stdout=">fc......... config.toml\n",
+        stdout=">fc........ config.toml\n",
         stderr="",
     )
 
