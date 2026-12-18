@@ -841,8 +841,8 @@ class GateConfig(sqlmodel.SQLModel, table=True):
 class GateRequest(sqlmodel.SQLModel, table=True):
     id: int | None = sqlmodel.Field(default=None, primary_key=True)
     repository_id: int = sqlmodel.Field()
-    run_id: int = sqlmodel.Field()
-    run_attempt: int = sqlmodel.Field()
+    run_id: int | None = sqlmodel.Field(default=None)
+    run_attempt: int | None = sqlmodel.Field(default=None)
     head_sha: str = sqlmodel.Field()
     ref: str = sqlmodel.Field()
     actor: str = sqlmodel.Field()

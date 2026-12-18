@@ -44,6 +44,12 @@ _FIELDS: Final = (
     ("Branch or tag pattern", "ref_pattern"),
     ("Notify email address", "notify"),
 )
+_GO_TAG_FIELDS: Final = (
+    ("Repository", "repository"),
+    ("Committee", "committee_key"),
+    ("Go tag pattern", "ref_pattern"),
+    ("Notify email address", "notify"),
+)
 _RESOLVED_HEADINGS: Final = ("Repository", "Ref", "Run", "Started by", "Decisions", "Outcome", "Decided")
 
 
@@ -61,11 +67,11 @@ async def config(session: web.Committer, _gates_config: Literal["gates/config"])
         committees = await data.committee().where(via(sql.Committee.key).in_(tuple(gates.TEAMS))).all()
 
     addresses = [address for committee in committees for address in gates.notify_addresses(committee)]
-    current = {gate.repository_id: gate for gate in approved}
+    current = {_key(gate): gate for gate in approved}
     proposals = [
-        _proposal_table(proposal, current.get(proposal.repository_id), session.uid)
+        _proposal_table(proposal, current.get(_key(proposal)), session.uid)
         for proposal in pending
-        if proposal.previous_id == getattr(current.get(proposal.repository_id), "id", None)
+        if proposal.previous_id == getattr(current.get(_key(proposal)), "id", None)
     ]
     page = htm.Block()
     page.h1["Configure new and existing gates"]
@@ -78,18 +84,18 @@ async def config(session: web.Committer, _gates_config: Literal["gates/config"])
     page.div[proposals or htm.p["There are no proposed changes."]]
     page.h2["Gates"]
     page.div[[_gate_table(gate) for gate in current.values()] or htm.p["There are no gates."]]
-    page.h2["Propose a gate or a change"]
-    page.form(method="post", action=util.as_url(post.gates.propose))[
-        form.csrf_input(),
-        *(
-            htm.div(".mb-3")[
-                htpy.label(".form-label", for_=name)[label],
-                _field(name, addresses),
-            ]
-            for label, name in _FIELDS
-        ),
-        htm.button(".btn.btn-primary", type="submit")["Propose"],
+    page.h2["Propose a workflow gate or a change"]
+    page.append(_proposal_form(_FIELDS, addresses, ""))
+    page.h2["Propose a Go tag gate or a change"]
+    page.p[
+        """A Go tag gate needs ATR's GitHub App to have Checks write permission on the repository, and a
+        GitHub tag ruleset for the same tags with an empty bypass list. The ruleset must require the check """,
+        htm.code["ATR release"],
+        """ from ATR's App, and forbid updates and deletion. Then a Go tag can be pushed only onto a
+        commit for which a tag request was approved on the gates page, and only until the requested tag
+        appears or the approval expires.""",
     ]
+    page.append(_proposal_form(_GO_TAG_FIELDS, addresses, gates.GO_TAG))
     return await template.blank("Configure new and existing gates", content=page.collect())
 
 
@@ -99,7 +105,7 @@ async def details(session: web.Committer, _gates_details: Literal["gates/details
     not_found = errors.ASFQuartException("Gate request not found", errorcode=404)
     async with db.session() as data:
         request = await data.gate_request(id=request_id).demand(not_found)
-        gate = await gates.active(data, request.repository_id)
+        gate = await gates.active(data, request.repository_id, gates.is_go_tag(request))
         latest = (
             await data.gate_request(repository_id=request.repository_id, status=sql.GateStatus.APPROVED)
             .order_by(via(sql.GateRequest.decided).desc())
@@ -128,12 +134,12 @@ async def index(session: web.Committer, _gates: Literal["gates"], query_args: Re
         approved = await data.gate_request(status=sql.GateStatus.APPROVED).order_by(via(sql.GateRequest.decided)).all()
         configs = await data.gate_config(status=sql.GateStatus.APPROVED).order_by(via(sql.GateConfig.decided)).all()
 
-    current = {gate.repository_id: gate for gate in configs}
+    current = {_key(gate): gate for gate in configs}
     latest = {request.repository_id: request.head_sha for request in approved}
     active = []
     resolved = []
     for request in requests:
-        gate = current.get(request.repository_id)
+        gate = current.get(_key(request))
         if gate is None:
             continue
         if request.status == sql.GateStatus.PENDING:
@@ -152,6 +158,9 @@ async def index(session: web.Committer, _gates: Literal["gates"], query_args: Re
     page.div[active or htm.p["There are no active requests."]]
     page.h2["Resolved requests"]
     _resolved(page, resolved, query_args)
+    tag_gates = [gate for gate in current.values() if gates.is_go_tag(gate)]
+    if tag_gates:
+        _request_tag_form(page, tag_gates)
     return await template.blank("Gates", content=page.collect())
 
 
@@ -190,7 +199,7 @@ def _decision(row: sql.GateConfig | sql.GateRequest, uid: str, action: str) -> h
     ]
 
 
-def _field(name: str, addresses: list[str]) -> htm.Element | htm.VoidElement:
+def _field(name: str, field_id: str, addresses: list[str]) -> htm.Element | htm.VoidElement:
     if name == "ref_type":
         return htm.div[
             [
@@ -205,17 +214,21 @@ def _field(name: str, addresses: list[str]) -> htm.Element | htm.VoidElement:
         ]
     choices = {"committee_key": tuple(gates.TEAMS), "event": gates.EVENTS, "notify": addresses}.get(name)
     if choices is None:
-        return htpy.input(".form-control", id=name, name=name, required=True)
-    return htpy.select(".form-select", id=name, name=name, required=True)[
+        return htpy.input(".form-control", id=field_id, name=name, required=True)
+    return htpy.select(".form-select", id=field_id, name=name, required=True)[
         [htpy.option(value=choice)[choice] for choice in choices]
     ]
+
+
+def _fields(row: sql.GateConfig) -> tuple[tuple[str, str], ...]:
+    return _GO_TAG_FIELDS if gates.is_go_tag(row) else _FIELDS
 
 
 def _gate_table(gate: sql.GateConfig) -> htm.Element:
     return htm.table(".table.table-striped.table-bordered.align-middle.mb-5")[
         htpy.colgroup[htpy.col(".w-25"), htpy.col],
         htm.tbody[
-            [htm.tr[htm.th[label], htm.td[htm.code[getattr(gate, name)]]] for label, name in _FIELDS],
+            [htm.tr[htm.th[label], htm.td[htm.code[getattr(gate, name)]]] for label, name in _fields(gate)],
             htm.tr[
                 htm.th["Team"],
                 htm.td[[htm.div[htm.code[base]] for base in gates.team(gate.committee_key, gate.repository)]],
@@ -225,10 +238,30 @@ def _gate_table(gate: sql.GateConfig) -> htm.Element:
     ]
 
 
+def _key(row: sql.GateConfig | sql.GateRequest) -> tuple[int, bool]:
+    return row.repository_id, gates.is_go_tag(row)
+
+
 def _page_url(limit: int, offset: int | None) -> str | None:
     if offset is None:
         return None
     return util.as_url(index, limit=limit, offset=offset)
+
+
+def _proposal_form(fields: tuple[tuple[str, str], ...], addresses: list[str], event: str) -> htm.Element:
+    prefix = f"{event}-" if event else ""
+    return htm.form(method="post", action=util.as_url(post.gates.propose))[
+        form.csrf_input(),
+        htpy.input(type="hidden", name="event", value=event) if event else "",
+        *(
+            htm.div(".mb-3")[
+                htpy.label(".form-label", for_=prefix + name)[label],
+                _field(name, prefix + name, addresses),
+            ]
+            for label, name in fields
+        ),
+        htm.button(".btn.btn-primary", type="submit")["Propose"],
+    ]
 
 
 def _proposal_table(proposal: sql.GateConfig, before: sql.GateConfig | None, uid: str) -> htm.Element:
@@ -243,11 +276,39 @@ def _proposal_table(proposal: sql.GateConfig, before: sql.GateConfig | None, uid
                     htm.td[htm.code[getattr(before, name)] if before else "none"],
                     htm.td[htm.code[getattr(proposal, name)]],
                 ]
-                for label, name in _FIELDS
+                for label, name in _fields(proposal)
             ],
             htm.tr[htm.th["Current decisions"], htm.td(colspan="2")[_current_decisions(proposal)]],
             htm.tr[htm.th["Your decision"], htm.td(colspan="2")[_decision(proposal, uid, action)]],
         ],
+    ]
+
+
+def _request_tag_form(page: htm.Block, tag_gates: list[sql.GateConfig]) -> None:
+    minutes = int(gates.GO_TAG_WINDOW.total_seconds() // 60)
+    page.h2["Request a Go tag"]
+    page.p[
+        f"""Ask for approval to push a Go tag. Once {gates.THRESHOLD} active members of the repository's
+        release team approve it, the tag can be pushed to GitHub or gitbox until it appears, for at most
+        {minutes} minutes."""
+    ]
+    page.form(method="post", action=util.as_url(post.gates.request_tag))[
+        form.csrf_input(),
+        htm.div(".mb-3")[
+            htpy.label(".form-label", for_="repository_id")["Repository"],
+            htpy.select(".form-select", id="repository_id", name="repository_id", required=True)[
+                [htpy.option(value=str(gate.repository_id))[gate.repository] for gate in tag_gates]
+            ],
+        ],
+        htm.div(".mb-3")[
+            htpy.label(".form-label", for_="tag")["Tag"],
+            htpy.input(".form-control", id="tag", name="tag", placeholder="v1.2.3", required=True),
+        ],
+        htm.div(".mb-3")[
+            htpy.label(".form-label", for_="head_sha")["Full commit hash"],
+            htpy.input(".form-control", id="head_sha", name="head_sha", required=True),
+        ],
+        htm.button(".btn.btn-primary", type="submit")["Request"],
     ]
 
 
@@ -272,12 +333,13 @@ def _resolved(
 
 def _resolved_row(request: sql.GateRequest, gate: sql.GateConfig) -> htm.Element:
     run_url = f"https://github.com/{gate.repository}/actions/runs/{request.run_id}/attempts/{request.run_attempt}"
+    run = "Go tag" if gates.is_go_tag(request) else htm.a(href=run_url)[f"attempt {request.run_attempt}"]
     return htm.tr[
         htm.td(".text-break")[gate.repository],
         htm.td(".text-nowrap")[
             htm.a(href=util.as_url(details, request_id=request.id))[htm.code[request.ref.split("/", 2)[-1]]]
         ],
-        htm.td(".text-nowrap")[htm.a(href=run_url)[f"attempt {request.run_attempt}"]],
+        htm.td(".text-nowrap")[run],
         htm.td(".text-nowrap")[request.actor_asf_uid or "unknown"],
         htm.td(".text-break")[_current_decisions(request)],
         htm.td(".text-break")[request.status if request.decisions else "automatically rejected"],
@@ -298,22 +360,23 @@ def _table(request: sql.GateRequest, gate: sql.GateConfig, latest_sha: str | Non
         changes = htm.a(href=f"{github}/tree/{request.head_sha}")["Full tree"]
     else:
         changes = htm.a(href=f"{github}/compare/{latest_sha}..{request.head_sha}")["Since latest approved"]
+    links = [changes, " · ", htm.a(href=f"{github}/blob/{request.head_sha}/{gate.workflow}")["Workflow"]]
+    run_url = f"{github}/actions/runs/{request.run_id}/attempts/{request.run_attempt}"
+    run = htm.a(href=run_url)[f"{request.run_id} attempt {request.run_attempt}"]
     starter = f"{request.actor_asf_uid or 'unknown'} ({request.actor} on GitHub)"
+    if gates.is_go_tag(request):
+        links, run, starter = [changes], "None: a person pushes the Go tag once this is approved", request.actor
     decision_row = htm.tr[htm.th["Outcome"], htm.td[request.status if request.decisions else gates.STARTER_REFUSAL]]
     if request.status == sql.GateStatus.PENDING:
         decision = _decision(request, uid, util.as_url(post.gates.decide))
         decision_row = htm.tr[htm.th["Your decision"], htm.td[decision]]
-    run_url = f"{github}/actions/runs/{request.run_id}/attempts/{request.run_attempt}"
     return htm.table(".table.table-striped.table-bordered.align-middle.mb-5")[
         htpy.colgroup[htpy.col(".w-25"), htpy.col],
         htm.tbody[
             htm.tr[htm.th["Repository"], htm.td[gate.repository]],
             htm.tr[htm.th["Ref"], htm.td[htm.code[request.ref], " ", htm.code[request.head_sha]]],
-            htm.tr[
-                htm.th["Changes"],
-                htm.td[changes, " · ", htm.a(href=f"{github}/blob/{request.head_sha}/{gate.workflow}")["Workflow"]],
-            ],
-            htm.tr[htm.th["Run"], htm.td[htm.a(href=run_url)[f"{request.run_id} attempt {request.run_attempt}"]]],
+            htm.tr[htm.th["Changes"], htm.td[links]],
+            htm.tr[htm.th["Run"], htm.td[run]],
             htm.tr[htm.th["Started by ASF UID"], htm.td[starter]],
             htm.tr[htm.th["Current decisions"], htm.td[_current_decisions(request)]],
             decision_row,

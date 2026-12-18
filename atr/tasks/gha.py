@@ -32,6 +32,7 @@ import atr.models.sql as sql
 import atr.storage as storage
 import atr.tasks as tasks
 import atr.tasks.checks as checks
+import atr.tasks.task as task
 import atr.util as util
 
 _BASE_URL: Final[str] = "https://api.github.com/repos"
@@ -67,7 +68,9 @@ def dispatch_workflow_and_payload(
 
 @checks.with_model(args.GateDecision)
 async def gate_decision(task_args: args.GateDecision) -> None:
-    await gates.send_decision(task_args.request_id)
+    seconds = await gates.send_decision(task_args.request_id)
+    if seconds is not None:
+        raise task.DeferredError(seconds=seconds)
 
 
 @checks.with_model(args.WorkflowStatusCheck)

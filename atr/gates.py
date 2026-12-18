@@ -15,6 +15,8 @@
 # specific language governing permissions and limitations
 # under the License.
 
+import asyncio
+import datetime
 import hashlib
 import hmac
 import json
@@ -27,6 +29,7 @@ from typing import Any, Final
 
 import aiofiles
 import aiohttp
+import dulwich.refs as refs
 import jwt
 import quart
 import sqlalchemy.dialects.sqlite as sqlite
@@ -42,6 +45,8 @@ import atr.models.sql as sql
 import atr.util as util
 
 EVENTS: Final[tuple[str, ...]] = constants.GITHUB_TRUSTED_EVENTS
+GO_TAG: Final[str] = "go_tag"
+GO_TAG_WINDOW: Final = datetime.timedelta(hours=1)
 REF_TYPES: Final[dict[str, str]] = {"branch": "heads", "tag": "tags"}
 STARTER_REASON: Final[str] = "the starter is not a member of the repository's release team"
 STARTER_REFUSAL: Final[str] = f"Automatically rejected: {STARTER_REASON}"
@@ -51,6 +56,9 @@ THRESHOLD: Final[int] = 2
 _CALLBACK: Final = re.compile(
     r"https://api\.github\.com/repos/[^/]+/[^/]+/actions/runs/([0-9]+)/deployment_protection_rule"
 )
+_CHECK_NAME: Final = "ATR release"
+_CHECK_POLL_SECONDS: Final = 30
+_CHECK_POLL_TIMEOUT: Final = 120
 _HTTP_TIMEOUT: Final = aiohttp.ClientTimeout(total=30, connect=10)
 _PATTERN: Final = re.compile(r"(?:[^\[\]\\]|\[(?:0-9|a-z|A-Z|[A-Za-z0-9._])+\])+")
 _SHARED_REPOSITORY_PREFIXES: Final[dict[str, dict[str, str]]] = {
@@ -58,9 +66,11 @@ _SHARED_REPOSITORY_PREFIXES: Final[dict[str, dict[str, str]]] = {
 }
 
 
-async def active(data: db.Session, repository_id: int) -> sql.GateConfig | None:
+async def active(data: db.Session, repository_id: int, go_tag: bool = False) -> sql.GateConfig | None:
     via = sql.validate_instrumented_attribute
+    event = via(sql.GateConfig.event)
     query = data.gate_config(repository_id=repository_id, status=sql.GateStatus.APPROVED)
+    query = query.where((event == GO_TAG) if go_tag else (event != GO_TAG))
     return await query.order_by(via(sql.GateConfig.decided).desc()).limit(1).get()
 
 
@@ -69,10 +79,28 @@ async def eligible(committee_key: str, repository: str) -> set[str]:
     return {uid for uid in members if await ldap.is_active(uid)}
 
 
+def is_go_tag(row: sql.GateConfig | sql.GateRequest) -> bool:
+    if isinstance(row, sql.GateConfig):
+        return row.event == GO_TAG
+    return row.run_id is None
+
+
 async def lookup(repository: str) -> tuple[int, str]:
     token = await _installation_token(repository)
     found = await _github("GET", f"/repos/{repository}", token)
     return found["id"], found["full_name"]
+
+
+def notify(data: db.Session, gate_obj: sql.GateConfig, request: sql.GateRequest) -> None:
+    if not gate_obj.notify:
+        return
+    data.add(
+        sql.Task(
+            task_type=sql.TaskType.MESSAGE_SEND,
+            task_args=_notice(gate_obj, request).as_task_args(),
+            asf_uid=constants.SYSTEM_SERVICE_UID,
+        )
+    )
 
 
 def notify_addresses(committee: sql.Committee) -> list[str]:
@@ -102,12 +130,19 @@ def run_problem(gate_obj: sql.GateConfig, repository_id: int, run: dict[str, Any
     return None
 
 
-async def send_decision(request_id: int) -> None:
+async def send_decision(request_id: int) -> int | None:
     async with db.session() as data:
         request = await data.gate_request(id=request_id).demand(RuntimeError(f"Gate request {request_id} not found"))
-        gate_obj = await active(data, request.repository_id)
+        gate_obj = await active(data, request.repository_id, is_go_tag(request))
     if gate_obj is None:
         raise RuntimeError(f"No gate covers repository {request.repository_id}")
+    if request.run_id is None:
+        try:
+            async with asyncio.timeout(_CHECK_POLL_TIMEOUT):
+                return await _send_tag_decision(gate_obj, request)
+        except Exception as e:
+            log.warning(f"Retrying delivery of the decision on gate request {request_id}: {type(e).__name__} {e}")
+            return _CHECK_POLL_SECONDS
     if tally(request.decisions, await eligible(gate_obj.committee_key, gate_obj.repository)) != request.status:
         raise RuntimeError(f"The decision on gate request {request_id} no longer holds")
     token = await _installation_token(gate_obj.repository)
@@ -132,6 +167,24 @@ async def send_decision(request_id: int) -> None:
 def signature_valid(secret: str, body: bytes, header: str) -> bool:
     expected = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
     return hmac.compare_digest(expected, header)
+
+
+async def tag_problem(gate_obj: sql.GateConfig, tag: str, head_sha: str) -> str | None:
+    token = await _installation_token(gate_obj.repository)
+    try:
+        await _github("GET", f"/repos/{gate_obj.repository}/git/commits/{head_sha}", token)
+    except aiohttp.ClientResponseError as e:
+        if e.status != 404:
+            raise
+        return f"{head_sha} is not a commit in {gate_obj.repository}"
+    if await _tag_exists(token, gate_obj.repository, tag):
+        return f"The tag {tag} already exists in {gate_obj.repository}"
+    return None
+
+
+def tag_supported(tag: str, pattern: str) -> bool:
+    ref = refs.Ref(f"refs/tags/{tag}".encode())
+    return refs.check_ref_format(ref) and pathlib.PurePosixPath(tag).full_match(pattern)
 
 
 def tally(decisions: dict[str, bool], eligible_uids: set[str]) -> sql.GateStatus:
@@ -181,6 +234,14 @@ async def _installation_token(repository: str) -> str:
     return token["token"]
 
 
+async def _marks(token: str, repository: str, head_sha: str) -> list[int]:
+    query = urllib.parse.urlencode(
+        {"app_id": config.get().GITHUB_APP_ID, "check_name": _CHECK_NAME, "filter": "all", "per_page": 100}
+    )
+    found = await _github("GET", f"/repos/{repository}/commits/{head_sha}/check-runs?{query}", token)
+    return [run["id"] for run in found["check_runs"] if run["conclusion"] == "success"]
+
+
 async def _may_start(gate_obj: sql.GateConfig, asf_uid: str | None) -> bool:
     if asf_uid is None:
         return False
@@ -191,6 +252,14 @@ async def _may_start(gate_obj: sql.GateConfig, asf_uid: str | None) -> bool:
 
 
 def _notice(gate_obj: sql.GateConfig, request: sql.GateRequest) -> args.Send:
+    if is_go_tag(request):
+        return _notice_send(
+            f"Approval needed: {gate_obj.repository} {request.ref}",
+            f"A member of the release team asked ATR to allow the Go tag\n\n  {request.ref}\n\nin\n\n"
+            f"  {gate_obj.repository}\n\nonce {THRESHOLD} members of its release team approve it in ATR.\n\n"
+            f"Commit: {request.head_sha}\n\nReview it at:\n\n  {util.absolute_url('/gates')}\n",
+            gate_obj.notify,
+        )
     run_url = f"https://github.com/{gate_obj.repository}/actions/runs/{request.run_id}/attempts/{request.run_attempt}"
     subject = "Approval needed"
     opening = "GitHub is holding a run of"
@@ -199,15 +268,23 @@ def _notice(gate_obj: sql.GateConfig, request: sql.GateRequest) -> args.Send:
         subject = "Automatically rejected"
         opening = "ATR automatically rejected a run of"
         closing = f"because {STARTER_REASON}."
-    return args.Send(
-        email_sender=mail.NOREPLY_EMAIL_ADDRESS,
-        email_to=gate_obj.notify,
-        subject=f"{subject}: {gate_obj.repository} {request.ref}",
-        body=(
+    return _notice_send(
+        f"{subject}: {gate_obj.repository} {request.ref}",
+        (
             f"{opening}\n\n  {gate_obj.workflow}\n\nin\n\n  {gate_obj.repository}\n\n{closing}\n\n"
             f"Ref: {request.ref}\nCommit: {request.head_sha}\nStarted by: {request.actor} on GitHub\nRun: {run_url}\n\n"
             f"Review it at:\n\n  {util.absolute_url('/gates')}\n"
         ),
+        gate_obj.notify,
+    )
+
+
+def _notice_send(subject: str, body: str, email_to: str) -> args.Send:
+    return args.Send(
+        email_sender=mail.NOREPLY_EMAIL_ADDRESS,
+        email_to=email_to,
+        subject=subject,
+        body=body,
         in_reply_to=None,
         footer_category=mail.MailFooterCategory.AUTO,
     )
@@ -253,14 +330,8 @@ async def _record(payload: dict[str, Any]) -> None:
             .returning(sql.GateRequest)
         )
         request = inserted.scalar_one_or_none()
-        if (request is not None) and gate_obj.notify:
-            data.add(
-                sql.Task(
-                    task_type=sql.TaskType.MESSAGE_SEND,
-                    task_args=_notice(gate_obj, request).as_task_args(),
-                    asf_uid=constants.SYSTEM_SERVICE_UID,
-                )
-            )
+        if request is not None:
+            notify(data, gate_obj, request)
         await data.commit()
     if not allowed:
         await _review(token, gate_obj, run_id, "rejected", STARTER_REFUSAL)
@@ -282,3 +353,38 @@ async def _ref_problem(token: str, gate_obj: sql.GateConfig, run: dict[str, Any]
 async def _review(token: str, gate_obj: sql.GateConfig, run_id: int, state: str, comment: str) -> None:
     body = {"environment_name": gate_obj.environment, "state": state, "comment": comment}
     await _github("POST", f"/repos/{gate_obj.repository}/actions/runs/{run_id}/deployment_protection_rule", token, body)
+
+
+async def _send_tag_decision(gate_obj: sql.GateConfig, request: sql.GateRequest) -> int | None:
+    if (request.status != sql.GateStatus.APPROVED) or (request.decided is None):
+        return None
+    repository, tag = gate_obj.repository, request.ref.removeprefix("refs/tags/")
+    token = await _installation_token(repository)
+    expired = datetime.datetime.now(datetime.UTC) >= (request.decided + GO_TAG_WINDOW)
+    if expired or await _tag_exists(token, repository, tag):
+        await _withdraw(token, repository, request.head_sha)
+        return None
+    eligible_uids = await eligible(gate_obj.committee_key, repository)
+    if (tally(request.decisions, eligible_uids) != request.status) or (not tag_supported(tag, gate_obj.ref_pattern)):
+        await _withdraw(token, repository, request.head_sha)
+        log.warning(f"Withdrew gate request {request.id}, which no longer passes the gate")
+        return None
+    if not await _marks(token, repository, request.head_sha):
+        body = {"name": _CHECK_NAME, "head_sha": request.head_sha, "conclusion": "success"}
+        await _github("POST", f"/repos/{repository}/check-runs", token, body)
+    return _CHECK_POLL_SECONDS
+
+
+async def _tag_exists(token: str, repository: str, tag: str) -> bool:
+    try:
+        await _github("GET", f"/repos/{repository}/git/ref/tags/{urllib.parse.quote(tag)}", token)
+    except aiohttp.ClientResponseError as e:
+        if e.status != 404:
+            raise
+        return False
+    return True
+
+
+async def _withdraw(token: str, repository: str, head_sha: str) -> None:
+    for check_id in await _marks(token, repository, head_sha):
+        await _github("PATCH", f"/repos/{repository}/check-runs/{check_id}", token, {"conclusion": "failure"})

@@ -51,8 +51,26 @@ _GATE = sql.GateConfig(
     ref_pattern="v[0-9]*",
     notify="dev@tooling.apache.org",
 )
+_GO_GATE: Final = sql.GateConfig(
+    repository_id=1,
+    repository="o/r",
+    committee_key="tooling",
+    environment="",
+    workflow="",
+    event=gates.GO_TAG,
+    ref_type="tag",
+    ref_pattern="v*",
+    notify="dev@tooling.apache.org",
+    status=sql.GateStatus.APPROVED,
+)
 _RUN = {"repository": {"id": 1}, "path": ".github/workflows/publish.yml", "event": "push", "head_branch": "v0.0.1"}
 _HEAD_SHA: Final = "0123456789abcdef0123456789abcdef01234567"
+_GRANT: Final = (
+    "POST",
+    "/repos/o/r/check-runs",
+    {"name": "ATR release", "head_sha": _HEAD_SHA, "conclusion": "success"},
+)
+_WITHDRAW: Final = ("PATCH", "/repos/o/r/check-runs/7", {"conclusion": "failure"})
 _CANDIDATE: Final = sql.ReleasePhase.RELEASE_CANDIDATE
 _PREVIEW: Final = sql.ReleasePhase.RELEASE_PREVIEW
 
@@ -168,6 +186,37 @@ async def test_eligible(monkeypatch: pytest.MonkeyPatch) -> None:
     assert await gates.eligible("tooling", "apache/infrastructure-asfquart") == {"a", "b", "c"}
 
 
+async def test_go_tag_request_needs_two_approvals(
+    sqlite_sessionmaker: sqlalchemy.ext.asyncio.async_sessionmaker[db.Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(gates, "eligible", mock.AsyncMock(return_value={"alice", "bob"}))
+    monkeypatch.setattr(gates, "tag_problem", mock.AsyncMock(return_value=None))
+    session = types.SimpleNamespace(uid="alice", admin_uid=None, mfa=True)
+    monkeypatch.setattr(sessions, "read", mock.AsyncMock(return_value=session))
+    write = types.SimpleNamespace(authorisation=types.SimpleNamespace(is_asfquart_session=True))
+    async with sqlite_sessionmaker() as data:
+        data.add(
+            sql.GateConfig(**{**_GO_GATE.model_dump(), "decided": datetime.datetime(2026, 12, 18, tzinfo=datetime.UTC)})
+        )
+        await data.commit()
+        alice = writers.gates.FoundationCommitter(
+            write, types.SimpleNamespace(asf_uid="alice", append_to_audit_log=mock.Mock()), data
+        )
+        with pytest.raises(storage.AccessError, match="does not match"):
+            await alice.request_tag(1, "1.2.3", _HEAD_SHA)
+        await alice.request_tag(1, "v1.2.3", _HEAD_SHA)
+        request = await data.gate_request(ref="refs/tags/v1.2.3").demand(RuntimeError("No request"))
+        assert request.run_id is None
+        assert await alice.decide(request.id, True) == sql.GateStatus.PENDING
+        session.uid = "bob"
+        bob = writers.gates.FoundationCommitter(
+            write, types.SimpleNamespace(asf_uid="bob", append_to_audit_log=mock.Mock()), data
+        )
+        assert await bob.decide(request.id, True) == sql.GateStatus.APPROVED
+        tasks = await data.task().all()
+    assert [task.task_type for task in tasks] == [sql.TaskType.MESSAGE_SEND, sql.TaskType.GATE_DECISION]
+
+
 async def test_may_start(monkeypatch: pytest.MonkeyPatch) -> None:
     eligible = mock.AsyncMock(return_value={"member"})
     monkeypatch.setattr(gates, "eligible", eligible)
@@ -225,11 +274,63 @@ def test_run_problem() -> None:
     assert gates.run_problem(_GATE, 1, {**_RUN, "head_branch": "evil/v0.0.1"}) is not None
 
 
+@pytest.mark.parametrize(
+    ("status", "age", "tag_exists", "marks", "team", "seconds", "calls"),
+    [
+        (sql.GateStatus.APPROVED, 0, False, [], {"alice", "bob"}, 30, [_GRANT]),
+        (sql.GateStatus.APPROVED, 0, False, [7], {"alice", "bob"}, 30, []),
+        (sql.GateStatus.APPROVED, 0, True, [7], {"alice", "bob"}, None, [_WITHDRAW]),
+        (sql.GateStatus.APPROVED, 2, False, [7], {"alice", "bob"}, None, [_WITHDRAW]),
+        (sql.GateStatus.APPROVED, 0, False, [7], {"alice"}, None, [_WITHDRAW]),
+        (sql.GateStatus.REJECTED, 0, False, [], {"alice", "bob"}, None, []),
+    ],
+)
+async def test_send_tag_decision(
+    monkeypatch: pytest.MonkeyPatch,
+    status: sql.GateStatus,
+    age: int,
+    tag_exists: bool,
+    marks: list[int],
+    team: set[str],
+    seconds: int | None,
+    calls: list[tuple[str, str, dict[str, str]]],
+) -> None:
+    github = mock.AsyncMock()
+    monkeypatch.setattr(gates, "_github", github)
+    monkeypatch.setattr(gates, "_installation_token", mock.AsyncMock(return_value="token"))
+    monkeypatch.setattr(gates, "_marks", mock.AsyncMock(return_value=marks))
+    monkeypatch.setattr(gates, "_tag_exists", mock.AsyncMock(return_value=tag_exists))
+    monkeypatch.setattr(gates, "eligible", mock.AsyncMock(return_value=team))
+    request = sql.GateRequest(
+        id=1,
+        repository_id=1,
+        head_sha=_HEAD_SHA,
+        ref="refs/tags/v1.2.3",
+        actor="alice",
+        status=status,
+        decisions={"alice": True, "bob": status == sql.GateStatus.APPROVED},
+        decided=datetime.datetime.now(datetime.UTC) - datetime.timedelta(hours=age),
+    )
+    assert await gates._send_tag_decision(_GO_GATE, request) == seconds
+    assert [(call.args[0], call.args[1], call.args[3]) for call in github.call_args_list] == calls
+
+
 def test_signature_valid() -> None:
     header = "sha256=dc46983557fea127b43af721467eb9b3fde2338fe3e14f51952aa8478c13d355"
     assert gates.signature_valid("secret", b"body", header)
     assert not gates.signature_valid("secret", b"other", header)
     assert not gates.signature_valid("secret", b"body", "")
+
+
+def test_tag_supported() -> None:
+    assert gates.tag_supported("v1.2.3", "v*")
+    assert gates.tag_supported("sdks/v2.69.0", "sdks/v*")
+    assert not gates.tag_supported("1.2.3", "v*")
+    assert not gates.tag_supported("../v1.2.3", "**/v*")
+    assert not gates.tag_supported("sdks//v2.69.0", "sdks/v*")
+    assert not gates.tag_supported("v1.2.3\n", "v*")
+    assert not gates.tag_supported("v1..2", "v*")
+    assert not gates.tag_supported("v1 2", "v*")
 
 
 def test_team() -> None:

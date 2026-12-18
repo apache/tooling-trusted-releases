@@ -15,14 +15,17 @@
 # specific language governing permissions and limitations
 # under the License.
 
-from typing import Literal
+from typing import Final, Literal
 
 import quart
 
 import atr.blueprints.post as post
+import atr.gates as gates
 import atr.get as get
 import atr.storage as storage
 import atr.web as web
+
+_GO_TAG_FIELDS: Final = ("repository", "committee_key", "ref_pattern", "notify")
 
 
 @post.typed
@@ -53,12 +56,29 @@ async def propose(session: web.Committer, _gates_propose: Literal["gates/propose
     form_data = await quart.request.form
     fields = ("repository", "committee_key", "environment", "workflow", "event", "ref_type", "ref_pattern", "notify")
     values = [form_data.get(name, "").strip() for name in fields]
-    if not all(values):
+    required = _GO_TAG_FIELDS if (form_data.get("event") == gates.GO_TAG) else fields
+    if not all(form_data.get(name, "").strip() for name in required):
         quart.abort(400, description="Every field of a gate is required")
     async with storage.write(session) as write:
         await write.as_foundation_committer().gates.propose(*values)
     await quart.flash("Your proposal is recorded, with your approval.", "success")
     return await session.redirect(get.gates.config)
+
+
+@post.typed
+async def request_tag(session: web.Committer, _gates_request_tag: Literal["gates/request-tag"]) -> web.WerkzeugResponse:
+    form_data = await quart.request.form
+    repository_id = form_data.get("repository_id", "")
+    tag, head_sha = form_data.get("tag", "").strip(), form_data.get("head_sha", "").strip()
+    if (not repository_id.isdecimal()) or (not tag) or (not head_sha):
+        quart.abort(400, description="Invalid Go tag request")
+    try:
+        async with storage.write(session) as write:
+            await write.as_foundation_committer().gates.request_tag(int(repository_id), tag, head_sha)
+    except storage.AccessError as e:
+        return await session.redirect(get.gates.index, error=str(e))
+    await quart.flash(f"Your request is recorded. It needs {gates.THRESHOLD} approvals.", "success")
+    return await session.redirect(get.gates.index)
 
 
 async def _decision() -> tuple[int, bool]:
