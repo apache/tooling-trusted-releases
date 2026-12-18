@@ -17,11 +17,11 @@
 
 ## Introduction
 
-The Database dashboard lets you look at the data ATR has stored directly, and run checks to look for problems. Open it from **Admin > Database**.
+The Database dashboard lets you review the data ATR has stored directly, and run checks to look for problems. Open it from **Admin > Database**.
 
 ## Data browser
 
-Lets you browse any table, to see stored data the rest of the UI doesn't display. Searching matches any part of any column, and `column:value` matches one column exactly. Deleted rows are included, and token and session hashes are hidden.
+Lets you browse any table to see stored data the rest of the UI doesn't display. Searching matches any part of any column, and `column:value` matches one column exactly. Deleted rows are included, and token and session hashes are hidden.
 
 ## Consistency
 
@@ -40,6 +40,6 @@ Compares the stored OpenPGP keys with what ATR records about them, in two parts:
 
 ## Update keys
 
-Re-imports every committee's keys from their KEYS files. The tab shows the output of the last run.
+Re-imports every committee's keys from their KEYS files. The tab shows the output of the most recent run.
 
 This isn't available in production, as re-importing would overwrite every committee's published KEYS file.
