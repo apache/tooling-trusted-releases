@@ -36,6 +36,7 @@ import atr.storage.writers.policy as policy_writer
 import atr.util as util
 
 _COMMITTEE_DEV_LISTS = interaction.committee_dev_lists
+_PODLINGS_XML = '<podlings><podling name="Amoro" status="current" resource="amoro" /></podlings>'
 
 
 @pytest.fixture
@@ -134,11 +135,10 @@ async def test_metadata_refresh_updates_roster_and_lists(data, monkeypatch, avai
     feeds = {
         "get_ldap_projects_data": apache.LDAPProjectsData.model_validate(ldap_raw),
         "get_people_data": apache.LDAPPeopleData(people_count=0, people={}),
-        "get_current_podlings_data": apache.PodlingsData.model_validate(_fixture("podlings")),
+        "get_podlings_data": apache.parse_podlings(_PODLINGS_XML),
         "get_whimsy_committee_data": apache.WhimsyCommitteeData.model_validate(whimsy_raw),
         "get_committee_data": {},
         "get_retired_committee_data": apache.RetiredCommitteeData.model_validate(_fixture("retired_committees")),
-        "get_whimsy_podlings_data": apache.WhimsyPodlingsData.model_validate(_fixture("whimsy_podlings")),
     }
     for name, result in feeds.items():
         monkeypatch.setattr(apache, name, mock.AsyncMock(return_value=result))

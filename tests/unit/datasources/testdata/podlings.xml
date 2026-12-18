@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?xml-stylesheet href="podlings.xsl" type="text/xsl"?>
+<!--
+  Licensed to the Apache Software Foundation (ASF) under one
+  or more contributor license agreements.  See the NOTICE file
+  distributed with this work for additional information
+  regarding copyright ownership.  The ASF licenses this file
+  to you under the Apache License, Version 2.0 (the
+  "License"); you may not use this file except in compliance
+  with the License.  You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing,
+  software distributed under the License is distributed on an
+  "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+  KIND, either express or implied.  See the License for the
+  specific language governing permissions and limitations
+  under the License.
+-->
+<!DOCTYPE podlings PUBLIC "podlings" "https://svn.apache.org/repos/asf/incubator/public/trunk/content/podlings.dtd">
+<podlings>
+    <podling name="Amoro" status="current" resource="amoro" sponsor="Incubator" startdate="2024-03-11">
+        <description>A lakehouse management system.</description>
+        <champion availid="champion">A Champion</champion>
+        <mentors>
+            <mentor username="mentor">A Mentor</mentor>
+        </mentors>
+    </podling>
+    <podling name="Open Climate Workbench" status="current" resource="climate" sponsor="Incubator"
+        startdate="2013-02-08">
+        <description>Climate model evaluation.</description>
+    </podling>
+    <podling name="Hivemall" status="retired" resource="hivemall" sponsor="Incubator"
+        startdate="2016-09-13" enddate="2022-09-01">
+        <description>Scalable machine learning library.</description>
+    </podling>
+    <podling name="Omid" status="graduated" resource="omid" sponsor="Incubator"
+        startdate="2016-03-28" enddate="2019-11-15">
+        <description>Transactions on top of HBase.</description>
+        <resolution link="Phoenix Omid" url="https://phoenix.apache.org/omid.html" />
+    </podling>
+    <podling name="Asyncband" status="graduated" resource="asyncband" sponsor="Incubator"
+        startdate="2025-01-20" enddate="2026-12-15">
+        <description>An asynchronous messaging framework.</description>
+        <resolution tlp="true" />
+    </podling>
+</podlings>

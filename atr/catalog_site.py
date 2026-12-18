@@ -1352,7 +1352,12 @@ async def _write_index_pages(data: db.Session, site_dir: safe.StatePath, committ
         elif committee.key == _ATTIC_COMMITTEE_KEY:
             attic = committee
         elif committee.is_podling:
-            (retired_podlings if committee.is_archived else current_podlings).append(committee)
+            if not committee.is_archived:
+                current_podlings.append(committee)
+            elif committee.projects:
+                # A podling that graduated into another project handed its projects over, so one
+                # with none left didn't retire
+                retired_podlings.append(committee)
         elif committee.is_archived:
             # Retirement is the committee's own flag - a new PMC with no project yet is still current
             retired_committees.append(committee)

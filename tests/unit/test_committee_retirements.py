@@ -38,17 +38,12 @@ RETIRED_COMMITTEES = apache.RetiredCommitteeData.model_validate(
     }
 )
 
-WHIMSY_PODLINGS = apache.WhimsyPodlingsData.model_validate(
-    {
-        "last_updated": "2026-08-25 12:00:00 UTC",
-        "podling_count": 2,
-        "status_counts": {"current": 1, "retired": 1},
-        "podling": {
-            "amoro": {"name": "Amoro", "status": "current"},
-            "hivemall": {"name": "Hivemall", "status": "retired", "enddate": "2022-09-01"},
-        },
-    }
-)
+PODLINGS = {
+    podling.key: podling
+    for podling in apache.parse_podlings(
+        '<podlings><podling name="Hivemall" status="retired" resource="hivemall" enddate="2022-09-01" /></podlings>'
+    )
+}
 
 
 def _data_with(committees: list[sql.Committee]) -> mock.MagicMock:
@@ -67,7 +62,7 @@ async def test_update_retirements_archives_and_restores() -> None:
     java = sql.Committee(key="java")
     data = _data_with([abdera, hivemall, sourcelume, java])
 
-    updated = await apache._update_retirements(data, {"sourcelume"}, RETIRED_COMMITTEES, WHIMSY_PODLINGS)
+    updated = await apache._update_retirements(data, {"sourcelume"}, RETIRED_COMMITTEES, PODLINGS)
 
     assert updated == 3
     assert abdera.is_archived is True
@@ -84,8 +79,20 @@ async def test_update_retirements_is_idempotent() -> None:
     abdera = sql.Committee(key="abdera")
     data = _data_with([abdera])
 
-    first = await apache._update_retirements(data, set(), RETIRED_COMMITTEES, WHIMSY_PODLINGS)
-    second = await apache._update_retirements(data, set(), RETIRED_COMMITTEES, WHIMSY_PODLINGS)
+    first = await apache._update_retirements(data, set(), RETIRED_COMMITTEES, PODLINGS)
+    second = await apache._update_retirements(data, set(), RETIRED_COMMITTEES, PODLINGS)
 
     assert first == 1
     assert second == 0
+
+
+@pytest.mark.asyncio
+async def test_update_retirements_leaves_graduated_podlings_alone() -> None:
+    # Graduated podlings aren't retired here, even though podlings.xml no longer lists them as current
+    podling = sql.Committee(key="omid", is_podling=True)
+    data = _data_with([podling])
+
+    updated = await apache._update_retirements(data, set(), RETIRED_COMMITTEES, PODLINGS)
+
+    assert updated == 0
+    assert podling.is_archived is False

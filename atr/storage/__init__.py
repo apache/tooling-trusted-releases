@@ -414,6 +414,14 @@ class WriteAsJwtMintService(WriteAsSystemService):
         self.tokens_issue_system_jwt = admin.tokens.issue_system_jwt
 
 
+class WriteAsPodlingRenameService(WriteAsSystemService):
+    def __init__(self, write: Write, data: db.Session):
+        super().__init__(write, data)
+        admin = WriteAsFoundationAdmin(write, data)
+        self.catalogue_move_project = admin.catalogue.move_project
+        self.catalogue_rename_project = admin.catalogue.rename_project
+
+
 class WriteAsReleaseFinaliseService(WriteAsSystemService):
     def __init__(self, write: Write, data: db.Session):
         super().__init__(write, data)

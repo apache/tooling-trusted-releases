@@ -33,6 +33,8 @@ class UpdateError(Exception):
 async def update(task_args: args.Update) -> results.Results | None:
     """Update metadata from remote data sources."""
     log.info(f"Starting metadata update for user {task_args.asf_uid}")
+    # The next run is scheduled first, so a failed fetch doesn't end the daily update until a restart
+    await tasks.schedule_next(task_args.asf_uid, task_args.next_schedule_seconds, tasks.metadata_update)
 
     try:
         added_count, updated_count = await apache.update_metadata()
@@ -40,8 +42,6 @@ async def update(task_args: args.Update) -> results.Results | None:
         log.info(
             f"Metadata update completed successfully: added {added_count}, updated {updated_count}",
         )
-
-        await tasks.schedule_next(task_args.asf_uid, task_args.next_schedule_seconds, tasks.metadata_update)
 
         return results.MetadataUpdate(
             kind="metadata_update",
