@@ -127,3 +127,91 @@ to all source archives, or prefix with `/` and an archive filename glob to targe
 ```
 
 RAT excludes and check-result ignores are configured separately.
+
+### Converting a .rat-excludes file to lightweight excludes
+
+The lightweight check doesn't read `.rat-excludes`. If your archive has one and you want the
+lightweight check to skip the same files, convert it with `scripts/rat_excludes_to_lightweight.py`
+and paste the output into **Lightweight Exclusions**:
+
+```shell
+uv run python3 scripts/rat_excludes_to_lightweight.py apache-example-1.0-src.tar.gz
+```
+
+The tool reads the archive without unpacking it (`.tar.gz`, `.tgz`, `.tar.bz2`, `.tar.xz`, `.tar` or
+`.zip`), finds its single `.rat-excludes` file and prints one lightweight pattern per line. Warnings
+and notes go to standard error, so you can redirect the patterns to a file. The tool has no
+dependencies outside the Python standard library, so you can also copy
+`atr/rat_excludes_lightweight.py` and run it with `python3` on its own.
+
+You can also give it a `.rat-excludes` file instead of an archive. The patterns then match any
+archive whose top-level folder holds the file. Use these options to control the anchor:
+
+* `--archive-name`: the archive filename to match. Use a glob such as `apache-example-*-src.tar.gz`
+  so the patterns still match the next release.
+* `--directory`: the folder inside the archive that holds `.rat-excludes`, such as
+  `apache-example-*`.
+* `--strict`: exit with status 2 if any line couldn't be converted.
+
+#### How the conversion works
+
+RAT and the lightweight check read patterns differently, so the tool can't copy lines across
+unchanged:
+
+* RAT patterns are Ant-style globs that apply from the folder holding `.rat-excludes`, its scan root.
+  `dist` and `dev/*` only match at that level. Only `**/` matches at any depth.
+* `*` doesn't cross `/`, but `**` does. `?` matches one character. A pattern ending in `/` means that
+  folder and everything in it. `\` is a path separator, and a leading `/` means the scan root.
+* RAT patterns are globs, not regular expressions. `.*json` means a dotfile ending in `json` in the
+  scan root, not every JSON file.
+* When RAT excludes a folder, it skips everything inside it. A lightweight pattern without `/**`
+  matches only that exact path, never the files inside it.
+
+So each RAT pattern becomes two lightweight patterns, anchored at the archive and the scan root.
+For example, for `apache-example-1.0-src.tar.gz` with `.rat-excludes` in `apache-example-1.0/`, the
+line `dev/*` becomes:
+
+```text
+/apache-example-1.0-src.tar.gz/apache-example-1.0/dev/*
+/apache-example-1.0-src.tar.gz/apache-example-1.0/dev/*/**
+```
+
+The first pattern matches the files in `dev/`. The second matches everything under its subfolders,
+which RAT skips because it doesn't go into excluded folders. Adding `**/` in front of every pattern
+instead would exclude far more than RAT does: `dev/*` would then match every `dev` folder in the
+archive.
+
+Blank lines and comments are dropped. A comment is a line starting with `#`, `##`, `//`, `/*` or
+`/**`, after any leading whitespace.
+
+#### Limitations
+
+The tool reports each of these when it runs. A **warning** means a line produced no pattern, so the
+lightweight check will still check files that RAT skips. A **note** is for information only.
+
+* **Regular expressions**: `%regex[...]` lines aren't converted (warning). Lightweight exclusions
+  only support glob patterns, so write a glob by hand that covers the same files.
+* **Negations**: lines starting with `!` aren't converted (warning). In RAT, once a file is
+  explicitly included, no other pattern can exclude it. Lightweight exclusions can't express that.
+* **Square brackets**: lines containing `[` aren't converted (warning). RAT matches `[` literally,
+  but the lightweight check reads it as the start of a character class. For the same reason, the
+  archive name and folder can't contain `[`.
+* **Parent folders**: lines containing `..` aren't converted (warning), because they point outside
+  the scan root.
+* **The scan root itself**: a pattern that names only the scan root, such as `.`, isn't converted
+  (warning).
+* **Lines starting with `/*`**: RAT reads `/*.txt` or `/**/generated/**` as a comment, so they
+  exclude nothing in RAT. The tool doesn't convert them either, and warns, because they look like
+  patterns. Remove the leading `/` if you meant them as patterns, in `.rat-excludes` as well.
+* **Patterns that exclude everything**: `**`, `/` or `./` exclude every file in the scan root. They
+  are converted, with a note.
+* **Version numbers**: the patterns contain the archive filename and folder in full, which usually
+  include the version. The tool adds a note to rerun it with `--archive-name` and `--directory`
+  globs, so the patterns still match the next release.
+* **RAT's default excludes**: RAT's built-in excludes, such as version control and build folders,
+  aren't in `.rat-excludes`, so they aren't converted (note). The lightweight check has its own
+  [automatically excluded patterns](#automatically-excluded-patterns).
+* **One file per archive**: like RAT, the tool refuses an archive with more than one `.rat-excludes`
+  file, and reports an error if it finds none. A `.rat-excludes` larger than 64 KiB is refused.
+* **Files outside the scan root**: patterns only match inside the folder holding `.rat-excludes`. RAT
+  refuses to run when files exist outside that folder, but the lightweight check still checks them.
