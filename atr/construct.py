@@ -59,7 +59,7 @@ _TEMPLATE_LABELS: Final[dict[TemplateKind, str]] = {
 # Still substituted in templates that use them, and no longer offered to people writing a template
 _UNLISTED_VARIABLE_NAMES: Final[frozenset[str]] = frozenset({"COMMIT_PARAGRAPH"})
 # A template that uses one of these needs the release to have a value for it
-_VALUE_REQUIRED: Final[frozenset[str]] = frozenset({"COMMIT", "STAGING_REPOSITORIES", "TAG"})
+_VALUE_REQUIRED: Final[frozenset[str]] = frozenset({"COMMIT", "STAGING_REPOSITORIES", "TAG", "TRACKING_URL"})
 _AUTOMATIC_VOTE_INSTRUCTIONS: Final[str] = (
     "Please vote on ATR at the URL above. Binding votes must be cast in ATR. Cast a non-binding vote in ATR"
     " if you want it included in the automatic decision."
@@ -165,6 +165,7 @@ class _VoteValues(TypedDict):
     REVISION: str
     STAGING_REPOSITORIES: str
     TAG: str
+    TRACKING_URL: str
     VERSION: str
     VOTE_INSTRUCTIONS: str
     YOUR_ASF_ID: str
@@ -212,6 +213,7 @@ TEMPLATE_DESCRIPTIONS: Final[dict[str, str]] = {
         " There must be at least one if the template uses this"
     ),
     "TAG": "Revision tag, which the revision must have if the template uses this",
+    "TRACKING_URL": "URL where the project tracks the release, which the release must have if the template uses this",
     "VERSION": "Version name",
     "VOTE_ENDS_UTC": "Vote end date and time in UTC",
     "VOTE_INSTRUCTIONS": "How to cast a vote, according to the vote mode",
@@ -689,6 +691,7 @@ async def start_vote_subject_and_body(
         "REVISION": revision_number,
         "STAGING_REPOSITORIES": "\n".join(staging_repositories),
         "TAG": revision_tag,
+        "TRACKING_URL": release.tracking_url or "",
         "VERSION": str(options.version_key),
         "VOTE_INSTRUCTIONS": _vote_instructions(release, committee),
         "YOUR_ASF_ID": options.asfuid,

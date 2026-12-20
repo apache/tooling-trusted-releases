@@ -1888,6 +1888,33 @@ async def release_store(
 
 @api.typed(
     auth_scheme=api_auth.Auth.BEARER,
+    response=(models.api.ReleaseTrackingResults, 200),
+)
+async def release_tracking(
+    _release_tracking: Literal["release/tracking"],
+    data: models.api.ReleaseTrackingArgs,
+) -> DictResponse:
+    """
+    URL: POST /release/tracking
+
+    Record the URL of a page where the project tracks a draft, such as an
+    issue that lists what needs testing. Vote email templates can include it
+    as `{{TRACKING_URL}}`. Give no URL to clear it.
+    """
+    try:
+        async with storage.write(_jwt_asf_uid()) as write:
+            wacp = await write.as_project_committee_participant(data.project)
+            release = await wacp.release.set_tracking_url(data.project, data.version, data.url)
+    except storage.AccessError as e:
+        raise _http_exception_from_storage_access_error(e) from e
+    return models.api.ReleaseTrackingResults(
+        endpoint="/release/tracking",
+        release=release,
+    ).model_dump(mode="json"), 200
+
+
+@api.typed(
+    auth_scheme=api_auth.Auth.BEARER,
     response=(models.api.ReleaseUploadResults, 201),
 )
 async def release_upload(
@@ -2386,7 +2413,8 @@ async def vote_start(
 
     If the subject or body is omitted, it is rendered from the project vote
     email templates. The request is refused if a template uses `{{COMMIT}}`,
-    `{{TAG}}` or `{{STAGING_REPOSITORIES}}` and the release has no value for it.
+    `{{TAG}}`, `{{STAGING_REPOSITORIES}}` or `{{TRACKING_URL}}` and the release
+    has no value for it.
     """
     asf_uid = _jwt_asf_uid()
 

@@ -188,9 +188,13 @@ project with several GitHub repositories, where each source archive is declared 
 the commit they share. If they differ, it is the repository and commit of each, one per line, so
 put the variable on a line of its own.
 
-Three variables need the release to have a value: `{{COMMIT}}`, `{{TAG}}`, and
-`{{STAGING_REPOSITORIES}}`. If a template uses one and the release has no source commit, tag, or
-staging repository, then:
+`{{TRACKING_URL}}` is a page where the project tracks the release, such as an issue that lists the
+changes that need testing. It is set on a draft with `POST /api/release/tracking`, and is not
+otherwise used by ATR.
+
+Four variables need the release to have a value: `{{COMMIT}}`, `{{TAG}}`,
+`{{STAGING_REPOSITORIES}}`, and `{{TRACKING_URL}}`. If a template uses one and the release has no
+source commit, tag, staging repository, or tracking URL, then:
 
 * the start vote and announce pages say so above the email, which has nothing where the variable
   was, so that whoever is sending it can correct it first

@@ -233,6 +233,7 @@ async def test_start_vote_subject_and_body_renders_defaults(
         project=project,
         commit_hash=commit_hash,
         effective_vote_mode=sql.VoteMode.TRUSTED,
+        tracking_url=None,
     )
     revision = SimpleNamespace(number="1", tag=None)
 
@@ -284,6 +285,7 @@ async def test_start_vote_body_renders_commit_variables(monkeypatch) -> None:
         project=project,
         commit_hash=commit_hash,
         effective_vote_mode=sql.VoteMode.TRUSTED,
+        tracking_url=None,
     )
     revision = SimpleNamespace(number="1", tag=None)
 
@@ -335,6 +337,27 @@ async def test_start_vote_is_refused_when_a_required_variable_has_no_value(monke
     assert str(refused.value) == (
         "The following template variables have no value to substitute: COMMIT, STAGING_REPOSITORIES, TAG"
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("tracking_url", "expected_body", "expected_missing"),
+    [
+        ("https://github.com/apache/example/issues/1", "Testing: https://github.com/apache/example/issues/1", []),
+        (None, "Testing: ", ["TRACKING_URL"]),
+    ],
+)
+async def test_start_vote_body_renders_tracking_url(
+    monkeypatch, tracking_url: str | None, expected_body: str, expected_missing: list[str]
+) -> None:
+    missing: list[str] = []
+
+    _subject, body = await _second_round_start_vote_subject_and_body(
+        monkeypatch, "", "Testing: {{TRACKING_URL}}", missing, tracking_url=tracking_url
+    )
+
+    assert body == expected_body
+    assert missing == expected_missing
 
 
 @pytest.mark.asyncio
@@ -417,6 +440,7 @@ async def test_start_vote_body_lists_staging_repositories(monkeypatch) -> None:
         project=project,
         commit_hash=None,
         effective_vote_mode=sql.VoteMode.TRUSTED,
+        tracking_url=None,
     )
     session = MockDBSession(release, SimpleNamespace(number="1", tag=None))
     session.distributions = [
@@ -519,6 +543,7 @@ async def _second_round_start_vote_subject_and_body(
     missing: list[str] | None = None,
     vote_mode: sql.VoteMode = sql.VoteMode.TRUSTED,
     automatic: bool = False,
+    tracking_url: str | None = None,
 ) -> tuple[str, str]:
     committee = SimpleNamespace(
         key="myproject", is_podling=True, display_name="Apache MyProject", effective_automatic_vote_resolution=automatic
@@ -533,7 +558,12 @@ async def _second_round_start_vote_subject_and_body(
         repositories=[],
     )
     release = SimpleNamespace(
-        key="myproject-1.0.0", committee=committee, project=project, commit_hash=None, effective_vote_mode=vote_mode
+        key="myproject-1.0.0",
+        committee=committee,
+        project=project,
+        commit_hash=None,
+        effective_vote_mode=vote_mode,
+        tracking_url=tracking_url,
     )
     revision = SimpleNamespace(number="1", tag=None)
 
