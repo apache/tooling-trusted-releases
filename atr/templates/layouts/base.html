@@ -49,7 +49,7 @@
         <div class="main-container {% block main_class %}{% endblock main_class %}">
           <main class="main-content">
             {% if site_banner_html %}
-              <div class="warning-banner">{{ site_banner_html }}</div>
+              <div class="alert alert-{{ site_banner_level or 'info' }} atr-site-banner">{{ site_banner_html }}</div>
             {% endif %}
             {% if current_user and current_user.admin_uid %}
               <div class="alert alert-warning atr-browse-as-banner" role="alert">

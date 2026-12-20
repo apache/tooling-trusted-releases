@@ -43,12 +43,14 @@ class FoundationAdmin:
     async def restore(self, banner_id: int) -> sql.Banner:
         error = storage.AccessError(f"Banner {banner_id} not found.", status=404)
         row = await self.__data.banner(id=banner_id).demand(error)
-        return await self.set_current(row.markdown)
+        return await self.set_current(row.markdown, row.level)
 
-    async def set_current(self, markdown: str) -> sql.Banner:
-        row = sql.Banner(markdown=markdown, asf_uid=self.__asf_uid)
+    async def set_current(self, markdown: str, level: sql.BannerLevel = sql.BannerLevel.INFO) -> sql.Banner:
+        row = sql.Banner(markdown=markdown, asf_uid=self.__asf_uid, level=level)
         self.__data.add(row)
         await self.__data.commit()
         await self.__data.refresh(row)
-        self.__write_as.append_to_audit_log(asf_uid=self.__asf_uid, banner_id=row.id, markdown=markdown)
+        self.__write_as.append_to_audit_log(
+            asf_uid=self.__asf_uid, banner_id=row.id, markdown=markdown, level=level.value
+        )
         return row

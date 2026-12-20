@@ -280,6 +280,11 @@ class EditBannerForm(form.Form):
         widget=form.Widget.TEXTAREA,
         max_length=4096,
     )
+    banner_level: form.Enum[sql.BannerLevel] = form.label(
+        "Banner level",
+        "How the banner looks: info is blue, success is green, warning is amber, and danger is red.",
+        widget=form.Widget.SELECT,
+    )
 
 
 class KeyOwnerFinding(NamedTuple):
@@ -590,6 +595,7 @@ def _banner_history_table(restore_rows: list[tuple[sql.Banner, htm.Element]]) ->
             htpy.tr[
                 htpy.th["Set at"],
                 htpy.th["Set by"],
+                htpy.th["Level"],
                 htpy.th["Markdown"],
                 htpy.th["Actions"],
             ]
@@ -599,6 +605,7 @@ def _banner_history_table(restore_rows: list[tuple[sql.Banner, htm.Element]]) ->
                 htpy.tr[
                     htpy.td[util.format_datetime(row.set_at)],
                     htpy.td[row.asf_uid],
+                    htpy.td[row.level.value],
                     htpy.td[htpy.code(".text-break")[row.markdown]],
                     htpy.td[restore_form],
                 ]
@@ -4247,7 +4254,7 @@ async def _system_banner_restore(session: web.Committer, restore_form: RestoreBa
     async with storage.write(session) as write:
         wafa = write.as_foundation_admin()
         row = await wafa.banner.restore(restore_form.banner_id)
-    cache.banner_refresh(row.markdown)
+    cache.banner_refresh(row.markdown, row.level)
     await quart.flash("Restored the banner.", "success")
     return await session.redirect(system_get, tab="banner")
 
@@ -4255,8 +4262,8 @@ async def _system_banner_restore(session: web.Committer, restore_form: RestoreBa
 async def _system_banner_set(session: web.Committer, edit_form: EditBannerForm) -> web.WerkzeugResponse:
     async with storage.write(session) as write:
         wafa = write.as_foundation_admin()
-        row = await wafa.banner.set_current(edit_form.banner_markdown)
-    cache.banner_refresh(row.markdown)
+        row = await wafa.banner.set_current(edit_form.banner_markdown, sql.BannerLevel(edit_form.banner_level.value))
+    cache.banner_refresh(row.markdown, row.level)
     message = "Updated the banner." if row.markdown else "Cleared the banner."
     await quart.flash(message, "success")
     return await session.redirect(system_get, tab="banner")
@@ -4267,12 +4274,13 @@ async def _system_banner_tab(session: web.Committer) -> htm.Element:
         wafa = write.as_foundation_admin()
         latest, history = await wafa.banner.latest_and_history()
     current_markdown = latest.markdown if (latest is not None) else ""
+    current_level = latest.level if (latest is not None) else sql.BannerLevel.INFO
     action = util.as_url(system_post, tab="banner")
     edit_form = await form.render(
         model_cls=EditBannerForm,
         action=action,
         submit_label="Save banner",
-        defaults={"banner_markdown": current_markdown},
+        defaults={"banner_markdown": current_markdown, "banner_level": current_level},
         textarea_rows=4,
     )
     restore_rows = []
