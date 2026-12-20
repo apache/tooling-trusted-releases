@@ -215,3 +215,52 @@ lightweight check will still check files that RAT skips. A **note** is for infor
   file, and reports an error if it finds none. A `.rat-excludes` larger than 64 KiB is refused.
 * **Files outside the scan root**: patterns only match inside the folder holding `.rat-excludes`. RAT
   refuses to run when files exist outside that folder, but the lightweight check still checks them.
+
+#### Converting to REUSE.toml
+
+ATR doesn't read [REUSE](https://reuse.software/) files. The tool can still write a `.rat-excludes`
+file as a `REUSE.toml`, to help compare the two formats when discussing a single way to declare
+excluded files:
+
+```shell
+uv run python3 scripts/rat_excludes_to_lightweight.py apache-example-1.0-src.tar.gz --format reuse
+```
+
+The output is one annotation that covers every converted path:
+
+```toml
+version = 1
+
+[[annotations]]
+path = [
+  "dist",
+  "dist/**",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "The Apache Software Foundation"
+SPDX-License-Identifier = "Apache-2.0"
+```
+
+`REUSE.toml` paths are relative to the folder holding `REUSE.toml`, so put it next to
+`.rat-excludes`. They need no archive anchor, and `--archive-name` and `--directory` don't apply.
+Use `--reuse-license` and `--reuse-copyright` to change the license and copyright holder. The
+defaults are `Apache-2.0` and `The Apache Software Foundation`.
+
+The tool reports these limitations when it runs, as well as the ones above that apply to both
+formats:
+
+* **Declared, not excluded**: a REUSE annotation declares a license and copyright for the files it
+  covers. It doesn't exempt them from anything. RAT excludes often cover third-party, generated or
+  data files under other licenses, so check each path before using the file (warning, always).
+  Because `precedence` is `closest`, a file's own license header or `.license` file wins over the
+  annotation.
+* **`**/` matches any characters**: REUSE reads `**/_api/**` as any characters followed by
+  `_api/`, so it also covers `core_api/app.py`. In RAT, `_api` must be a whole folder or file name.
+  REUSE has no way to write the RAT meaning, so these lines are converted with a warning that they
+  cover more files than RAT excludes. Patterns such as `**/*.md`, where a wildcard starts the name,
+  match the same files in both.
+* **Question marks**: lines containing `?` aren't converted (warning). RAT reads `?` as any one
+  character, but REUSE matches it literally. Square brackets are matched literally in both, so they
+  are converted.
+* **Default excludes**: RAT's built-in excludes aren't converted. REUSE has its own fixed list of
+  ignored files, such as `LICENSES/`, files ignored by version control, and empty files (note).

@@ -22,6 +22,7 @@ import runpy
 import subprocess
 import sys
 import tarfile
+import tomllib
 import unittest.mock as mock
 import zipfile
 
@@ -542,3 +543,246 @@ def test_script_runs_in_a_separate_process(tmp_path: pathlib.Path, script: pathl
     assert completed.returncode == 2, completed.stderr
     assert completed.stdout.splitlines() == ["/*/*/dist", "/*/*/dist/**"]
     assert "warning: 1 line was not converted" in completed.stderr
+
+
+# REUSE.toml
+
+
+def _reuse_covers(rat_lines: list[str], path: str) -> bool:
+    # REUSE.toml paths use "*" (not crossing "/") and "**" (crossing "/"), the same rules as
+    # PurePosixPath.full_match for patterns without "?" or "["
+    paths = lightweight.convert_reuse(rat_lines).patterns
+    return any(pathlib.PurePosixPath(path).full_match(pattern) for pattern in paths)
+
+
+def _reuse_document(conversion: lightweight.Conversion, license_expression: str, holder: str) -> dict:
+    return tomllib.loads(lightweight.reuse_toml(conversion, license_expression, holder))
+
+
+def test_convert_reuse_paths_are_relative() -> None:
+    conversion = lightweight.convert_reuse(["dist", "/docs/", "./build/**"])
+    assert conversion.patterns == ["dist", "dist/**", "docs/**", "build/**"]
+    assert conversion.findings == []
+
+
+def test_convert_reuse_keeps_brackets_literally() -> None:
+    # REUSE.toml, like RAT, has no character classes, so "[" converts as it is
+    assert lightweight.convert_reuse(["file[1].txt"]).patterns == ["file[1].txt", "file[1].txt/**"]
+
+
+@pytest.mark.parametrize(
+    ("line", "reason"),
+    [
+        ("a?.py", r"'\?'.*literally"),
+        ("!keep.py", r"negated.*REUSE\.toml paths"),
+        ("%regex[.*\\.json]", r"%regex.*REUSE\.toml paths"),
+        ("../outside", r"'\.\.'"),
+        (".", "directory itself"),
+        ("/*.txt", "comment"),
+    ],
+)
+def test_convert_reuse_skips_and_flags_unconvertible_lines(line: str, reason: str) -> None:
+    conversion = lightweight.convert_reuse([line])
+    assert conversion.patterns == []
+    [finding] = conversion.findings
+    assert finding.skipped
+    assert re.search(reason, finding.message)
+
+
+def test_convert_reuse_notes_a_path_that_covers_everything() -> None:
+    conversion = lightweight.convert_reuse(["**"])
+    assert conversion.patterns == ["**"]
+    [finding] = conversion.findings
+    assert not finding.skipped
+    assert finding.message == "This pattern covers every file under the .rat-excludes directory"
+
+
+def test_reuse_bare_name_covers_only_the_rat_excludes_directory() -> None:
+    assert _reuse_covers(["dist"], "dist")
+    assert _reuse_covers(["dist"], "dist/sub/x.py")
+    assert not _reuse_covers(["dist"], "sub/dist/x.py")
+
+
+def test_reuse_single_star_covers_matched_directories() -> None:
+    assert _reuse_covers(["dev/*"], "dev/a.py")
+    assert _reuse_covers(["dev/*"], "dev/breeze/x.py")
+    assert not _reuse_covers(["dev/*"], "other/dev/a.py")
+
+
+def test_reuse_double_star_covers_any_depth() -> None:
+    assert _reuse_covers(["**/tests/*"], "tests/x.py")
+    assert _reuse_covers(["**/tests/*"], "a/b/tests/unit/x.py")
+    assert not _reuse_covers(["**/tests/*"], "a/b/test/x.py")
+
+
+def test_reuse_toml_has_one_annotation() -> None:
+    conversion = lightweight.convert_reuse(["dist", "*.md"])
+    document = _reuse_document(conversion, "Apache-2.0", "The Apache Software Foundation")
+    assert document["version"] == 1
+    [annotation] = document["annotations"]
+    assert annotation == {
+        "path": ["dist", "dist/**", "*.md", "*.md/**"],
+        "precedence": "closest",
+        "SPDX-FileCopyrightText": "The Apache Software Foundation",
+        "SPDX-License-Identifier": "Apache-2.0",
+    }
+
+
+def test_reuse_toml_escapes_strings() -> None:
+    conversion = lightweight.convert_reuse(['say "hi".txt'])
+    document = _reuse_document(conversion, "MIT OR Apache-2.0", 'Zoë "Z" \\ Example')
+    [annotation] = document["annotations"]
+    assert annotation["path"][0] == 'say "hi".txt'
+    assert annotation["SPDX-FileCopyrightText"] == 'Zoë "Z" \\ Example'
+    assert annotation["SPDX-License-Identifier"] == "MIT OR Apache-2.0"
+
+
+def test_reuse_toml_without_paths_has_no_annotation() -> None:
+    conversion = lightweight.convert_reuse(["!keep"])
+    assert lightweight.reuse_toml(conversion, "Apache-2.0", "ASF") == "version = 1\n\n"
+    assert _reuse_document(conversion, "Apache-2.0", "ASF") == {"version": 1}
+
+
+def test_main_reuse_from_archive(tmp_path: pathlib.Path) -> None:
+    archive = _make_tar(
+        tmp_path / "apache-example-1.0-src.tar.gz",
+        {"apache-example-1.0/.rat-excludes": b"dist\na?.py\n"},
+    )
+    status, out, err = _run([str(archive), "--format", "reuse"])
+    assert status == 0
+    [annotation] = tomllib.loads(out)["annotations"]
+    assert annotation["path"] == ["dist", "dist/**"]
+    assert annotation["SPDX-License-Identifier"] == lightweight.REUSE_DEFAULT_LICENSE
+    assert annotation["SPDX-FileCopyrightText"] == lightweight.REUSE_DEFAULT_COPYRIGHT
+    assert "warning: apache-example-1.0-src.tar.gz:apache-example-1.0/.rat-excludes:2: a?.py" in err
+    assert "warning: REUSE.toml annotations declare licensing, they do not exclude files" in err
+    assert "declared as Apache-2.0 with copyright The Apache Software Foundation" in err
+    assert "note: put REUSE.toml in 'apache-example-1.0/' in the archive, next to .rat-excludes" in err
+    assert "precedence is 'closest'" in err
+    assert "REUSE has its own fixed list of ignored files" in err
+    assert "warning: 1 line was not converted; REUSE.toml does not cover" in err
+    assert "note: wrote 2 REUSE.toml paths" in err
+    # Lightweight notes do not apply
+    assert "anchored at" not in err
+
+
+def test_main_reuse_archive_root_placement(tmp_path: pathlib.Path) -> None:
+    archive = _make_zip(tmp_path / "a.zip", {".rat-excludes": b"dist\n"})
+    status, _out, err = _run([str(archive), "--format", "reuse"])
+    assert status == 0
+    assert "note: put REUSE.toml at the root of the archive, next to .rat-excludes" in err
+
+
+def test_main_reuse_from_file_with_custom_license(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / ".rat-excludes"
+    path.write_text("!a\n!b\nvendor/\n")
+    status, out, err = _run(
+        [str(path), "--format", "reuse", "--reuse-license", "MIT", "--reuse-copyright", "Example Authors"]
+    )
+    assert status == 0
+    [annotation] = tomllib.loads(out)["annotations"]
+    assert annotation["path"] == ["vendor/**"]
+    assert annotation["SPDX-License-Identifier"] == "MIT"
+    assert annotation["SPDX-FileCopyrightText"] == "Example Authors"
+    assert "declared as MIT with copyright Example Authors" in err
+    assert "note: put REUSE.toml next to .rat-excludes;" in err
+    assert "warning: 2 lines were not converted" in err
+
+
+def test_main_reuse_strict(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / ".rat-excludes"
+    path.write_text("a?.py\n")
+    assert _run([str(path), "--format", "reuse", "--strict"])[0] == 2
+    path.write_text("dist\n")
+    assert _run([str(path), "--format", "reuse", "--strict"])[0] == 0
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        (["--archive-name", "a.zip"], "only apply to --format lightweight"),
+        (["--directory", "top"], "only apply to --format lightweight"),
+        (["--reuse-license", " "], "--reuse-license must not be empty"),
+        (["--reuse-copyright", ""], "--reuse-copyright must not be empty"),
+    ],
+)
+def test_main_reuse_rejects_bad_options(tmp_path: pathlib.Path, extra: list[str], message: str) -> None:
+    path = tmp_path / ".rat-excludes"
+    path.write_text("dist\n")
+    status, out, err = _run([str(path), "--format", "reuse", *extra])
+    assert status == 1
+    assert out == ""
+    assert message in err
+
+
+# REUSE.toml: "**/" matches any characters in REUSE, not whole directories. These cases were
+# checked against the reuse library's own matcher (reuse.global_licensing.AnnotationsItem)
+
+
+@pytest.mark.parametrize(
+    ("line", "loose"),
+    [
+        ("**/_api/**", "_api"),
+        ("**/tests/*", "tests"),
+        ("a/**/b", "b"),
+        ("**/*/b", "b"),
+        ("**/b", "b"),
+        ("**/b/**", "b"),
+        ("a/**/b*", "b*"),
+        ("**/a/b", "a"),
+        ("foo**bar", "foo**bar"),
+    ],
+)
+def test_convert_reuse_flags_paths_that_cover_more_than_rat(line: str, loose: str) -> None:
+    conversion = lightweight.convert_reuse([line])
+    assert conversion.patterns
+    [finding] = conversion.findings
+    assert finding.broader
+    assert not finding.skipped
+    assert finding.level == "warning"
+    assert conversion.broader == [finding]
+    assert conversion.skipped == []
+    assert f"names that only end with '{loose}', such as 'x{loose}'" in finding.message
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["dist", "dist/", "dev/*", "*.md", "**/*.md", "**/*", "a/**", "a/*/b", "a/**/*.md", "*b", "**/*b/**", "a/b/c"],
+)
+def test_convert_reuse_does_not_flag_exact_paths(line: str) -> None:
+    conversion = lightweight.convert_reuse([line])
+    assert conversion.patterns
+    assert conversion.broader == []
+    assert conversion.findings == []
+
+
+def test_convert_lightweight_never_flags_broader() -> None:
+    # The lightweight matcher reads "**/" as whole directories, as RAT does
+    assert lightweight.convert(["**/_api/**", "a/**/b"], _ANCHOR).broader == []
+
+
+def test_finding_levels() -> None:
+    assert lightweight.Finding(1, "x", "m", skipped=True).level == "warning"
+    assert lightweight.Finding(1, "x", "m", skipped=False, broader=True).level == "warning"
+    assert lightweight.Finding(1, "x", "m", skipped=False).level == "note"
+
+
+def test_main_reuse_reports_broader_lines(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / ".rat-excludes"
+    path.write_text("**/_api/**\n")
+    status, out, err = _run([str(path), "--format", "reuse"])
+    assert status == 0
+    assert tomllib.loads(out)["annotations"][0]["path"] == ["**/_api/**"]
+    assert f"warning: {path}:1: **/_api/**: REUSE.toml reads '**/' as any characters" in err
+    assert "warning: 1 line covers more files in REUSE.toml than RAT excludes" in err
+    path.write_text("**/_api/**\n**/tests/*\n")
+    assert (
+        "warning: 2 lines cover more files in REUSE.toml than RAT excludes" in _run([str(path), "--format", "reuse"])[2]
+    )
+
+
+def test_main_reuse_strict_ignores_broader_lines(tmp_path: pathlib.Path) -> None:
+    # --strict is about lines that were not converted; broader lines are converted
+    path = tmp_path / ".rat-excludes"
+    path.write_text("**/_api/**\n")
+    assert _run([str(path), "--format", "reuse", "--strict"])[0] == 0
