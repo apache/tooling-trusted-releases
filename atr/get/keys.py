@@ -249,7 +249,8 @@ async def keys(session: web.Committer, _keys: Literal["keys"]) -> str:
             name_in=committees_to_query, _signing_certificates=True, _signing_keys=True
         ).all()
 
-        all_fingerprints = [k.fingerprint for c in user_committees_with_keys for k in c.signing_certificates]
+        all_fingerprints = [k.fingerprint for k in user_keys]
+        all_fingerprints += [k.fingerprint for c in user_committees_with_keys for k in c.signing_certificates]
         artifact_counts = await interaction.certificate_artifact_counts(data, all_fingerprints)
 
     for key in user_keys:
@@ -269,7 +270,7 @@ async def keys(session: web.Committer, _keys: Literal["keys"]) -> str:
         htm.a(".btn.btn-outline-primary", href=util.as_url(ssh_add))["Add your SSH key"],
     ]
 
-    await _openpgp_keys(page, list(user_keys))
+    await _openpgp_keys(page, list(user_keys), artifact_counts)
     await _ssh_keys(page, list(user_ssh_keys))
     await _committee_keys(page, list(user_committees_with_keys), artifact_counts)
 
@@ -487,13 +488,18 @@ def _key_id_cell_contents(certificate: sql.SigningCertificate) -> list[htm.Eleme
     return contents
 
 
-async def _openpgp_keys(page: htm.Block, user_keys: list[sql.SigningCertificate]) -> None:
+async def _openpgp_keys(
+    page: htm.Block, user_keys: list[sql.SigningCertificate], artifact_counts: dict[str, int]
+) -> None:
     page.h3["Your OpenPGP keys"]
     if user_keys:
         thead = htm.thead[
             htm.tr[
                 htm.th(".px-2", scope="col")["Key ID"],
+                htm.th(".px-2", scope="col")["Algorithm"],
+                htm.th(".px-2", scope="col")[htm.div["Created"], htm.div["Expires"]],
                 htm.th(".px-2", scope="col")["Committees"],
+                htm.th(".px-2", scope="col")["Artifacts"],
                 htm.th(".px-2", scope="col")["Any historic use"],
                 htm.th(".px-2", scope="col")["Action"],
             ]
@@ -502,14 +508,18 @@ async def _openpgp_keys(page: htm.Block, user_keys: list[sql.SigningCertificate]
         tbody = htm.Block(htm.tbody)
         for key in user_keys:
             row = htm.Block(htm.tr, classes=".page-user-openpgp-key")
-            row.td(".text-break.px-2.align-middle")[*_key_id_cell_contents(key)]
+            row.td(".text-nowrap.px-2.align-middle")[*_key_id_cell_contents(key)]
+            primary_key = next((signing_key for signing_key in key.signing_keys if signing_key.is_primary), None)
+            row.td(".text-nowrap.px-2.align-middle")[_signing_key_algorithm(primary_key) if primary_key else "-"]
+            row.td(".text-nowrap.px-2.align-middle")[_signing_key_dates(primary_key) if primary_key else "-"]
             if key.committees:
                 committee_keys = ", ".join([c.key for c in key.committees])
                 row.td(".text-break.px-2.align-middle")[committee_keys]
             else:
                 row.td(".text-break.px-2.align-middle")["Not associated with any committee"]
+            row.td(".text-break.px-2.align-middle")[str(artifact_counts.get(key.fingerprint, 0))]
             row.td(".text-break.px-2.align-middle")["Yes" if key.historic_use else "-"]
-            with row.block(htm.td, classes=".px-2") as td:
+            with row.block(htm.td, classes=".text-nowrap.px-2") as td:
                 await form.render_block(
                     td,
                     model_cls=shared.keys.DeleteOpenPGPKeyForm,
@@ -577,6 +587,13 @@ def _signing_key_algorithm(signing_key: sql.SigningKey) -> str:
     if (name in {"Ed25519", "Ed448"}) or (not signing_key.length):
         return name
     return f"{name} {signing_key.length}"
+
+
+def _signing_key_dates(signing_key: sql.SigningKey) -> htm.Element:
+    return htm.div[
+        htm.div[signing_key.created.strftime("%Y-%m-%d")],
+        htm.div[shared.keys.signing_key_expiry(signing_key)],
+    ]
 
 
 def _signing_key_policy(signing_key: sql.SigningKey) -> htm.Element:
