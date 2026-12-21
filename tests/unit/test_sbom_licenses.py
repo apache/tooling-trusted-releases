@@ -154,6 +154,24 @@ def test_check_categorises_an_aliased_spelling() -> None:
     ]
 
 
+def test_check_categorises_the_unicode_licence_v3_as_category_a() -> None:
+    # LEGAL-660 found Unicode License v3 to be Category A, like the Unicode licence before it
+    good, warnings, errors = licenses.check(
+        sboms.with_components(
+            {"type": "library", "name": "identified", "licenses": [{"license": {"id": "Unicode-3.0"}}]},
+            {"type": "library", "name": "named", "licenses": [{"license": {"name": "Unicode License v3"}}]},
+        ),
+        include_all=True,
+    )
+
+    assert sorted((issue.component_name, issue.category) for issue in good) == [
+        ("identified", models.licenses.Category.A),
+        ("named", models.licenses.Category.A),
+    ]
+    assert warnings == []
+    assert errors == []
+
+
 def test_check_a_disjunction_settles_on_the_friendliest_category() -> None:
     # A component offered under "A OR B" may be taken under whichever half is easier to live with
     good, warnings, errors = licenses.check(
