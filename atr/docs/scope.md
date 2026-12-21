@@ -80,7 +80,7 @@ a command-line interface (CLI), GitHub actions, and a Maven plugin. We try to ma
 available as possible across the first three interfaces. Users can choose the ones which are most convenient for them at each step.
 
 We have kept the steps as simple as
-possible fur ATR users:
+possible for ATR users:
 
 1. The project's participants compose a candidate release from existing files.
 2. Following ASF policy, the PMC votes on that candidate release.
@@ -93,7 +93,7 @@ considerations along the way, and some edge cases and alternatives.
 
 ATR is developed by the ASF Tooling Initiative. Launched in late 2024, Tooling is responsible for
 streamlining development, automating repetitive tasks, reducing technical debt, and enhancing
-collaboration throughout the ASF. 
+collaboration throughout the ASF.
 
 The source code of ATR is developed in public as open source code,
 and ASF Tooling welcomes high-quality contributions to the codebase from existing ASF contributors and members of the public. Because of the stringent security
@@ -103,7 +103,7 @@ ATR, so this manual contains an extensive developer section to facilitate unders
 
 This manual is an integral part of ATR, and we treat contributions to it like
 any code submission. We welcome all types of contribution, from writing entire
-pages to correcting typographical errors. 
+pages to correcting typographical errors.
 
 The easiest way to contribute is to
 [create a pull request](https://github.com/apache/tooling-trusted-releases/compare) on
