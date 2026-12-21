@@ -367,6 +367,13 @@ def _add_signing_keys(page: htm.Block, signing_keys: list[sql.SigningKey]) -> No
     ]
 
 
+def _artifact_count(certificate: sql.SigningCertificate, artifact_counts: dict[str, int]) -> str:
+    count = artifact_counts.get(certificate.fingerprint, 0)
+    if (count == 0) and certificate.historic_use:
+        return ">0"
+    return str(count)
+
+
 def _certificate_key_id(key: sql.SigningCertificate) -> htm.Element:
     link = htm.a(href=util.as_url(details, fingerprint=key.fingerprint))[key.fingerprint[-16:].upper()]
     # A certificate whose primary and every subkey are revoked can't sign anything, so strike it through
@@ -403,8 +410,7 @@ async def _committee_keys(
                         htm.th(".px-2", scope="col")["Email"],
                         htm.th(".px-2", scope="col")["Apache UID"],
                         htm.th(".px-2", scope="col")["Role"],
-                        htm.th(".px-2.text-end", scope="col")["Artifacts"],
-                        htm.th(".px-2.text-end", scope="col")["Any historic use"],
+                        htm.th(".px-2.text-end", scope="col")["Artifacts signed"],
                     ]
                 ]
                 tbody = htm.Block(htm.tbody)
@@ -422,8 +428,7 @@ async def _committee_keys(
                     else:
                         role = "-"
                     row.td(".text-break.px-2")[role]
-                    row.td(".text-break.px-2.text-end")[str(artifact_counts.get(key.fingerprint, 0))]
-                    row.td(".text-break.px-2.text-end")["Yes" if key.historic_use else "-"]
+                    row.td(".text-break.px-2.text-end")[_artifact_count(key, artifact_counts)]
                     tbody.append(row.collect())
 
                 page.div(".table-responsive.mb-2")[
@@ -499,8 +504,7 @@ async def _openpgp_keys(
                 htm.th(".px-2", scope="col")["Algorithm"],
                 htm.th(".px-2", scope="col")[htm.div["Created"], htm.div["Expires"]],
                 htm.th(".px-2", scope="col")["Committees"],
-                htm.th(".px-2", scope="col")["Artifacts"],
-                htm.th(".px-2", scope="col")["Any historic use"],
+                htm.th(".px-2", scope="col")["Artifacts signed"],
                 htm.th(".px-2", scope="col")["Action"],
             ]
         ]
@@ -517,8 +521,7 @@ async def _openpgp_keys(
                 row.td(".text-break.px-2.align-middle")[committee_keys]
             else:
                 row.td(".text-break.px-2.align-middle")["Not associated with any committee"]
-            row.td(".text-break.px-2.align-middle")[str(artifact_counts.get(key.fingerprint, 0))]
-            row.td(".text-break.px-2.align-middle")["Yes" if key.historic_use else "-"]
+            row.td(".text-break.px-2.align-middle")[_artifact_count(key, artifact_counts)]
             with row.block(htm.td, classes=".text-nowrap.px-2") as td:
                 await form.render_block(
                     td,

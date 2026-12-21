@@ -287,8 +287,7 @@
                   <th class="px-2" scope="col">Email</th>
                   <th class="px-2" scope="col">Apache UID</th>
                   <th class="px-2" scope="col">Role</th>
-                  <th class="px-2 text-end" scope="col">Artifacts</th>
-                  <th class="px-2 text-end" scope="col">Any historic use</th>
+                  <th class="px-2 text-end" scope="col">Artifacts signed</th>
                 </tr>
               </thead>
               <tbody>
@@ -319,12 +318,12 @@
                         <span class="text-muted">−</span>
                       {% endif %}
                     </td>
-                    <td class="px-2 text-end">{{ artifact_counts.get(key.fingerprint, 0) }}</td>
+                    {% set artifact_count = artifact_counts.get(key.fingerprint, 0) %}
                     <td class="px-2 text-end">
-                      {% if key.historic_use %}
-                        Yes
+                      {% if (artifact_count == 0) and key.historic_use %}
+                        &gt;0
                       {% else %}
-                        <span class="text-muted">−</span>
+                        {{ artifact_count }}
                       {% endif %}
                     </td>
                   </tr>
