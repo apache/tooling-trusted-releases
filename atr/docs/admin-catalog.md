@@ -74,7 +74,7 @@ Shows where each of a release's files is recorded, so you can correct a file's r
 
 **Import CSVs** on a committee's page updates its catalogue from projects, releases and artifacts CSV files. Each file is optional. The page has downloads of the committee's current entries in the same format, so you can edit those and upload them again. Nothing is written until you confirm the preview.
 
-By default, rows are matched against what's already catalogued. A row that matches nothing is added, a row naming a different project moves the entry to that project, and nothing is deleted. With **Overwrite everything for this PMC** seleccted, the files become the committee's whole catalogue, so anything they don't list is deleted. Type `OVERWRITE PMC CATALOG DATA` to confirm an overwrite.
+By default, rows are matched against what's already catalogued. A row that matches nothing is added, a row naming a different project moves the entry to that project, and nothing is deleted. With **Overwrite everything for this PMC** selected, the files become the committee's whole catalogue, so anything they don't list is deleted. Type `OVERWRITE PMC CATALOG DATA` to confirm an overwrite.
 
 ## Dist watcher rules
 
