@@ -1108,7 +1108,7 @@ class CommitteeParticipant(FoundationCommitter):
             missing_groups = [g for g in required_groups if (g.checker not in acknowledged_concerns)]
             if missing_groups:
                 raise storage.AccessError(
-                    util.concern_acknowledgement_error(missing_groups),
+                    f"{util.CONCERN_ACKNOWLEDGEMENT_MESSAGE}: {','.join(g.checker for g in missing_groups)}",
                     status=409,
                 )
 
