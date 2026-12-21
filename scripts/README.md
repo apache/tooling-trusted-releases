@@ -54,6 +54,10 @@ Imports OpenPGP public keys from ASF committee KEYS files into the ATR database.
 
 Validates that Jinja templates only reference routes that exist. Scans all templates in `atr/templates/` for `as_url(get.<name>)` and `as_url(post.<name>)` calls and reports any references to routes not found in `state/routes.json`. The routes file is automatically generated when the application starts by collecting routes from each blueprint's decorators.
 
+## rat\_excludes\_to\_lightweight.py
+
+Converts an Apache RAT `.rat-excludes` file into exclusions for the lightweight license header check. Takes a source archive (read without unpacking) or a `.rat-excludes` file, and prints one lightweight pattern per line on standard output. Warnings for lines that can't be converted (`%regex[...]`, `!` negations, `[`, `..`, and lines RAT reads as comments) go to standard error, with notes on other limitations. `--archive-name` and `--directory` set the anchor, and `--strict` exits with status 2 if any line wasn't converted. `--format reuse` writes a `REUSE.toml` file with one annotation instead, using `--reuse-license` and `--reuse-copyright`, and warns about the ways REUSE paths differ from RAT patterns. See "Converting a .rat-excludes file to lightweight excludes" in `atr/docs/license-checks.md`.
+
 ## release\_path\_parse.py
 
 Analyses release artifact path patterns from Apache distribution repositories. Reads a list of paths and applies heuristic parsing to identify components (`ASF`, `CORE`, `SUB`, `VERSION`, `VARIANT`, `TAG`, `ARCH`, `EXT`, and optionally `LABEL`), outputting a summary of detected patterns grouped by project.
