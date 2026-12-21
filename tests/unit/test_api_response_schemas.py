@@ -15,6 +15,7 @@
 # specific language governing permissions and limitations
 # under the License.
 
+import datetime
 from typing import Final
 
 import pydantic
@@ -29,6 +30,32 @@ import atr.models.sql as sql
 
 # The results with a field that isn't a plain string, number or literal
 _RESULTS: Final[list[pydantic.BaseModel]] = [
+    api.CatalogProjectResults(
+        endpoint="/catalog/project",
+        project="example",
+        versions=[
+            api.CatalogVersion(
+                version="1.0.0",
+                purl="pkg:software-id/apache.org/example@1.0.0",
+                status="released",
+                released=datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC),
+                svn_revision=None,
+                managed=False,
+                cycle=None,
+                checks=api.CatalogChecks(
+                    notes=0,
+                    suggestions=0,
+                    concerns=0,
+                    blockers=0,
+                    exceptions=0,
+                    checked=datetime.datetime(2026, 1, 2, tzinfo=datetime.UTC),
+                ),
+                distributions=[],
+                artifacts=[],
+            )
+        ],
+        cycles=[],
+    ),
     api.DistributeSshRegisterResults(
         endpoint="/distribute/ssh/register", fingerprint="SHA256:abc", project="example", expires=1713547200
     ),

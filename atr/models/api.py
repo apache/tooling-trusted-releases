@@ -87,6 +87,11 @@ class CatalogChecks(schema.Strict):
     # which it checked before the vote
     checked: datetime.datetime | None = None
 
+    @pydantic.field_validator("checked", mode="before")
+    @classmethod
+    def checked_from_iso(cls, v):
+        return datetime.datetime.fromisoformat(v) if isinstance(v, str) else v
+
 
 class CatalogDistribution(schema.Strict):
     # The platform's display name, such as "Maven Central"
