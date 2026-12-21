@@ -213,11 +213,9 @@ async def confidential_release_block(
         release = await data.release(
             project_key=str(project_keys[0]), version=str(version_keys[0]), _committee=True
         ).get()
-    if release is None:
-        return
     uid = session.uid if (session is not None) else None
     is_member = bool(allow_asf_member and (session is not None) and session.is_member)
-    if user.embargo_denies(release, uid, is_member=is_member):
+    if (release is None) or user.embargo_denies(release, uid, is_member=is_member):
         raise errors.ASFQuartException(errors.RELEASE_NOT_FOUND, errorcode=404)
 
 

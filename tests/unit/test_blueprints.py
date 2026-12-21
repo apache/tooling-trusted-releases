@@ -17,6 +17,7 @@
 
 import dataclasses
 import json
+import unittest.mock as mock
 from typing import Literal
 
 import asfquart
@@ -29,6 +30,7 @@ import atr.errors as errors
 import atr.form as form
 import atr.models.safe as safe
 import atr.models.schema as schema
+import atr.models.sql as sql
 import atr.storage as storage
 import atr.util as util
 import atr.web as web
@@ -397,6 +399,27 @@ async def test_check_ignores_html_routes_are_hidden(monkeypatch):
     assert ("/api/ignore/add", "POST") in api_routes
     assert ("/api/ignore/delete", "POST") in api_routes
     assert ("/api/ignore/list/<project_key>", "GET") in api_routes
+
+
+@pytest.mark.asyncio
+async def test_confidential_release_block_gets_one_answer_for_missing_and_embargoed_releases(monkeypatch):
+    project = sql.Project(key="example", name="Example", committee=sql.Committee(key="example"))
+    embargoed = sql.Release(project_key="example", version="1.0.0", expedited=True, project=project)
+    kwargs = {"project_key": safe.ProjectKey("example"), "version_key": safe.VersionKey("1.0.0")}
+    params = [("project_key", safe.ProjectKey), ("version_key", safe.VersionKey)]
+
+    answers = set()
+    for release in (None, embargoed):
+        data = mock.MagicMock()
+        data.release.return_value.get = mock.AsyncMock(return_value=release)
+        session = mock.AsyncMock()
+        session.__aenter__.return_value = data
+        monkeypatch.setattr(common.db, "session", mock.MagicMock(return_value=session))
+        with pytest.raises(errors.ASFQuartException) as refused:
+            await common.confidential_release_block(kwargs, params, None, allow_asf_member=False)
+        answers.add((errors.response_status_code(refused.value), errors.message(refused.value)))
+
+    assert answers == {(404, errors.RELEASE_NOT_FOUND)}
 
 
 def test_safe_params_for_type_empty_for_plain_model():

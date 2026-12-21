@@ -2296,7 +2296,7 @@ async def vote_cast(
     async with db.session() as db_data:
         release_key = sql.release_key(data.project, data.version)
         release = await db_data.release(project_key=str(data.project), version=str(data.version), _committee=True).get()
-    if (release is not None) and user.embargo_denies(release, asf_uid, is_member=False):
+    if (release is None) or user.embargo_denies(release, asf_uid, is_member=False):
         raise exceptions.NotFound(f"Release {release_key} not found")
 
     fullname = await _ldap_fullname(asf_uid)

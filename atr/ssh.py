@@ -608,11 +608,9 @@ async def _step_06a_validate_read_permissions(
     if github_read_only and release.is_embargoed and (release.phase != sql.ReleasePhase.RELEASE_PREVIEW):
         raise RsyncArgsError(f"Release '{release.key}' is embargoed, so this workflow key cannot download it")
 
-    if release.is_embargoed:
-        read_allowed = not user.embargo_denies(release, ssh_uid, is_member=False)
-    else:
-        read_allowed = user.is_committer(project.committee, ssh_uid)
-    if not read_allowed:
+    if release.is_embargoed and user.embargo_denies(release, ssh_uid, is_member=False):
+        raise RsyncArgsError(f"Release '{project_key}-{version_key}' does not exist")
+    if (not release.is_embargoed) and (not user.is_committer(project.committee, ssh_uid)):
         raise RsyncArgsError(
             f"You must be a committer or committee member for project '{project.key}' to read this release"
         )

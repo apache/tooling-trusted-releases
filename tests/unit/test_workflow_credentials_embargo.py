@@ -54,6 +54,22 @@ async def test_personal_key_of_a_member_still_reaches_an_embargoed_draft() -> No
 
 
 @pytest.mark.asyncio
+async def test_personal_key_read_gets_one_answer_for_missing_and_embargoed_releases() -> None:
+    project, embargoed = _embargoed()
+    project.committee.committers = ["alice", "bob"]
+
+    messages = set()
+    for release in (None, embargoed):
+        with pytest.raises(ssh.RsyncArgsError) as refused:
+            await ssh._step_06a_validate_read_permissions(
+                "bob", project, release, _PROJECT_KEY, _VERSION_KEY, None, False, False
+            )
+        messages.add(str(refused.value))
+
+    assert len(messages) == 1
+
+
+@pytest.mark.asyncio
 async def test_personal_token_store_into_a_missing_release_is_refused_cleanly(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(exceptions.NotFound, match=r"no draft release example 1\.0\.0"):
         await _store(monkeypatch, None, from_workflow=False)
@@ -112,6 +128,25 @@ async def test_ssh_creates_a_release_for_members_and_release_managers(
         return
     with pytest.raises(ssh.RsyncArgsError, match="PMC member or release manager"):
         await ssh._step_06b_validate_write_permissions("alice", project, None, True)
+
+
+@pytest.mark.asyncio
+async def test_vote_cast_gets_one_answer_for_missing_and_embargoed_releases(monkeypatch: pytest.MonkeyPatch) -> None:
+    _project, embargoed = _embargoed()
+    monkeypatch.setattr(api, "_jwt_asf_uid", lambda: "bob")
+
+    answers = set()
+    for release in (None, embargoed):
+        data = mock.MagicMock()
+        data.release.return_value.get = mock.AsyncMock(return_value=release)
+        session = mock.AsyncMock()
+        session.__aenter__.return_value = data
+        monkeypatch.setattr(api.db, "session", mock.MagicMock(return_value=session))
+        with pytest.raises(exceptions.NotFound) as refused:
+            await inspect.unwrap(api.vote_cast)("vote/cast", SimpleNamespace(project="example", version="1.0.0"))
+        answers.add(refused.value.description)
+
+    assert len(answers) == 1
 
 
 @pytest.mark.asyncio

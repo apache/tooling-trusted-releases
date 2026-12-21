@@ -192,7 +192,11 @@
 		setProgressIdle();
 		if (!data) {
 			console.error("Polling response was not JSON:", status);
-			scheduleNext(pollInterval * 2);
+			if (ok || shouldRetryStatus(status)) {
+				scheduleNext(pollInterval * 2);
+			} else {
+				hideBanner();
+			}
 			return;
 		}
 		if (typeof data.redirect_url === "string" && data.redirect_url) {
