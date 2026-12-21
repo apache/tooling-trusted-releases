@@ -150,14 +150,15 @@ def _document(
     now: datetime.datetime,
 ) -> dict[str, Any]:
     releases_by_key = {r.key: r for r in releases}
-    releases_by_cycle = _releases_by_cycle(releases)
+    visible = [r for r in releases if not r.is_embargoed]
+    releases_by_cycle = _releases_by_cycle(visible)
     # Spec id is the db id, so events without one can't be rendered.
     cle_events = [
         _to_cle_event(project, event, releases_by_key, releases_by_cycle) for event in events if event.id is not None
     ]
     single_release = None
-    if len(releases) == 1:
-        single_release = releases[0]
+    if len(visible) == 1:
+        single_release = visible[0]
     doc = cle.CleDocument.from_events(
         identifier=_identifier(project, single_release),
         events=cle_events,

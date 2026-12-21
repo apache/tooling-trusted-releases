@@ -111,5 +111,7 @@ def _validate_and_resolve_path(rel_path: safe.RelPath, project_root: pathlib.Pat
         resolved_path.relative_to(project_root)
     except FileNotFoundError, ValueError:
         quart.abort(404)
+    if resolved_path.is_relative_to(pathlib.Path(config.get().STATE_DIR).resolve()):
+        quart.abort(404)
 
     return resolved_path, str(validated_path)

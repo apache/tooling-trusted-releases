@@ -60,12 +60,25 @@ def test_project_document_emits_schema_url():
     assert doc["$schema"] == cle.CLE_SCHEMA_URL
 
 
+def test_project_document_hides_embargoed_releases():
+    project = SimpleNamespace(key="example", version_method=sql.VersionMethod.SIMPLE, committee_key="mycommittee")
+    embargoed = SimpleNamespace(version="9.8.7", key="example-9.8.7", cycle_key="example-default", is_embargoed=True)
+    eol = _event(
+        event=sql.LifecycleEventType.EOL,
+        effective=datetime.datetime(2026, 12, 1, tzinfo=datetime.UTC),
+        cycle_key="example-default",
+    )
+    doc = cle.project_document(project, [eol], [embargoed], now=datetime.datetime(2026, 7, 1, tzinfo=datetime.UTC))
+    assert "9.8.7" not in str(doc)
+
+
 def test_project_document_omits_definitions_when_no_eod_or_eos_events():
     project = SimpleNamespace(key="example", version_method=sql.VersionMethod.SIMPLE, committee_key="mycommittee")
     rel = SimpleNamespace(
         version="1.0.0",
         key="example-1.0.0",
         cycle_key="example-default",
+        is_embargoed=False,
     )
     release_event = _event(
         event=sql.LifecycleEventType.RELEASE,
@@ -88,7 +101,7 @@ def test_project_document_omits_definitions_when_no_eod_or_eos_events():
 
 def test_project_document_orders_events_by_id_descending():
     project = SimpleNamespace(key="example", version_method=sql.VersionMethod.SIMPLE, committee_key="mycommittee")
-    rel = SimpleNamespace(version="1.0.0", key="example-1.0.0", cycle_key="example-default")
+    rel = SimpleNamespace(version="1.0.0", key="example-1.0.0", cycle_key="example-default", is_embargoed=False)
     older_published_higher_id = _event(
         event=sql.LifecycleEventType.RELEASE,
         effective=datetime.datetime(2024, 1, 1, tzinfo=datetime.UTC),
@@ -123,7 +136,7 @@ def test_project_document_records_updated_at_from_now_param():
 
 def test_project_document_renders_withdrawn_event_alongside_target():
     project = SimpleNamespace(key="example", version_method=sql.VersionMethod.SIMPLE, committee_key="mycommittee")
-    rel = SimpleNamespace(version="1.0.0", key="example-1.0.0", cycle_key="example-default")
+    rel = SimpleNamespace(version="1.0.0", key="example-1.0.0", cycle_key="example-default", is_embargoed=False)
     target = _event(
         event=sql.LifecycleEventType.RELEASE,
         effective=datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC),
@@ -150,7 +163,7 @@ def test_project_document_renders_withdrawn_event_alongside_target():
 
 def test_release_document_renders_each_event_passed_in():
     project = SimpleNamespace(key="example", version_method=sql.VersionMethod.SIMPLE, committee_key="mycommittee")
-    rel = SimpleNamespace(version="1.0.0", key="example-1.0.0", cycle_key="example-default")
+    rel = SimpleNamespace(version="1.0.0", key="example-1.0.0", cycle_key="example-default", is_embargoed=False)
     release_event = _event(
         event=sql.LifecycleEventType.RELEASE,
         effective=datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC),
