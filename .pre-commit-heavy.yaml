@@ -16,7 +16,7 @@ repos:
       # types: [image]
       # files: \.png$
 - repo: https://github.com/semgrep/semgrep
-  rev: 009c04115dde67c5ebc25d35e19a00507067b7f2  # frozen: v1.188.0
+  rev: aa20ece06c260b325a7c0657bd6da380d87b1711  # frozen: v1.189.0
   hooks:
     - id: semgrep
       args:

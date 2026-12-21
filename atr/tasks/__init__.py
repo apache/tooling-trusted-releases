@@ -955,10 +955,10 @@ async def _draft_file_checks(
             task_function = func
             break
     if task_function:
-        for task in await task_function(asf_uid, release, revision_number, path_str, data):
-            if task:
-                task.revision_number = str(revision_number)
-                await _add_task(data, task)
+        for maybe_task in await task_function(asf_uid, release, revision_number, path_str, data):
+            if maybe_task:
+                maybe_task.revision_number = str(revision_number)
+                await _add_task(data, maybe_task)
     # Each path may qualify for a handful of standalone checks - archive parity, an
     # SBOM presence check, and CycloneDX scoring. The helpers guard their own
     # applicability and hand back a task only when one is warranted.
