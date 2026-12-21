@@ -97,12 +97,17 @@ class ApprovalStatus(enum.StrEnum):
 
 
 class BannerLevel(enum.StrEnum):
-    # How prominent the site banner is. Each value names the Bootstrap alert class it renders
-    # with, which the colour blindness palettes already recolour
+    # What kind of message the site banner carries, which decides its colour
     INFO = "info"
+    NEUTRAL = "neutral"
     SUCCESS = "success"
     WARNING = "warning"
     DANGER = "danger"
+
+    @property
+    def alert_class(self) -> str:
+        # Bootstrap calls its grey "secondary", and names the other alerts as we do
+        return "alert-secondary" if (self is BannerLevel.NEUTRAL) else f"alert-{self.value}"
 
 
 class CheckResultStatus(enum.StrEnum):

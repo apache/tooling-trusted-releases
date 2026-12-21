@@ -147,7 +147,7 @@ def banner_refresh(markdown: str, level: sql.BannerLevel = sql.BannerLevel.INFO)
     if app is None:
         return
     app.jinja_env.globals["site_banner_html"] = banner_html(markdown)
-    app.jinja_env.globals["site_banner_level"] = level.value
+    app.jinja_env.globals["site_banner_class"] = level.alert_class
 
 
 async def banner_startup_load() -> None:

@@ -35,12 +35,12 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    # SQLModel persists enums by member name, so the column holds INFO/SUCCESS/WARNING/DANGER, not values
+    # SQLModel persists enums by member name, so the column holds names such as INFO, not values
     with op.batch_alter_table("banner", schema=None) as batch_op:
         batch_op.add_column(
             sa.Column(
                 "level",
-                sa.Enum("INFO", "SUCCESS", "WARNING", "DANGER", name="bannerlevel"),
+                sa.Enum("INFO", "NEUTRAL", "SUCCESS", "WARNING", "DANGER", name="bannerlevel"),
                 nullable=False,
                 server_default="INFO",
             )

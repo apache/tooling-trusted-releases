@@ -68,14 +68,23 @@ def test_edit_form_rejects_unknown_level():
         )
 
 
-@pytest.mark.parametrize("level", list(sql.BannerLevel))
-def test_layout_renders_the_level_as_an_alert_class(level):
-    rendered = _render_layout(site_banner_html=markupsafe.Markup("<p>Notice</p>"), site_banner_level=level.value)
-    assert f'<div class="alert alert-{level.value} atr-site-banner"><p>Notice</p></div>' in rendered
+@pytest.mark.parametrize(
+    ("level", "alert_class"),
+    [
+        (sql.BannerLevel.INFO, "alert-info"),
+        (sql.BannerLevel.NEUTRAL, "alert-secondary"),
+        (sql.BannerLevel.SUCCESS, "alert-success"),
+        (sql.BannerLevel.WARNING, "alert-warning"),
+        (sql.BannerLevel.DANGER, "alert-danger"),
+    ],
+)
+def test_layout_renders_the_level_as_an_alert_class(level, alert_class):
+    rendered = _render_layout(site_banner_html=markupsafe.Markup("<p>Notice</p>"), site_banner_class=level.alert_class)
+    assert f'<div class="alert {alert_class} atr-site-banner"><p>Notice</p></div>' in rendered
 
 
 def test_layout_renders_nothing_without_a_banner():
-    assert "atr-site-banner" not in _render_layout(site_banner_html=None, site_banner_level="danger")
+    assert "atr-site-banner" not in _render_layout(site_banner_html=None, site_banner_class="alert-danger")
 
 
 def test_new_banner_rows_default_to_info():
@@ -87,7 +96,7 @@ def test_refresh_publishes_the_level(monkeypatch):
     app.jinja_env.globals = {}
     monkeypatch.setattr(cache.asfquart, "app_or_none", lambda: app)
     cache.banner_refresh("**Production Software**", sql.BannerLevel.SUCCESS)
-    assert app.jinja_env.globals["site_banner_level"] == "success"
+    assert app.jinja_env.globals["site_banner_class"] == "alert-success"
     assert "<strong>Production Software</strong>" in app.jinja_env.globals["site_banner_html"]
 
 

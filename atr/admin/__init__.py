@@ -282,7 +282,7 @@ class EditBannerForm(form.Form):
     )
     banner_level: form.Enum[sql.BannerLevel] = form.label(
         "Banner level",
-        "How the banner looks: info is blue, success is green, warning is amber, and danger is red.",
+        "How the banner looks: info is blue, neutral is grey, success is green, warning is amber, and danger is red.",
         widget=form.Widget.SELECT,
     )
 
