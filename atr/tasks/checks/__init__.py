@@ -428,6 +428,8 @@ async def resolve_cache_key(  # noqa: C901
         cache_key["file_hash"] = file_hash
     if release.check_cache_key:
         cache_key["release_cache_key"] = release.check_cache_key
+    if release.is_embargoed:
+        cache_key["embargoed_release_key"] = release.key
 
     if (len(policy_keys) > 0) and (policy is not None):
         policy_dict = policy.model_dump(exclude_none=True)

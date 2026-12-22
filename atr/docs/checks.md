@@ -197,7 +197,7 @@ page.
 ## Check caching and reruns
 
 To save time, ATR caches check results based on a hash of the check inputs, and will therefore
-sometimes reuse results from a prior run if the file is identical.
+sometimes reuse results from a prior run if the file is identical. The results for an embargoed release are never reused for another release.
 
 _For debugging only_, an admin can force a cache bust by clicking the "Disable global cache" button
 in the compose phase, which will add a release-specific suffix to the cache key, forcing a re-run.
