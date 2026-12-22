@@ -15,6 +15,11 @@
 # specific language governing permissions and limitations
 # under the License.
 
+import os
+import pathlib
+
+import pytest
+
 import atr.detection as detection
 import atr.models.attestable as models
 
@@ -170,3 +175,38 @@ def test_detect_archives_requiring_quarantine_tgz_and_tar_gz_are_equivalent():
     )
 
     assert result == []
+
+
+def test_validate_directory_rejects_links_and_special_files(tmp_path: pathlib.Path):
+    (tmp_path / "dangling").symlink_to(tmp_path / "missing")
+    (tmp_path / "directory").symlink_to(tmp_path, target_is_directory=True)
+    os.mkfifo(tmp_path / "pipe")
+
+    errors = detection.validate_directory(tmp_path)
+
+    assert sorted(errors) == [
+        "dangling: Symbolic links are not allowed",
+        "directory: Symbolic links are not allowed",
+        "pipe: Not a regular file",
+    ]
+
+
+@pytest.mark.parametrize("mode", [0o000, 0o400])
+def test_validate_directory_rejects_symlink_in_unreadable_directory(tmp_path: pathlib.Path, mode: int):
+    hidden = tmp_path / "hidden"
+    hidden.mkdir()
+    (hidden / "link").symlink_to(tmp_path)
+    hidden.chmod(mode)
+
+    errors = detection.validate_directory(tmp_path)
+
+    hidden.chmod(0o700)
+    assert errors
+
+
+def test_validate_directory_rejects_unreadable_archive(tmp_path: pathlib.Path):
+    archive = tmp_path / "example.zip"
+    archive.write_bytes(b"not a zip")
+    archive.chmod(0o000)
+
+    assert detection.validate_directory(tmp_path)

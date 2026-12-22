@@ -49,6 +49,18 @@ async def test_check_propagation_requires_every_server(monkeypatch: pytest.Monke
     assert [outcome.error for outcome in summary.missing] == ["192.0.2.2: HTTP 404"]
 
 
+def test_chmod_directories_does_not_follow_symlinks(tmp_path: pathlib.Path):
+    outside = tmp_path / "outside"
+    outside.mkdir(mode=0o700)
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    (tree / "link").symlink_to(outside, target_is_directory=True)
+
+    util.chmod_directories(tree, 0o755)
+
+    assert stat.S_IMODE(outside.stat().st_mode) == 0o700
+
+
 def test_chmod_files_does_not_change_directory_permissions(tmp_path: pathlib.Path):
     subdir = tmp_path / "subdir"
     subdir.mkdir()

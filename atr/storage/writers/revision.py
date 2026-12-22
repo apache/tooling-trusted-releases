@@ -592,17 +592,17 @@ class CommitteeParticipant(FoundationCommitter):
             await aioshutil.rmtree(temp_dir)
             raise
 
-        validation_errors = await asyncio.to_thread(detection.validate_directory, temp_dir_path.path)
-        if validation_errors:
-            await aioshutil.rmtree(temp_dir)
-            raise datatypes.ContentInvalidError("File validation failed:\n" + "\n".join(validation_errors))
-
         # Ensure that the permissions of every directory are 755
         try:
             await asyncio.to_thread(util.chmod_directories, temp_dir_path.path)
         except Exception:
             await aioshutil.rmtree(temp_dir)
             raise
+
+        validation_errors = await asyncio.to_thread(detection.validate_directory, temp_dir_path.path)
+        if validation_errors:
+            await aioshutil.rmtree(temp_dir)
+            raise datatypes.ContentInvalidError("File validation failed:\n" + "\n".join(validation_errors))
 
         # Make files read only to prevent them from being modified through hard links
         try:

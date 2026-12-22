@@ -47,9 +47,10 @@ Release upload paths must satisfy the [path rules](input-validation#file-names).
 revision, [`revision`](/ref/atr/storage/writers/revision.py) validates the whole proposed tree,
 including files carried over from the previous revision.
 
-[`detection`](/ref/atr/detection.py) rejects symlinks and checks file contents against the
-extensions below. Empty files, unrecognized contents and format mismatches fail these checks. Files
-with other extensions are not inspected at this stage.
+[`detection`](/ref/atr/detection.py) rejects symlinks, special files and directories that it cannot
+read, and checks file contents against the extensions below. Empty files, unreadable files,
+unrecognized contents and format mismatches fail these checks. Files with other extensions are not
+inspected at this stage.
 
 | Expected format | Extensions |
 | --- | --- |

@@ -756,7 +756,7 @@ def checker_display_name(checker: str) -> str:
 def chmod_directories(path: os.PathLike, permissions: int = DIRECTORY_PERMISSIONS) -> None:
     os.chmod(path, permissions)
     for dir_path in pathlib.Path(path).rglob("*"):
-        if dir_path.is_dir():
+        if dir_path.is_dir() and (not dir_path.is_symlink()):
             os.chmod(dir_path, permissions)
 
 

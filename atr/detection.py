@@ -16,6 +16,7 @@
 # under the License.
 
 import pathlib
+import stat
 from typing import Final
 
 import puremagic
@@ -122,13 +123,12 @@ def detect_archives_requiring_quarantine(
 def validate_directory(directory: pathlib.Path) -> list[str]:
     # TODO: Report errors using the whole relative path, not just the filename
     errors: list[str] = []
-    for path in directory.rglob("*"):
-        if path.is_symlink():
-            errors.append(f"{path.name}: Symbolic links are not allowed")
-            continue
-        if path.is_file():
-            if error := _validate_file(path):
+    unreadable: list[OSError] = []
+    for root, _dirnames, filenames in directory.walk(on_error=unreadable.append):
+        for name in filenames:
+            if error := _validate_entry(root / name):
                 errors.append(error)
+    errors.extend(f"{pathlib.Path(error.filename).name}: Directory cannot be read" for error in unreadable)
     return errors
 
 
@@ -178,6 +178,18 @@ def _suffix(filename: str) -> str:
         if name.endswith(compound):
             return compound
     return pathlib.Path(name).suffix
+
+
+def _validate_entry(path: pathlib.Path) -> str | None:
+    try:
+        mode = path.lstat().st_mode
+        if stat.S_ISLNK(mode):
+            return f"{path.name}: Symbolic links are not allowed"
+        if not stat.S_ISREG(mode):
+            return f"{path.name}: Not a regular file"
+        return _validate_file(path)
+    except OSError:
+        return f"{path.name}: File cannot be read"
 
 
 def _validate_file(path: pathlib.Path) -> str | None:
