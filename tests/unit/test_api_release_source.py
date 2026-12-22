@@ -46,6 +46,7 @@ def storage_write(monkeypatch: pytest.MonkeyPatch, set_archive_sources: mock.Asy
     cm.__aenter__.return_value = write
     patched = mock.MagicMock(return_value=cm)
     monkeypatch.setattr(api.storage, "write", patched)
+    monkeypatch.setattr(api.interaction, "uploadable_draft", mock.AsyncMock(return_value=sql.Release()))
     return patched
 
 
@@ -64,6 +65,19 @@ async def test_release_source_declares_for_the_caller(
     assert body["revision"]["number"] == "00003"
     set_archive_sources.assert_awaited_once_with(PK, VK, args.sources, safe.RevisionNumber("00002"))
     storage_write.assert_called_once_with("tester")
+
+
+async def test_release_source_is_refused_without_a_draft_the_caller_can_add_to(
+    monkeypatch: pytest.MonkeyPatch, set_archive_sources: mock.AsyncMock, storage_write: mock.MagicMock
+):
+    monkeypatch.setattr(api, "_jwt_asf_uid", lambda: "tester")
+    monkeypatch.setattr(api.interaction, "uploadable_draft", mock.AsyncMock(return_value=None))
+    args = models_api.ReleaseSourceArgs(project=PK, version=VK, sources=[_declaration()])
+
+    with pytest.raises(exceptions.NotFound):
+        await inspect.unwrap(api.release_source)(_release_source="release/source", data=args)
+
+    set_archive_sources.assert_not_awaited()
 
 
 @pytest.mark.parametrize(

@@ -20,6 +20,7 @@ import unittest.mock as mock
 from collections.abc import AsyncIterator
 
 import pytest
+import quart
 import sqlalchemy
 import sqlalchemy.ext.asyncio
 import sqlmodel
@@ -65,6 +66,17 @@ async def sqlite_global_db() -> AsyncIterator[None]:
     yield
     await engine.dispose()
     db._global_atr_sessionmaker = None
+
+
+@pytest.mark.asyncio
+async def test_settings_scope_matches_only_the_cycles_with_a_visible_release() -> None:
+    project = sql.Project(key="example", name="Example", cycle_match=r"(\d+)\..*")
+
+    async with quart.Quart(__name__).test_request_context("/projects/example?cycle=5"):
+        scope = projects._settings_scope(project, [], {"example-4"}, {})
+
+    assert scope.cycle == "5"
+    assert scope.matched == frozenset({"4"})
 
 
 @pytest.mark.asyncio

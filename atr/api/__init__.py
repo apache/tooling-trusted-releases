@@ -558,7 +558,9 @@ async def distribution_record(
         release = await db_data.release(
             project_key=str(data.project),
             version=str(data.version),
-        ).demand(exceptions.NotFound(f"Release {data.project!s} {data.version!s} not found"))
+        ).get()
+    if (release is None) or user.embargo_denies(release, asf_uid, is_member=False):
+        raise exceptions.NotFound(f"Release {data.project!s} {data.version!s} not found")
     dd = models.distribution.Data(
         platform=data.platform,
         owner_namespace=data.distribution_owner_namespace,
@@ -649,7 +651,7 @@ async def distribution_stage(
     asf_uid = _jwt_asf_uid()
     util.validate_distribution_owner_namespace(data.platform, data.distribution_owner_namespace)
     from_workflow = jwtoken.project_scope(getattr(quart.g, "jwt_claims", {})) is not None
-    release = await interaction.uploadable_draft(data.project, data.version, from_workflow=from_workflow)
+    release = await interaction.uploadable_draft(data.project, data.version, asf_uid, from_workflow=from_workflow)
     if release is None:
         raise _no_draft_release(data.project, data.version)
     dd = models.distribution.Data(
@@ -692,7 +694,7 @@ async def distribution_stage_repository(
     """
     asf_uid = _jwt_asf_uid()
     from_workflow = jwtoken.project_scope(getattr(quart.g, "jwt_claims", {})) is not None
-    release = await interaction.uploadable_draft(data.project, data.version, from_workflow=from_workflow)
+    release = await interaction.uploadable_draft(data.project, data.version, asf_uid, from_workflow=from_workflow)
     if release is None:
         raise _no_draft_release(data.project, data.version)
     try:
@@ -1384,7 +1386,7 @@ async def publisher_release_source(
     try:
         async with storage.write_as_project_release_manager(project.safe_key, asf_uid) as warm:
             # Checked before the token is marked as used, so a retry with the same token gets the same 404
-            if await interaction.uploadable_draft(project.safe_key, data.version, from_workflow=True) is None:
+            if await interaction.uploadable_draft(project.safe_key, data.version, asf_uid, from_workflow=True) is None:
                 raise _no_draft_release(project.safe_key, data.version)
             # A GitHub token can be used for one declaration, as it can for one exchange
             await warm.tokens.consume_workflow_jti(ctx.payload, int(time.time()) + jwtoken.PROJECT_JWT_TTL)
@@ -1845,7 +1847,7 @@ async def release_store(
     except ValueError as e:
         raise exceptions.BadRequest(str(e))
     github_payload, source_commit, declare_sources = await _release_store_sources(source_commit)
-    if await interaction.uploadable_draft(project, version, from_workflow=github_payload is not None) is None:
+    if await interaction.uploadable_draft(project, version, asf_uid, from_workflow=github_payload is not None) is None:
         raise _no_draft_release(project, version)
 
     source = ""
@@ -2405,7 +2407,9 @@ async def vote_start(
                 _project=True,
                 _committee=True,
                 _project_release_policy=True,
-            ).demand(storage.AccessError(f"Release not found: {release_key}", status=404))
+            ).get()
+            if (release is None) or user.embargo_denies(release, asf_uid, is_member=False):
+                raise storage.AccessError(f"Release not found: {release_key}", status=404)
             if release.latest_revision_number is None:
                 raise exceptions.BadRequest("Release has no revisions yet")
             committee = release.committee
@@ -2523,6 +2527,8 @@ async def _declare_sources(
     sources: list[models.api.SourceDeclaration],
     expected_revision: safe.RevisionNumber | None,
 ) -> sql.Revision:
+    if await interaction.uploadable_draft(project_key, version_key, asf_uid, from_workflow=False) is None:
+        raise _no_draft_release(project_key, version_key)
     try:
         async with storage.write(asf_uid) as write:
             wacp = await write.as_project_committee_participant(project_key)
@@ -2784,7 +2790,9 @@ async def _release_announce_body(data: models.api.ReleaseAnnounceArgs, asf_uid: 
             phase=sql.ReleasePhase.RELEASE_PREVIEW,
             _project=True,
             _project_release_policy=True,
-        ).demand(storage.AccessError(f"Release not found: {release_key}", status=404))
+        ).get()
+    if (release is None) or user.embargo_denies(release, asf_uid, is_member=False):
+        raise storage.AccessError(f"Release not found: {release_key}", status=404)
     revision_number = data.revision
     if revision_number is None:
         revision_number = release.safe_latest_revision_number

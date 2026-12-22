@@ -477,7 +477,7 @@ async def view(
     project_cycles = cycles.newest_first(
         c for c in project_cycles if (c.cycle_key not in released_cycle_keys) or (c.cycle_key in visible_cycle_keys)
     )
-    scope = _settings_scope(project, project_cycles, visible_cycle_keys, released_cycle_keys, all_overrides)
+    scope = _settings_scope(project, project_cycles, visible_cycle_keys, all_overrides)
 
     page = htm.Block()
 
@@ -2482,11 +2482,10 @@ def _settings_scope(
     project: sql.Project,
     project_cycles: list[sql.ProjectCycle],
     visible_cycle_keys: set[str],
-    released_cycle_keys: set[str],
     all_overrides: dict[str, sql.CycleOverrides],
 ) -> _SettingsScope:
     in_use = [cycle.cycle for cycle in project_cycles if cycle.cycle_key in visible_cycle_keys]
-    matched = frozenset(key.removeprefix(f"{project.key}-") for key in released_cycle_keys)
+    matched = frozenset(key.removeprefix(f"{project.key}-") for key in visible_cycle_keys)
     # A project with one cycle has nothing to choose between, unless it has overrides
     selectable = bool(project.cycle_match) or bool(all_overrides)
     cycle = quart.request.args.get("cycle", "") if selectable else ""

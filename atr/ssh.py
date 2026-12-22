@@ -634,13 +634,18 @@ async def _step_06b_validate_write_permissions(
     project_workflow_key: bool,
 ) -> None:
     """Validate permissions for a write request."""
-    if release is None:
+    hidden = (
+        (release is not None) and (not project_workflow_key) and user.embargo_denies(release, ssh_uid, is_member=False)
+    )
+    if (release is None) or hidden:
         # Creating a new release needs the same standing as starting one on the website
         is_member = user.is_committee_member(project.committee, ssh_uid)
         if (not is_member) and (not user.is_release_manager(project.committee, ssh_uid)):
             raise RsyncArgsError(
                 f"You must be a PMC member or release manager for project '{project.key}' to create a release"
             )
+        if release is not None:
+            raise RsyncArgsError(f"Cannot upload: Release '{release.key}' is not a draft you can upload to")
     elif project_workflow_key and (release.is_embargoed or (release.phase != sql.ReleasePhase.RELEASE_CANDIDATE_DRAFT)):
         # One message for both, so a workflow can't tell an embargoed release from one past its draft
         raise RsyncArgsError(f"Cannot upload: Release '{release.key}' is not a draft this workflow can upload to")

@@ -64,6 +64,7 @@ import atr.storage.datatypes as datatypes
 import atr.svn as svn
 import atr.tasks.checks as checks
 import atr.tasks.checks.signature as signature
+import atr.user as user
 import atr.util as util
 
 if TYPE_CHECKING:
@@ -189,12 +190,14 @@ def _assert_can_start(asf_uid: str, project: sql.Project) -> None:
 
 
 async def _assert_no_existing_release(
-    data: db.Session, project: sql.Project, project_key: safe.ProjectKey, version: safe.VersionKey
+    data: db.Session, project: sql.Project, project_key: safe.ProjectKey, version: safe.VersionKey, asf_uid: str
 ) -> None:
     # TODO: Consider using Release.revision instead of ./latest
     release = await data.release(project_key=project.key, version=str(version)).get()
     if release is None:
         return
+    if user.embargo_denies(release, asf_uid, is_member=False):
+        raise storage.AccessError(f"A release for {project_key!s} {version} already exists.", status=409)
     match release.phase:
         case sql.ReleasePhase.RELEASE_CANDIDATE_DRAFT:
             phase_desc = "A draft release (being composed)"
@@ -457,7 +460,7 @@ async def _start_release(
         )
     if expedited and (project.committee is not None) and project.committee.is_podling:
         raise storage.AccessError("Expedited releases are not available for podling projects.", status=400)
-    await _assert_no_existing_release(data, project, project_key, version)
+    await _assert_no_existing_release(data, project, project_key, version, asf_uid)
     in_progress = await interaction.releases_in_progress_count(data, project.key)
     if (violation := quota.project_releases_violation(in_progress, quota.limits_for(project))) is not None:
         raise storage.QuotaExceededError(violation)
@@ -470,7 +473,11 @@ async def _start_release(
     now = datetime.datetime.now(datetime.UTC)
     # Looked up before the release is added, so this draft doesn't count as earlier use
     new_committee: sql.Committee | None = None
-    if (project.committee is not None) and (not await interaction.committee_has_used_atr(data, project.committee.key)):
+    if (
+        (not expedited)
+        and (project.committee is not None)
+        and (not await interaction.committee_has_used_atr(data, project.committee.key))
+    ):
         new_committee = project.committee
     # Null defers to the project policy default; keep it null when the release manager left
     # the pre-filled policy value untouched, so we don't pin a stale copy of the template

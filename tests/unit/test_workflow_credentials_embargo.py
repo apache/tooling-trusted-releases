@@ -18,6 +18,7 @@
 import inspect
 import unittest.mock as mock
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import werkzeug.exceptions as exceptions
@@ -70,9 +71,71 @@ async def test_personal_key_read_gets_one_answer_for_missing_and_embargoed_relea
 
 
 @pytest.mark.asyncio
+async def test_personal_key_write_gets_one_answer_for_missing_and_embargoed_releases() -> None:
+    project, embargoed = _embargoed()
+    project.committee.committers = ["alice", "bob"]
+    voting = _release(sql.ReleasePhase.RELEASE_CANDIDATE, project)
+    voting.expedited = True
+
+    messages = set()
+    for release in (None, embargoed, voting):
+        with pytest.raises(ssh.RsyncArgsError) as refused:
+            await ssh._step_06b_validate_write_permissions("bob", project, release, False)
+        messages.add(str(refused.value))
+
+    assert len(messages) == 1
+
+
+@pytest.mark.asyncio
+async def test_personal_key_write_of_a_release_manager_is_not_told_the_phase_of_an_embargoed_release() -> None:
+    project, embargoed = _embargoed()
+    project.committee.committers = ["alice", "bob"]
+    project.committee.release_managers = ["bob"]
+    voting = _release(sql.ReleasePhase.RELEASE_CANDIDATE, project)
+    voting.expedited = True
+
+    messages = set()
+    for release in (embargoed, voting):
+        with pytest.raises(ssh.RsyncArgsError) as refused:
+            await ssh._step_06b_validate_write_permissions("bob", project, release, False)
+        messages.add(str(refused.value))
+
+    assert len(messages) == 1
+
+
+@pytest.mark.asyncio
+async def test_personal_token_store_into_an_embargoed_release_past_its_draft_is_recorded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _project, embargoed = _embargoed()
+    embargoed.phase = sql.ReleasePhase.RELEASE_CANDIDATE
+    denies = mock.Mock(return_value=True)
+    monkeypatch.setattr(api.user, "embargo_denies", denies)
+
+    with pytest.raises(exceptions.NotFound):
+        await _store(monkeypatch, embargoed, from_workflow=False, asf_uid="bob")
+
+    denies.assert_called_once()
+
+
+@pytest.mark.asyncio
 async def test_personal_token_store_into_a_missing_release_is_refused_cleanly(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(exceptions.NotFound, match=r"no draft release example 1\.0\.0"):
         await _store(monkeypatch, None, from_workflow=False)
+
+
+@pytest.mark.asyncio
+async def test_personal_token_store_gets_one_answer_for_missing_and_embargoed_releases(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _project, embargoed = _embargoed()
+    answers = set()
+    for release in (None, embargoed):
+        with pytest.raises(exceptions.HTTPException) as refused:
+            await _store(monkeypatch, release, from_workflow=False, asf_uid="bob")
+        answers.add((refused.value.code, refused.value.description))
+
+    assert len(answers) == 1
 
 
 @pytest.mark.asyncio
@@ -97,7 +160,23 @@ async def test_release_create_answers_for_an_embargoed_draft_as_for_any_draft() 
         data = mock.MagicMock()
         data.release.return_value.get = mock.AsyncMock(return_value=release)
         with pytest.raises(storage.AccessError) as refused:
-            await release_writer._assert_no_existing_release(data, project, _PROJECT_KEY, _VERSION_KEY)
+            await release_writer._assert_no_existing_release(data, project, _PROJECT_KEY, _VERSION_KEY, "alice")
+        answers.add((refused.value.status, str(refused.value)))
+
+    assert len(answers) == 1
+
+
+@pytest.mark.asyncio
+async def test_release_create_does_not_tell_a_non_member_the_phase_of_an_embargoed_release() -> None:
+    project, embargoed = _embargoed()
+    voting = _release(sql.ReleasePhase.RELEASE_CANDIDATE, project)
+    voting.expedited = True
+    answers = set()
+    for release in (embargoed, voting):
+        data = mock.MagicMock()
+        data.release.return_value.get = mock.AsyncMock(return_value=release)
+        with pytest.raises(storage.AccessError) as refused:
+            await release_writer._assert_no_existing_release(data, project, _PROJECT_KEY, _VERSION_KEY, "bob")
         answers.add((refused.value.status, str(refused.value)))
 
     assert len(answers) == 1
@@ -145,6 +224,41 @@ async def test_vote_cast_gets_one_answer_for_missing_and_embargoed_releases(monk
         with pytest.raises(exceptions.NotFound) as refused:
             await inspect.unwrap(api.vote_cast)("vote/cast", SimpleNamespace(project="example", version="1.0.0"))
         answers.add(refused.value.description)
+
+    assert len(answers) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("route", "name"),
+    [
+        pytest.param(api.distribution_record, "distribution/record", id="distribution-record"),
+        pytest.param(api.vote_start, "vote/start", id="vote-start"),
+    ],
+)
+async def test_routes_that_name_the_release_in_the_body_get_one_answer_for_missing_and_embargoed_releases(
+    monkeypatch: pytest.MonkeyPatch, route: Any, name: str
+) -> None:
+    _project, embargoed = _embargoed()
+    monkeypatch.setattr(api, "_jwt_asf_uid", lambda: "bob")
+    args = SimpleNamespace(
+        project="example",
+        version="1.0.0",
+        revision=None,
+        platform=sql.DistributionPlatform.PYPI,
+        distribution_owner_namespace=None,
+    )
+
+    answers = set()
+    for release in (None, embargoed):
+        data = mock.MagicMock()
+        data.release.return_value.get = mock.AsyncMock(return_value=release)
+        session = mock.AsyncMock()
+        session.__aenter__.return_value = data
+        monkeypatch.setattr(api.db, "session", mock.MagicMock(return_value=session))
+        with pytest.raises(exceptions.HTTPException) as refused:
+            await inspect.unwrap(route)(name, args)
+        answers.add((refused.value.code, refused.value.description))
 
     assert len(answers) == 1
 
@@ -214,14 +328,16 @@ def _release(phase: sql.ReleasePhase, project: sql.Project | None = None) -> sql
     return sql.Release(key="example-1.0.0", project_key="example", version="1.0.0", phase=phase, project=project)
 
 
-async def _store(monkeypatch: pytest.MonkeyPatch, release: sql.Release | None, *, from_workflow: bool) -> None:
+async def _store(
+    monkeypatch: pytest.MonkeyPatch, release: sql.Release | None, *, from_workflow: bool, asf_uid: str = "alice"
+) -> None:
     github_payload = mock.MagicMock() if from_workflow else None
     data = mock.MagicMock()
     data.release.return_value.get = mock.AsyncMock(return_value=release)
     session = mock.AsyncMock()
     session.__aenter__.return_value = data
     monkeypatch.setattr(api.db, "session", mock.MagicMock(return_value=session))
-    monkeypatch.setattr(api, "_jwt_asf_uid", lambda: "alice")
+    monkeypatch.setattr(api, "_jwt_asf_uid", lambda: asf_uid)
     monkeypatch.setattr(api, "_release_store_sources", mock.AsyncMock(return_value=(github_payload, None, True)))
     query = SimpleNamespace(
         project="example", version="1.0.0", relpath="a.tar.gz", expected_revision=None, source_commit=None

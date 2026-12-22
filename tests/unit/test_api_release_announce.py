@@ -19,6 +19,7 @@ import contextlib
 import inspect
 import unittest.mock as mock
 from types import SimpleNamespace
+from typing import Final
 
 import pytest
 import werkzeug.exceptions as exceptions
@@ -30,14 +31,20 @@ import atr.models as models
 import atr.models.safe as safe
 import atr.storage as storage
 
+_PREVIEW: Final = SimpleNamespace(
+    is_embargoed=False,
+    safe_latest_revision_number=safe.RevisionNumber("00003"),
+    project=SimpleNamespace(
+        policy_announce_release_template="Body {{VERSION}}", policy_announce_release_template_url=""
+    ),
+)
+
 
 class MockQuery:
     def __init__(self, value: object) -> None:
         self._value = value
 
-    async def demand(self, error: Exception) -> object:
-        if self._value is None:
-            raise error
+    async def get(self) -> object:
         return self._value
 
 
@@ -47,6 +54,19 @@ class MockDBSession:
 
     def release(self, **kwargs: object) -> MockQuery:
         return MockQuery(self._release)
+
+
+@pytest.mark.asyncio
+async def test_release_announce_body_gets_one_answer_for_missing_and_embargoed_releases(monkeypatch) -> None:
+    embargoed = SimpleNamespace(key="example-1.0.0", is_embargoed=True, committee=None)
+    answers = set()
+    for release in (None, embargoed):
+        _patch_rendering(monkeypatch, release)
+        with pytest.raises(storage.AccessError) as refused:
+            await api._release_announce_body(_args(), "user")
+        answers.add((refused.value.status, str(refused.value)))
+
+    assert len(answers) == 1
 
 
 @pytest.mark.asyncio
@@ -120,7 +140,7 @@ def _args(body: str | None = None, revision: safe.RevisionNumber | None = None) 
     )
 
 
-def _patch_rendering(monkeypatch: pytest.MonkeyPatch) -> dict:
+def _patch_rendering(monkeypatch: pytest.MonkeyPatch, release: object = _PREVIEW) -> dict:
     calls: dict = {}
 
     async def fake_render(subject: str, body: str, options: construct.AnnounceReleaseOptions) -> tuple[str, str]:
@@ -131,13 +151,6 @@ def _patch_rendering(monkeypatch: pytest.MonkeyPatch) -> dict:
 
     async def fake_fullname(asf_uid: str) -> str:
         return "Example User"
-
-    release = SimpleNamespace(
-        safe_latest_revision_number=safe.RevisionNumber("00003"),
-        project=SimpleNamespace(
-            policy_announce_release_template="Body {{VERSION}}", policy_announce_release_template_url=""
-        ),
-    )
 
     @contextlib.asynccontextmanager
     async def fake_session():

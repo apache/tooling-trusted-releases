@@ -1577,12 +1577,14 @@ async def trusted_workflow_run(
 
 
 async def uploadable_draft(
-    project_key: safe.ProjectKey, version_key: safe.VersionKey, *, from_workflow: bool
+    project_key: safe.ProjectKey, version_key: safe.VersionKey, asf_uid: str, *, from_workflow: bool
 ) -> sql.Release | None:
     """The draft a caller could add to, or None. A workflow's credential is never shown an embargoed one."""
     async with db.session() as data:
         release = await data.release(project_key=str(project_key), version=str(version_key)).get()
-    if (release is None) or (release.phase != sql.ReleasePhase.RELEASE_CANDIDATE_DRAFT):
+    if (release is None) or ((not from_workflow) and user.embargo_denies(release, asf_uid, is_member=False)):
+        return None
+    if release.phase != sql.ReleasePhase.RELEASE_CANDIDATE_DRAFT:
         return None
     if from_workflow and release.is_embargoed:
         return None

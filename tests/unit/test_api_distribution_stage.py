@@ -75,6 +75,22 @@ async def test_missing_embargoed_and_voting_releases_get_one_answer_for_a_projec
 
 
 @pytest.mark.asyncio
+async def test_missing_and_embargoed_releases_get_one_answer_for_a_personal_token_that_cannot_view_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    answers = set()
+    for release in (None, _release(expedited=True)):
+        writer = _patch(monkeypatch, release)
+        monkeypatch.setattr(api, "_jwt_asf_uid", lambda: "bob")
+        with pytest.raises(exceptions.HTTPException) as refused:
+            await _call({"sub": "bob"})
+        answers.add((refused.value.code, refused.value.description))
+        writer.record_from_data.assert_not_awaited()
+
+    assert len(answers) == 1
+
+
+@pytest.mark.asyncio
 async def test_record_is_always_a_staging_one(monkeypatch: pytest.MonkeyPatch) -> None:
     writer = _patch(monkeypatch, _release())
 
@@ -184,7 +200,11 @@ def _patch(monkeypatch: pytest.MonkeyPatch, release: sql.Release | None) -> mock
 def _release(
     phase: sql.ReleasePhase = sql.ReleasePhase.RELEASE_CANDIDATE_DRAFT, expedited: bool = False
 ) -> sql.Release:
-    return sql.Release(key="example-1.0.0", project_key="example", version="1.0.0", phase=phase, expedited=expedited)
+    committee = sql.Committee(key="example", committee_members=["alice"], committers=["alice"])
+    project = sql.Project(key="example", name="Example", committee=committee)
+    return sql.Release(
+        key="example-1.0.0", project_key="example", version="1.0.0", phase=phase, expedited=expedited, project=project
+    )
 
 
 def _repository_args(**fields: Any) -> models_api.DistributionStageRepositoryArgs:
