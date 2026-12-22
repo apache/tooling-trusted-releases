@@ -192,6 +192,26 @@ def test_download_page_url_error_rejects_literal_ip():
     assert util.download_page_url_error("https://[2001:db8::1]/download") == "Must not use a literal IP address"
 
 
+def test_email_from_uid_avoids_redos():
+    assert util.email_from_uid(("<" * 4096) + "alice@example.org>") == "alice@example.org"
+
+
+@pytest.mark.parametrize(
+    ("uid", "expected"),
+    [
+        ("Alice Example <Alice@Example.org>", "alice@example.org"),
+        ("alice@apache.org", "alice@apache.org"),
+        ("Alice <alice\n\nmQENBA==@example.org>", None),
+        ("0\n\nmQENBA==\n=AAAA\nz@apache.org", None),
+        ("alice@apache.org\n", None),
+        ("Alice <alice example.org>", None),
+        (f"Alice <{'a' * 65}@example.org>", None),
+    ],
+)
+def test_email_from_uid_returns_only_a_plain_address(uid: str, expected: str | None):
+    assert util.email_from_uid(uid) == expected
+
+
 def test_json_for_script_element_escapes_correctly():
     payload = ["example.txt", "</script><script>alert(1)</script>", "apple&banana"]
 

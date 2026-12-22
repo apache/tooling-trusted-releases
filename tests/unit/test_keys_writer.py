@@ -788,6 +788,23 @@ def test_validate_signing_floor_rejects_a_live_dsa_signing_key_of_any_size(monke
         keys_writer._validate_signing_floor(SimpleNamespace())
 
 
+async def test_keys_file_text_keeps_user_id_line_breaks_out_of_the_armor_headers(sqlite_data):
+    original = pgp_fixtures.ALL_UIDS_REVOKED_PUBLIC_KEY_ASC
+    fingerprint = pgp.certificate_block_fingerprint(original)
+    certificate = _signing_certificate(fingerprint, apache_uid="alice", armored=original)
+    certificate.primary_declared_uid = "0\n\nmQENBA==\n=AAAA\nz@apache.org"
+    sqlite_data.add(sql.Committee(key="alpha"))
+    sqlite_data.add(certificate)
+    sqlite_data.add(sql.KeyLink(committee_key="alpha", key_fingerprint=fingerprint))
+    await sqlite_data.commit()
+    writer, _write_as = _make_committee_member(sqlite_data, "alpha")
+
+    [block] = util.parse_key_blocks(await writer.keys_file_text("alpha"))
+
+    assert block.splitlines()[1:4] == [f"Comment: {fingerprint.upper()}", "Comment:  (alice)", ""]
+    assert pgp._dearmored(block) == pgp._dearmored(original)
+
+
 async def test_keys_file_text_rearmors_stored_unpadded_certificates(sqlite_data):
     originals = [pgp_fixtures.ALL_UIDS_REVOKED_PUBLIC_KEY_ASC, pgp_fixtures.REVOKED_PRIMARY_UID_PUBLIC_KEY_ASC]
     stored = ["\n".join(line for line in block.splitlines() if not line.startswith("=")) + "\n" for block in originals]

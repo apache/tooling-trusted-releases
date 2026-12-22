@@ -1045,11 +1045,15 @@ def download_url_for_published_path(path: str, kind: DownloadFile, archived: boo
 
 
 def email_from_uid(uid: str) -> str | None:
-    if m := re.search(r"<([^>]+)>", uid):
-        return m.group(1).lower()
-    elif m := re.search(r"^([^@ ]+)@apache.org$", uid):
-        return uid
-    return None
+    if m := re.search(r"<([^<>]+)>", uid):
+        email = m.group(1).lower()
+    elif uid.endswith("@apache.org"):
+        email = uid
+    else:
+        return None
+    if not re.fullmatch(r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]{1,64}@[A-Za-z0-9.-]{1,255}", email):
+        return None
+    return email
 
 
 async def email_mid_from_thread_id(thread_id: str) -> tuple[str, str]:
