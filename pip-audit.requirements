@@ -175,7 +175,7 @@ license-expression==30.4.4
     # via cyclonedx-python-lib
 mako==1.4.3
     # via alembic
-markdown-it-py==4.3.0
+markdown-it-py==4.4.0
     # via rich
 markupsafe==3.0.4
     # via
@@ -299,7 +299,7 @@ rpds-py==2026.9.1
 rpgp-py==0.20.0
     # via tooling-trusted-releases
 ruff==0.17.7
-semver==3.2.1
+semver==3.2.2
     # via tooling-trusted-releases
 six==1.17.0
     # via rfc3339-validator
@@ -309,7 +309,7 @@ sqlalchemy==2.1.10
     # via
     #   alembic
     #   sqlmodel
-sqlmodel==0.0.50
+sqlmodel==0.0.51
     # via tooling-trusted-releases
 ssh-audit==3.9.0
     # via tooling-trusted-releases

@@ -151,7 +151,7 @@ repos:
         - '--ignore-vuln'
         - 'PYSEC-2026-4406'
 - repo: https://github.com/oxc-project/mirrors-oxlint
-  rev: 8f952d8d1d0fd09754f0c65016fecfaa4ed9d132  # frozen: v1.97.0
+  rev: 78525ae841c73b5ebbea7519c92b2b39f6a2b828  # frozen: v1.98.0
   hooks:
     - id: oxlint
       name: lint JS files with Oxlint
