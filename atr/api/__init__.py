@@ -114,12 +114,18 @@ async def checks_list(
         release = await data.release(project_key=str(project_key), version=str(version_key)).demand(
             exceptions.NotFound(f"Release {release_key} not found")
         )
-        check_results = await interaction.checks_for(release, caller_data=data)
+        if release.latest_revision_number is None:
+            revision = await attestable.latest_checked_revision_number(project_key, version_key)
+        else:
+            revision = release.safe_latest_revision_number
+        if revision is None:
+            raise exceptions.NotFound(f"Release {release_key} has no revision with check results")
+        check_results = await interaction.checks_for(release, revision=revision, caller_data=data)
 
     return models.api.ChecksListResults(
         endpoint="/checks/list",
         checks=check_results[query_args.offset : (query_args.offset + query_args.limit)],
-        checks_revision=release.safe_latest_revision_number,
+        checks_revision=revision,
         current_phase=release.phase,
         count=len(check_results),
     ).model_dump(mode="json"), 200
@@ -160,7 +166,7 @@ async def checks_list_revision(
         )
 
         revision_result = await data.revision(release_key=release_result.key, number=str(revision)).get()
-        if revision_result is None:
+        if (revision_result is None) and (not await attestable.load_checks(project_key, version_key, revision)):
             raise exceptions.NotFound(f"Revision '{revision}' does not exist for release '{release_key}'")
 
         check_results = await interaction.checks_for(release_result, revision=revision, caller_data=data)

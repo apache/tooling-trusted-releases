@@ -89,6 +89,7 @@ def _release(phase: sql.ReleasePhase) -> SimpleNamespace:
     return SimpleNamespace(
         key="example-0.0.1",
         phase=phase,
+        latest_revision_number="00001",
         safe_latest_revision_number=safe.RevisionNumber("00001"),
     )
 
