@@ -20,7 +20,6 @@ import logging
 import pathlib
 import sys
 
-import orjson
 import structlog
 from cyclonedx.model.bom import Bom
 from cyclonedx.output import make_outputter
@@ -36,7 +35,14 @@ from .cyclonedx import validate_cli, validate_py
 from .licenses import check
 from .sbomqs import total_score
 from .tool import plugin_outdated_version
-from .utilities import bundle_to_ntia_patch, bundle_to_vuln_patch, patch_document, patch_to_data, path_to_bundle
+from .utilities import (
+    bundle_to_ntia_patch,
+    bundle_to_vuln_patch,
+    json_dumps_strict,
+    patch_document,
+    patch_to_data,
+    path_to_bundle,
+)
 
 
 def command_license(bundle: models.bundle.Bundle) -> None:
@@ -70,7 +76,7 @@ def command_merge(bundle: models.bundle.Bundle) -> None:
     else:
         output = bundle.doc
     if bundle.source_type == "json":
-        print(orjson.dumps(output).decode())
+        print(json_dumps_strict(output))
     else:
         bom: Bom | None = Bom.from_json(data=output)
         if bom is None:
@@ -111,7 +117,7 @@ def command_patch_ntia(bundle: models.bundle.Bundle) -> None:
     patch_ops = asyncio.run(bundle_to_ntia_patch(bundle))
     if patch_ops:
         patch_data = patch_to_data(patch_ops)
-        print(orjson.dumps(patch_data).decode())
+        print(json_dumps_strict(patch_data))
     else:
         print("no patch needed")
 
@@ -121,7 +127,7 @@ def command_patch_vuln(bundle: models.bundle.Bundle) -> None:
     patch_ops = asyncio.run(bundle_to_vuln_patch(bundle, results))
     if patch_ops:
         patch_data = patch_to_data(patch_ops)
-        print(orjson.dumps(patch_data).decode())
+        print(json_dumps_strict(patch_data))
     else:
         print("no patch needed")
 
@@ -170,7 +176,7 @@ def command_where(bundle: models.bundle.Bundle) -> None:
                 components = bundle.doc.get("components", [])
                 primary_component = bundle.bom.metadata.component if bundle.bom.metadata else None
                 if (error.index is not None) and len(components) > 0:
-                    print(orjson.dumps(components[error.index]).decode())
+                    print(json_dumps_strict(components[error.index]))
                     print()
                 elif primary_component is not None:
                     print(primary_component.as_json(SCHEMA_VERSIONS[bundle.spec_version]))

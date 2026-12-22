@@ -17,11 +17,10 @@
 
 from __future__ import annotations
 
+import json
 import pathlib
 import tempfile
 from typing import Any, Final
-
-import orjson
 
 from . import constants
 
@@ -33,7 +32,7 @@ def cache_read() -> dict[str, Any]:
         return {}
     try:
         with open(_CACHE_PATH) as file:
-            return orjson.loads(file.read())
+            return json.loads(file.read())
     except Exception:
         return {}
 
@@ -43,7 +42,7 @@ def cache_write(cache: dict[str, Any]) -> None:
         return
     try:
         with open(_CACHE_PATH, "w") as file:
-            file.write(orjson.dumps(cache).decode())
+            file.write(json.dumps(cache))
     except FileNotFoundError:
         pass
 

@@ -23,11 +23,10 @@ from typing import TYPE_CHECKING, Any, Final
 
 import aiohttp
 import cyclonedx.model.component
-import orjson
 
 from . import constants, models
 from .maven import cache_read, cache_write
-from .utilities import ensure_metadata, get_pointer, resolve_pointer
+from .utilities import ensure_metadata, get_pointer, json_loads_strict, resolve_pointer
 
 if TYPE_CHECKING:
     from .models.bundle import Bundle
@@ -144,7 +143,7 @@ async def assemble_component_supplier(
         try:
             async with session.get(url) as response:
                 response.raise_for_status()
-                data = orjson.loads(await response.read())
+                data = json_loads_strict(await response.read())
         except aiohttp.ClientResponseError:
             cache[key] = None
             cache_write(cache)

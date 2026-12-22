@@ -24,7 +24,6 @@ from typing import Any, Final
 import aiofiles
 import aiofiles.os
 import aiohttp
-import orjson
 
 import atr.analysis as analysis
 import atr.archives as archives
@@ -118,7 +117,7 @@ async def augment(args: args.FileArgs) -> results.Results | None:
                 log.info(f"Writing augmented SBOM to {new_full_path_str}")
                 await aiofiles.os.remove(new_full_path)
                 async with aiofiles.open(new_full_path, "w", encoding="utf-8") as f:
-                    await f.write(orjson.dumps(merged).decode())
+                    await f.write(sbom.utilities.json_dumps_strict(merged))
 
             await wacp.revision.create_revision_with_quarantine(
                 args.project_key,
@@ -190,7 +189,7 @@ async def generate(args: args.FileArgs) -> results.Results | None:
                 bom_version, merged = sbom.utilities.apply_patch("augment", revision_str, bundle, patch_ops)
                 await aiofiles.os.remove(output_path)
                 async with aiofiles.open(output_path, "w", encoding="utf-8") as f:
-                    await f.write(orjson.dumps(merged).decode())
+                    await f.write(sbom.utilities.json_dumps_strict(merged))
             provenance = attestable.ProvenanceV2(
                 generator=attestable.GeneratorV2.SBOM_FROM_ARTIFACT,
                 metadata={
@@ -292,7 +291,7 @@ async def osv_scan(args: args.FileArgs) -> results.Results | None:
             log.info(f"Writing updated SBOM to {new_full_path_str}")
             await aiofiles.os.remove(new_full_path)
             async with aiofiles.open(new_full_path, "w", encoding="utf-8") as f:
-                await f.write(orjson.dumps(merged).decode())
+                await f.write(sbom.utilities.json_dumps_strict(merged))
 
         await wacp.revision.create_revision_with_quarantine(
             args.project_key,

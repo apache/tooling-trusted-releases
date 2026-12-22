@@ -56,7 +56,6 @@ dependencies = [
   "jsonpatch>=1.33",
   "ldap3 (==2.10.2rc3)",
   "noisysecrets>=0.0.1",
-  "orjson>=3.11.9",
   "packaging>=25.0",
   "psutil>=7.2.1",
   "puremagic>=1.30",

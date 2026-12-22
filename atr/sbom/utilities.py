@@ -39,7 +39,6 @@ if TYPE_CHECKING:
 
 import jsonpatch
 import jsonpointer
-import orjson
 
 import atr.log as log
 import atr.util as util
@@ -172,6 +171,16 @@ def get_props_from_bundle(bundle_value: models.bundle.Bundle) -> tuple[int, list
     return version, [p for p in properties if "asf:atr:" in p.name]
 
 
+def json_dumps_strict(value: Any) -> str:
+    return json.dumps(value, allow_nan=False, ensure_ascii=False, separators=(",", ":"))
+
+
+def json_loads_strict(text: str | bytes) -> Any:
+    value = json.loads(text, object_pairs_hook=_json_object)
+    json_dumps_strict(value).encode()
+    return value
+
+
 def osv_severity_to_cdx(severity: list[dict[str, Any]] | None, textual: str) -> list[dict[str, str | float]] | None:
     if severity is not None:
         return [
@@ -272,7 +281,12 @@ def text_to_bundle(text: str, path: pathlib.Path) -> models.bundle.Bundle:
     if not bom or not source_type or not spec_version:
         raise ValueError("Error importing BOM")
     return models.bundle.Bundle(
-        doc=orjson.loads(text), bom=bom, path=path, text=text, source_type=source_type, spec_version=spec_version
+        doc=json_loads_strict(text),
+        bom=bom,
+        path=path,
+        text=text,
+        source_type=source_type,
+        spec_version=spec_version,
     )
 
 
@@ -321,6 +335,13 @@ def _increment_version(doc: dict[str, Any], patch_ops: models.patch.Patch) -> in
         version = 1
         patch_ops.append(models.patch.AddOp(op="add", path="/version", value=version))
     return version
+
+
+def _json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    value = dict(pairs)
+    if len(value) != len(pairs):
+        json_dumps_strict([item for key, item in pairs if item is not value[key]]).encode()
+    return value
 
 
 def _map_severity(severity: str) -> str:

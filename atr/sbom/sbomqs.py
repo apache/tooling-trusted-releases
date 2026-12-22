@@ -22,9 +22,7 @@ import subprocess
 import tempfile
 from typing import Any
 
-import orjson
-
-from . import models
+from . import models, utilities
 
 
 def total_score(value: pathlib.Path | str | dict[str, Any]) -> float:
@@ -32,7 +30,7 @@ def total_score(value: pathlib.Path | str | dict[str, Any]) -> float:
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".json") as tf:
         match value:
             case dict():
-                tf.write(orjson.dumps(value).decode())
+                tf.write(utilities.json_dumps_strict(value))
             case pathlib.Path():
                 tf.write(pathlib.Path(value).read_text(encoding="utf-8"))
             case str():

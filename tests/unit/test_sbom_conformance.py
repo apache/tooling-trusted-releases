@@ -71,3 +71,11 @@ async def test_augmentation_preserves_component_positions(references: str, capsy
         }
     augmented = utilities.text_to_bundle(json.dumps(patched), bundle.path)
     assert await utilities.bundle_to_ntia_patch(augmented) == []
+
+
+@pytest.mark.parametrize("value", ['"\\ud800"', "NaN", "1e999", 'NaN, "x": 1'])
+def test_text_to_bundle_refuses_invalid_json(value: str) -> None:
+    text = f'{{"bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1, "x": {value}}}'
+
+    with pytest.raises(ValueError):
+        utilities.text_to_bundle(text, pathlib.Path("bom.cdx.json"))
