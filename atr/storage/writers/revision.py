@@ -361,8 +361,9 @@ async def _lock_and_merge(
     # But it also helps to make models.populate_revision_sequence_and_name safe against races
     await data.begin_immediate()
 
-    merged_release: sql.Release = await data.merge(release)
-    await data.refresh(merged_release)
+    merged_release = await data.release(key=release.key, _release_policy=True, _project_release_policy=True).demand(
+        RuntimeError("Release does not exist for new revision creation")
+    )
     latest = await interaction.latest_revision(merged_release, caller_data=data)
     prior_revision_key = latest.key if latest else None
 

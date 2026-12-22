@@ -26,6 +26,7 @@ import sqlalchemy.pool
 import sqlmodel
 
 import atr.db as db
+import atr.models.safe as safe
 import atr.models.sql as sql
 import atr.storage.writers.revision as revision
 
@@ -117,6 +118,35 @@ async def test_detached_mutation_names_origin_of_backref_write(maker: Maker) -> 
         release = await data.release(project_key="tooling-atr", version="0.1.0").demand(RuntimeError("no release"))
     with pytest.raises(db.DetachedMutationError, match=r"Release.project"):
         release.project = project
+
+
+async def test_lock_and_merge_keeps_project_change_made_meanwhile(maker: Maker, tmp_path: pathlib.Path) -> None:
+    async with maker() as data:
+        release = await data.release(project_key="tooling-atr", version="0.1.0").demand(RuntimeError("no release"))
+    async with maker() as data:
+        project = await _project(data)
+        project.description = "changed"
+        await data.commit()
+    async with maker() as data:
+        await revision._lock_and_merge(
+            data,
+            base_hashes={},
+            base_inodes={},
+            merge_enabled=False,
+            n_inodes={},
+            old_revision=None,
+            path_to_hash={},
+            path_to_size={},
+            previous_attestable=None,
+            project_key=safe.ProjectKey("tooling-atr"),
+            release=release,
+            _release_key=release.safe_key,
+            temp_dir_path=tmp_path,
+            version_key=safe.VersionKey("0.1.0"),
+        )
+        await data.commit()
+    async with maker() as data:
+        assert (await _project(data)).description == "changed"
 
 
 async def test_merge_then_mutate_lands(maker: Maker) -> None:

@@ -71,7 +71,7 @@ class FakeRevision:
 
 
 class MockSafeData:
-    def __init__(self, parent_key: str, new_number: str = "00006"):
+    def __init__(self, release: object, parent_key: str, new_number: str = "00006"):
         self._new_revision: FakeRevision | None = None
         self._new_number = new_number
         self._parent_key = parent_key
@@ -80,8 +80,9 @@ class MockSafeData:
         self.begin_immediate = mock.AsyncMock()
         self.commit = mock.AsyncMock()
         self.flush = mock.AsyncMock(side_effect=self._flush)
-        self.merge = mock.AsyncMock(side_effect=self._merge)
         self.refresh = mock.AsyncMock()
+        self.release = mock.MagicMock()
+        self.release.return_value.demand = mock.AsyncMock(return_value=release)
 
     def _add(self, new_revision: FakeRevision) -> None:
         self._new_revision = new_revision
@@ -93,9 +94,6 @@ class MockSafeData:
         self._new_revision.number = self._new_number
         self._new_revision.seq = int(self._new_number)
         self._new_revision.parent_key = self._parent_key
-
-    async def _merge(self, obj: object) -> object:
-        return obj
 
 
 class MockSafeSession:
@@ -144,7 +142,7 @@ async def test_clone_from_older_revision_skips_merge_without_intervening_change(
 
     mock_session = _mock_db_session(release, selected_revision=selected_revision)
     participant = _make_participant()
-    safe_data = MockSafeData(parent_key=latest_revision.key)
+    safe_data = MockSafeData(release, parent_key=latest_revision.key)
     merge_mock = mock.AsyncMock()
 
     with (
@@ -237,7 +235,7 @@ async def test_commit_new_revision_writes_metadata_before_checks(
     release.project.release_policy = None
     release.project.github_repositories = {"apache/test"}
     release.activity_at = datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC)
-    safe_data = MockSafeData(parent_key=None)
+    safe_data = MockSafeData(release, parent_key=None)
     payload = github_payload if has_github_payload else None
     calls: list[object] = []
     safe_data.commit.side_effect = lambda: calls.append(("commit", release.commit_hash))
@@ -340,7 +338,7 @@ async def test_expected_revision_match_proceeds(tmp_path: pathlib.Path):
 
     mock_session = _mock_db_session(release)
     participant = _make_participant()
-    safe_data = MockSafeData(parent_key=f"{release_key} 00005", new_number="00006")
+    safe_data = MockSafeData(release, parent_key=f"{release_key} 00005", new_number="00006")
     merge_mock = mock.AsyncMock()
 
     with (
@@ -413,7 +411,7 @@ async def test_expected_revision_mismatch_rejected(tmp_path: pathlib.Path):
 
     mock_session = _mock_db_session(release)
     participant = _make_participant()
-    safe_data = MockSafeData(parent_key=f"{release_key} 00006", new_number="00007")
+    safe_data = MockSafeData(release, parent_key=f"{release_key} 00006", new_number="00007")
     merge_mock = mock.AsyncMock()
     load_mock = mock.AsyncMock(side_effect=[first_attestable, second_attestable])
 
@@ -481,7 +479,7 @@ async def test_intervening_revision_triggers_merge_and_uses_latest_parent(tmp_pa
 
     mock_session = _mock_db_session(release)
     participant = _make_participant()
-    safe_data = MockSafeData(parent_key=f"{release_key} 00006", new_number="00007")
+    safe_data = MockSafeData(release, parent_key=f"{release_key} 00006", new_number="00007")
     merge_mock = mock.AsyncMock()
     load_mock = mock.AsyncMock(side_effect=[first_attestable, second_attestable])
 
@@ -573,7 +571,7 @@ async def test_intervening_revision_with_path_provenance_verifies_sources(tmp_pa
 
     mock_session = _mock_db_session(release)
     participant = _make_participant()
-    safe_data = MockSafeData(parent_key=f"{release_key} 00006", new_number="00007")
+    safe_data = MockSafeData(release, parent_key=f"{release_key} 00006", new_number="00007")
     verify_mock = mock.AsyncMock()
 
     patches = [
@@ -664,7 +662,7 @@ async def test_merge_updates_manifest_paths_and_content_hashes(tmp_path, monkeyp
     base_hashes = {str(k): v for k, v in path_hashes.items()}
     prior_hashes, prior_sizes = await revision.attestable.paths_to_hashes_and_sizes(prior)
     release = mock.MagicMock()
-    data = MockSafeData(parent_key="proj-1.0 00002")
+    data = MockSafeData(release, parent_key="proj-1.0 00002")
     data.release_file_hashes_at = mock.AsyncMock(return_value={str(k): v for k, v in prior_hashes.items()})
     latest = mock.MagicMock(key="proj-1.0 00002", safe_number=safe.RevisionNumber("00002"), seq=2)
     monkeypatch.setattr(revision.interaction, "latest_revision", mock.AsyncMock(return_value=latest))
@@ -763,7 +761,7 @@ async def test_modify_path_provenance_flows_into_write_files_data(tmp_path: path
 
     mock_session = _mock_db_session(release)
     participant = _make_participant()
-    safe_data = MockSafeData(parent_key=None, new_number="00001")
+    safe_data = MockSafeData(release, parent_key=None, new_number="00001")
     write_files_data_mock = mock.AsyncMock()
     compute_file_state_rows_mock = mock.MagicMock(return_value=[])
 
@@ -910,7 +908,7 @@ async def test_v1_previous_attestable_suppresses_file_state_rows(tmp_path: pathl
 
     mock_session = _mock_db_session(release)
     participant = _make_participant()
-    safe_data = MockSafeData(parent_key=old_revision.name, new_number="00002")
+    safe_data = MockSafeData(release, parent_key=old_revision.name, new_number="00002")
 
     patches = [
         mock.patch.object(revision.aiofiles.os, "makedirs", new_callable=mock.AsyncMock),

@@ -464,7 +464,7 @@ async def test_mark_failed_persists_on_managed_instance():
     managed = mock.MagicMock(spec=sql.Quarantined)
 
     mock_data = mock.AsyncMock()
-    mock_data.merge = mock.AsyncMock(return_value=managed)
+    mock_data.get = mock.AsyncMock(return_value=managed)
 
     mock_session_ctx = mock.AsyncMock()
     mock_session_ctx.__aenter__ = mock.AsyncMock(return_value=mock_data)

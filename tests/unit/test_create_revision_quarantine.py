@@ -58,7 +58,7 @@ class FakeQuarantined:
 
 
 class MockQuarantineData:
-    def __init__(self, latest_revision_key: str | None):
+    def __init__(self, release: object, latest_revision_key: str | None):
         self._added_objects: list[object] = []
         self._quarantined: FakeQuarantined | None = None
         self._latest_revision_key = latest_revision_key
@@ -69,8 +69,8 @@ class MockQuarantineData:
         self.commit = mock.AsyncMock(side_effect=self._commit)
         self.commit_snapshots: list[tuple[sql.QuarantineStatus | None, int]] = []
         self.flush = mock.AsyncMock(side_effect=self._flush)
-        self.merge = mock.AsyncMock(side_effect=self._merge)
-        self.refresh = mock.AsyncMock()
+        self.release = mock.MagicMock()
+        self.release.return_value.demand = mock.AsyncMock(return_value=release)
 
     def _add(self, obj: object) -> None:
         self._added_objects.append(obj)
@@ -86,9 +86,6 @@ class MockQuarantineData:
         self._flush_count += 1
         if (self._quarantined is not None) and (self._quarantined.id is None):
             self._quarantined.id = 42
-
-    async def _merge(self, obj: object) -> object:
-        return obj
 
 
 class MockQuarantineSession:
@@ -164,7 +161,9 @@ async def test_no_quarantine_returns_revision_when_no_archives(tmp_path: pathlib
         mock.patch.object(
             revision, "_lock_and_merge", new_callable=mock.AsyncMock, return_value=(None, None, None, release)
         ),
-        mock.patch.object(revision, "SafeSession", return_value=MockQuarantineSession(MockQuarantineData(None))),
+        mock.patch.object(
+            revision, "SafeSession", return_value=MockQuarantineSession(MockQuarantineData(release, None))
+        ),
         mock.patch.object(revision.paths, "get_tmp_dir", return_value=temp_dir),
         mock.patch.object(revision.util, "chmod_directories"),
         mock.patch.object(revision.util, "chmod_files"),
@@ -222,7 +221,9 @@ async def test_phase_gate_allows_matching_phase(tmp_path: pathlib.Path):
         mock.patch.object(
             revision, "_lock_and_merge", new_callable=mock.AsyncMock, return_value=(None, None, None, release)
         ),
-        mock.patch.object(revision, "SafeSession", return_value=MockQuarantineSession(MockQuarantineData(None))),
+        mock.patch.object(
+            revision, "SafeSession", return_value=MockQuarantineSession(MockQuarantineData(release, None))
+        ),
         mock.patch.object(revision.paths, "get_tmp_dir", return_value=temp_dir),
         mock.patch.object(revision.util, "chmod_directories"),
         mock.patch.object(revision.util, "chmod_files"),
@@ -283,7 +284,7 @@ async def test_quarantine_branch_returns_quarantined_when_archives_detected(
 
     mock_session = _mock_db_session(release)
     participant = _make_participant()
-    safe_data = MockQuarantineData(latest_revision_key=None)
+    safe_data = MockQuarantineData(release, latest_revision_key=None)
     recorded_source = attestable_models.SourceV2(repository=github_payload.repository)
 
     quarantine_dir = temp_dir / "quarantine" / "proj" / "1.0" / "testtoken"
@@ -381,7 +382,7 @@ async def test_quarantine_dedup_applied_to_task_args(tmp_path: pathlib.Path):
 
     mock_session = _mock_db_session(release)
     participant = _make_participant()
-    safe_data = MockQuarantineData(latest_revision_key=None)
+    safe_data = MockQuarantineData(release, latest_revision_key=None)
 
     quarantine_dir = tmp_path / "quarantine" / "proj" / "1.0" / "testtoken"
 
@@ -471,7 +472,7 @@ async def test_quarantine_stores_prior_revision_key_from_lock(tmp_path: pathlib.
 
     mock_session = _mock_db_session(release)
     participant = _make_participant()
-    safe_data = MockQuarantineData(latest_revision_key=old_revision.key)
+    safe_data = MockQuarantineData(release, latest_revision_key=old_revision.key)
 
     quarantine_dir = tmp_path / "quarantine" / "proj" / "1.0" / "testtoken"
 

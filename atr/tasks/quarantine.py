@@ -327,7 +327,9 @@ async def _mark_failed(
 ) -> None:
     asf_uid: str | None = None
     async with db.session() as data:
-        managed = await data.merge(quarantined)
+        managed = await data.get(sql.Quarantined, quarantined.id)
+        if managed is None:
+            return
         managed.status = sql.QuarantineStatus.FAILED
         managed.completed = datetime.datetime.now(datetime.UTC)
         if file_entries is not None:
