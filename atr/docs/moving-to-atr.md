@@ -39,7 +39,7 @@ links to the relevant page.
 * **Moving files to `dist/release`.** ATR commits the approved artifacts to `svn:dist:release`
   itself, either when the vote resolves or when you press the publish button. See
   [Promoting to release](promoting-to-release).
-* **The announcement.** ATR sends the announcement email, and only once the artifacts have reached
+* **The announcement.** ATR sends the announcement email once the artifacts have reached
   the download servers.
 * **Removing superseded releases.** ATR can archive the prior release in the same cycle when the new
   one is announced, or you can archive a release from its page. See
@@ -52,13 +52,13 @@ links to the relevant page.
   [ASF policy](https://www.apache.org/legal/release-policy.html#release-approval). Podlings still
   vote twice, as described in [Podling releases](podling-releases).
 * Each release manager still signs the artifacts with their own OpenPGP key, and the committee still
-  publishes a single `KEYS` file at `svn:dist:release`. See [The KEYS file](#the-keys-file) below.
+  publishes a single `KEYS` file at `svn:dist:release`. See [The KEYS file](#the-keys-file).
 * Published releases still live in `svn:dist:release`, are served from `downloads.apache.org`, and
   are picked up by `archive.apache.org` automatically.
 * Distributing to package platforms such as Maven Central, PyPI, or Docker Hub is still up to the
   project. You can record those distributions in ATR, as described in [Finish phase](finish-phase).
 * Committing to `svn:dist:release` directly still works. ATR watches it, so a release committed
-  there without ATR is added to the [Release catalog](release-catalog), and removing a release's
+  there without using ATR is added to the [Release catalog](release-catalog), and removing a release's
   files archives it.
 
 One thing does change for release managers: a PMC member can designate a committer who is not on the
@@ -67,23 +67,23 @@ PMC as a release manager. See [Release manager setup](release-manager-setup).
 ## Before your first release
 
 Work through [Getting started](getting-started) first, which covers MFA, your signing key, and
-upload credentials. In addition, as a PMC coming from the traditional process, check the following.
+upload credentials. In addition, as a PMC coming from the traditional process, check the following:
 
 * **Where your releases are published.** This is the setting most often missed, and it cannot be
   put right by moving files afterwards. See
-  [Where your releases are published](#where-your-releases-are-published) below.
+  [Where your releases are published](#where-your-releases-are-published).
 * **Your seeded projects.** Each committee's projects were seeded once, from DOAP files and
-  observed release activity, so your projects are probably already there. Check that the list
-  reflects your true number of projects, and add any that are missing in ATR. See
+  observed release activity, so your project's products are probably already there. Check that the list
+  reflects your true number of products, and add any that are missing in ATR. See
   [Creating and maintaining projects](projects#creating-and-maintaining-projects).
 * **Your catalog.** The [Release catalog](release-catalog) was built from the files in the
-  distribution area and archive, and can attach releases to the wrong project or read a version
+  distribution area and archive, and can attach releases to the wrong product or read a version
   wrongly. Review your committee's pages and tell us what needs correcting, as described in
   [Reviewing and correcting your catalog](release-catalog#reviewing-and-correcting-your-catalog).
 * **Your `KEYS` file mode.** By default ATR imports the committee's `KEYS` file from SVN and does
   not write back, so your keys are read-only in ATR. If you would rather manage keys in ATR, change
   the mode first. See [The KEYS file](#the-keys-file).
-* **Scripts that fetch from SVN.** If your project has scripts that download a candidate from
+* **Scripts that fetch from SVN.** If your product has scripts that download a candidate from
   `dist/dev` to check it, point them at ATR instead. See
   [Verifying artifacts during a vote](staging-and-voting#verifying-artifacts-during-a-vote).
 * **Your vote email template.** If you have your own template, it should link to the ATR candidate
