@@ -21,7 +21,6 @@ from __future__ import annotations
 import collections
 from typing import TYPE_CHECKING, Final
 
-import atr.attestable as attestable
 import atr.db as db
 import atr.db.interaction as interaction
 import atr.models.safe as safe
@@ -32,7 +31,7 @@ import atr.util as util
 
 if TYPE_CHECKING:
     import pathlib
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable
 
 MEMBER_STATUSES: Final[tuple[sql.CheckResultStatus, ...]] = (
     sql.CheckResultStatus.BLOCKER,
@@ -141,38 +140,6 @@ class GeneralPublic:
 
         return match
 
-    async def published_totals(self, releases: Sequence[sql.Release]) -> dict[str, datatypes.PublishedChecks]:
-        """Count each release's check results by status, keyed by release key.
-
-        Covers the files of the last checked revision, after the project's ignores, and for a
-        release ATR didn't publish the check of its files on dist. A release with neither is
-        left out.
-        """
-        totals: dict[str, datatypes.PublishedChecks] = {}
-        matchers: dict[str, Callable[[sql.CheckResult], bool]] = {}
-        unrevised: list[sql.Release] = []
-        for release in releases:
-            project_key = release.safe_project_key
-            revision = await attestable.latest_checked_revision_number(project_key, release.safe_version_key)
-            attested = (
-                await attestable.load(project_key, release.safe_version_key, revision)
-                if (revision is not None)
-                else None
-            )
-            if (revision is None) or (attested is None):
-                unrevised.append(release)
-                continue
-            if str(project_key) not in matchers:
-                matchers[str(project_key)] = await self.ignores_matcher(project_key)
-            counts = await self.__published_total(
-                release, revision, set(attestable.path_hashes(attested)), matchers[str(project_key)]
-            )
-            totals[release.key] = datatypes.PublishedChecks(counts)
-        for release in unrevised:
-            if (dist_checks := await self.__dist_total(release, matchers)) is not None:
-                totals[release.key] = dist_checks
-        return totals
-
     def __check_ignore_match(self, cr: sql.CheckResult, cri: sql.CheckResultIgnore) -> bool:
         # Does not check that the project name matches
         if cr.status == sql.CheckResultStatus.NOTE:
@@ -209,37 +176,3 @@ class GeneralPublic:
 
     def __check_ignore_match_pattern(self, pattern: str | None, value: str | None) -> bool:
         return util.match_ignore_pattern(pattern, value)
-
-    async def __dist_total(
-        self, release: sql.Release, matchers: dict[str, Callable[[sql.CheckResult], bool]]
-    ) -> datatypes.PublishedChecks | None:
-        results = await self.__data.check_result(release_key=release.key, revision_number=None).all()
-        if not results:
-            return None
-        project_key = release.safe_project_key
-        if str(project_key) not in matchers:
-            matchers[str(project_key)] = await self.ignores_matcher(project_key)
-        match_ignore = matchers[str(project_key)]
-        counts = collections.Counter(result.status for result in results if not match_ignore(result))
-        return datatypes.PublishedChecks(counts, checked=max(result.created for result in results))
-
-    async def __published_total(
-        self,
-        release: sql.Release,
-        revision: safe.RevisionNumber,
-        paths: set[str],
-        match_ignore: Callable[[sql.CheckResult], bool],
-    ) -> collections.Counter[sql.CheckResultStatus]:
-        tally = await interaction.checks_tally_for(
-            release, revision, statuses=sql.CHECK_RESULT_IGNORABLE_STATUSES, caller_data=self.__data
-        )
-        total: collections.Counter[sql.CheckResultStatus] = collections.Counter()
-        # Notes and blockers can't be ignored, so their grouped counts stand as they are
-        for count in tally.counts:
-            if (count.primary_rel_path in paths) and (count.status not in sql.CHECK_RESULT_IGNORABLE_STATUSES):
-                total[count.status] += count.total
-        # Anything else has to be put to the ignores one result at a time
-        for result in tally.results:
-            if (result.primary_rel_path in paths) and (not match_ignore(result)):
-                total[result.status] += 1
-        return total

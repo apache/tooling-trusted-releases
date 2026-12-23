@@ -28,6 +28,7 @@ import werkzeug.exceptions as exceptions
 import atr.api as api
 import atr.attestable as attestable
 import atr.db as db
+import atr.db.interaction as interaction
 import atr.models.api
 import atr.models.safe as safe
 import atr.models.sql as sql
@@ -62,6 +63,8 @@ async def test_finished_release_pages_through_the_last_checked_revision(finished
     for revision, inputs_hash in ((safe.RevisionNumber("00001"), "h1"), (_REVISION, "h2")):
         await attestable.write_checks_data(_PROJECT, _VERSION, revision, "example-1.0.tar.gz", {"checker": inputs_hash})
 
+    async with db.session() as data:
+        assert await interaction.published_checks(data, await data.release().all()) == {"example-1.0"}
     first, _ = await inspect.unwrap(api.checks_list)(
         "checks/list", _PROJECT, _VERSION, atr.models.api.ChecksListQuery(limit=1)
     )
@@ -76,15 +79,35 @@ async def test_finished_release_pages_through_the_last_checked_revision(finished
 async def test_finished_release_without_recorded_checks_is_not_found(finished_release: None) -> None:
     query_args = atr.models.api.ChecksListQuery()
 
+    async with db.session() as data:
+        assert await interaction.published_checks(data, await data.release().all()) == set()
     with pytest.raises(exceptions.NotFound):
         await inspect.unwrap(api.checks_list)("checks/list", _PROJECT, _VERSION, query_args)
     with pytest.raises(exceptions.NotFound):
         await inspect.unwrap(api.checks_list_revision)("checks/list", _PROJECT, _VERSION, _REVISION, query_args)
 
 
-def _check_result(message: str, inputs_hash: str) -> sql.CheckResult:
+async def test_release_checked_on_dist_lists_results_without_a_revision(finished_release: None) -> None:
+    async with db.session() as data:
+        data.add_all([_check_result(message, None, revision_number=None) for message in ("three", "four")])
+        await data.commit()
+        checked = await interaction.published_checks(data, await data.release().all())
+
+    page, _ = await inspect.unwrap(api.checks_list)(
+        "checks/list", _PROJECT, _VERSION, atr.models.api.ChecksListQuery(offset=1)
+    )
+
+    assert checked == {"example-1.0"}
+    assert (page["checks_revision"], page["count"]) == (None, 2)
+    assert [check["message"] for check in page["checks"]] == ["four"]
+
+
+def _check_result(
+    message: str, inputs_hash: str | None, revision_number: str | None = str(_REVISION)
+) -> sql.CheckResult:
     return sql.CheckResult(
         release_key="example-1.0",
+        revision_number=revision_number,
         checker="checker",
         primary_rel_path="example-1.0.tar.gz",
         created=_CREATED,
