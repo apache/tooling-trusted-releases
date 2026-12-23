@@ -35,6 +35,7 @@ import atr.blueprints.common as common
 import atr.db as db
 import atr.errors as errors
 import atr.get.docs as docs
+import atr.get.download as download
 import atr.get.manifest as manifest
 import atr.get.revisions as revisions
 import atr.htm as htm
@@ -92,6 +93,11 @@ async def app(monkeypatch, tmp_path):
         view_func=docs.page,
     )
     app.add_url_rule(
+        "/download/revision/<project_key>/<version_key>/<revision_number>",
+        endpoint=download.revision_empty.endpoint,
+        view_func=download.revision_empty,
+    )
+    app.add_url_rule(
         "/manifest/<project_key>/<version_key>/<revision_number>",
         endpoint=manifest.selected.endpoint,
         view_func=manifest.selected,
@@ -122,6 +128,26 @@ async def test_embargo_uses_existing_visibility_rules(app, tmp_path, monkeypatch
     else:
         body = await response.get_data(as_text=True)
         assert ("JSON manifest" in body) == (phase == sql.ReleasePhase.RELEASE)
+
+
+@pytest.mark.parametrize(
+    ("phase", "voted_revision", "linked"),
+    [
+        (sql.ReleasePhase.RELEASE_CANDIDATE, "00001", True),
+        (sql.ReleasePhase.RELEASE_CANDIDATE, "00002", False),
+        (sql.ReleasePhase.RELEASE, "00001", False),
+    ],
+)
+async def test_download_link_needs_a_vote_and_no_release(app, tmp_path, phase, voted_revision, linked):
+    _write_manifest(tmp_path)
+    async with db.session() as data:
+        release = await data.release(project_key="example", version="1.0").demand(RuntimeError("missing release"))
+        release.phase = phase
+        release.voted_revision_number = voted_revision
+        await data.commit()
+    response = await app.test_client().get("/manifest/example/1.0/00001")
+    body = await response.get_data(as_text=True)
+    assert ('href="/download/revision/example/1.0/00001"' in body) == linked
 
 
 async def test_empty_manifest(app, tmp_path):

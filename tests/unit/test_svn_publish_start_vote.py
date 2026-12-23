@@ -205,6 +205,7 @@ async def test_start_forces_automation_in_trusted_mode(monkeypatch) -> None:
     assert task.task_args["automatic_resolve_when_finished"] is True
     assert task.task_args["automatic_publish_when_resolved"] is True
     assert task.task_args["automatic_publish_asf_uid"] == "bob"
+    assert args.Initiate.model_validate(task.task_args).revision_number == safe.RevisionNumber("00001")
     assert release.download_path_suffix == "example-1.0"
 
 

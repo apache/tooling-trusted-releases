@@ -27,6 +27,7 @@ import sqlalchemy
 import sqlalchemy.ext.asyncio
 import sqlmodel
 
+import atr.blueprints.get as get
 import atr.db as db
 import atr.db.interaction as interaction
 import atr.form as form
@@ -167,6 +168,21 @@ async def test_ballots_for_resolution_returns_latest_per_round_and_voter(sqlite_
         "other-round@apache.org",
         "other-voter@apache.org",
     }
+
+
+@pytest.mark.asyncio
+async def test_downloads_name_the_revision_under_vote(render_app) -> None:
+    render_app.register_blueprint(get._BLUEPRINT)
+    release = _release(sql.VoteMode.EMAIL)
+    release.voted_revision_number = "00002"
+    page = htm.Block()
+
+    async with render_app.test_request_context("/"):
+        vote._render_section_download(page, release, None, vote.UserCategory.UNAUTHENTICATED, 0)
+
+    body = str(page.collect())
+    assert 'href="/download/revision/project/1.0.0/00002"' in body
+    assert "/download/sh/project/1.0.0/00002 | sh" in body
 
 
 @pytest.mark.asyncio
