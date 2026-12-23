@@ -56,7 +56,7 @@ There are two kinds of ATR user: participants from our PMCs who use ATR to publi
 ASF software end users who use ATR to obtain that software. This guide is primarily written for the
 former, our participants who are publishing PMC software. Skilled end users may be interested in
 reading this guide to learn the security claims that we make, reviewing
-the implementation strategies that we picked to achieve them, and ascertaining the likelihood that we achieved 
+the implementation strategies that we picked to achieve them, and ascertaining the likelihood that we achieved
 those claims.
 
 In this guide, we document how ATR is situated in this complex security landscape. But we also
@@ -98,7 +98,7 @@ considerations along the way, and some edge cases and alternatives as well.
 
 ATR is developed by the ASF Tooling Initiative, launched in late 2024, which is responsible for
 streamlining development, automating repetitive tasks, reducing technical debt, and enhancing
-collaboration throughout the ASF. 
+collaboration throughout the ASF.
 
 The source code of ATR is developed in public as open source code,
 and ASF Tooling welcomes contributions to the codebase from existing ASF contributors and members of the public. Because of the stringent security
@@ -110,6 +110,6 @@ This manual is an integral part of ATR, and Tooling therefore treats contributio
 We welcome all types of contribution, whether that be writing entire
 pages or correcting small typographical errors. The easiest way to contribute is to
 [create a pull request](https://github.com/apache/tooling-trusted-releases/compare) on
-[our GitHub repository](https://github.com/apache/tooling-trusted-releases). 
+[our GitHub repository](https://github.com/apache/tooling-trusted-releases).
 
 Read our [contribution guide](how-to-contribute) and [developer guide](developer-guide) for more details.
