@@ -23,6 +23,7 @@ import os
 import pathlib
 import tempfile
 import time
+from collections.abc import Sequence
 from typing import Any, Final, Literal
 
 import aiofiles.os
@@ -1035,13 +1036,7 @@ async def keys_user(
         keys = await data.signing_certificate(apache_uid=str(asf_uid), _committees=True).all()
     return models.api.KeysUserResults(
         endpoint="/keys/user",
-        keys=[
-            models.api.KeysUserKey(
-                **_key_for_response(key).model_dump(),
-                committee_keys=sorted(committee.key for committee in key.committees),
-            )
-            for key in keys
-        ],
+        keys=await asyncio.to_thread(_user_keys_for_response, keys),
     ).model_dump(mode="json"), 200
 
 
@@ -2784,6 +2779,18 @@ def _no_draft_release(project_key: safe.ProjectKey, version_key: safe.VersionKey
     return exceptions.NotFound(f"There is no draft release {project_key!s} {version_key!s} to add to")
 
 
+def _primary_and_subkeys(key: sql.SigningCertificate) -> list[models.api.KeyPrimaryOrSubkey] | None:
+    try:
+        certificate = pgp.certificate_for_fingerprint(key.ascii_armored_key, key.fingerprint)
+        if certificate is None:
+            raise ValueError("the stored block holds another key")
+        facts = pgp.signing_key_facts(certificate)
+    except ValueError as e:
+        log.warning(f"Could not read the primary and subkeys of {key.fingerprint}: {e}")
+        return None
+    return [models.api.KeyPrimaryOrSubkey.model_validate(fact, from_attributes=True) for fact in facts]
+
+
 async def _release_announce_body(data: models.api.ReleaseAnnounceArgs, asf_uid: str) -> tuple[str, str]:
     fullname = await _ldap_fullname(asf_uid)
     if data.body is not None:
@@ -2894,6 +2901,19 @@ async def _trusted_publisher_rate_limit(scope: str, project_key: safe.ProjectKey
     await ratelimit.check(
         scope, f"{project_key}:{asf_uid}", _TRUSTED_PUBLISHER_EXCHANGE_HOURLY, datetime.timedelta(hours=1)
     )
+
+
+def _user_keys_for_response(keys: Sequence[sql.SigningCertificate]) -> list[models.api.KeysUserKey]:
+    user_keys = []
+    for key in keys:
+        response = _key_for_response(key)
+        user_key = models.api.KeysUserKey(
+            **response.model_dump(),
+            committee_keys=sorted(committee.key for committee in key.committees),
+            primary_and_subkeys=_primary_and_subkeys(response),
+        )
+        user_keys.append(user_key)
+    return user_keys
 
 
 async def _vote_resolve_release(

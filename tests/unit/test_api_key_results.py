@@ -124,6 +124,8 @@ async def test_key_responses_rearmor_without_changing_stored_values(handler_name
     expected = before[:1] if handler_name == "key_get" else before
     added = {"committee_keys": ["example", "other"]} if handler_name == "keys_user" else {}
     for original, result in zip(expected, returned, strict=True):
+        described = result.pop("primary_and_subkeys", None)
+        assert (described is not None) == (handler_name == "keys_user")
         rearmored = {"ascii_armored_key": pgp.certificate_rearmored(original["ascii_armored_key"])}
         assert result == original | rearmored | added
     assert returned[0]["ascii_armored_key"].splitlines()[-2] == "=mT6V"
@@ -169,10 +171,45 @@ async def test_keys_upload_returns_compatible_success_and_error_keys() -> None:
     assert models.api.validate_keys_upload(response).error_count == 2
 
 
-def test_keys_user_accepts_keys_without_a_committees_list() -> None:
+def test_keys_user_accepts_keys_from_an_older_server() -> None:
     response = {"endpoint": "/keys/user", "keys": [_certificate().model_dump(mode="json")]}
 
-    assert models.api.validate_keys_user(response).keys[0].committee_keys is None
+    key = models.api.validate_keys_user(response).keys[0]
+
+    assert (key.committee_keys, key.primary_and_subkeys) == (None, None)
+
+
+async def test_keys_user_describes_the_primary_and_subkeys_of_each_key() -> None:
+    blocks = [pgp_fixtures.EXPIRED_SUBKEY_PUBLIC_KEY_ASC, pgp_fixtures.REVOKED_SUBKEY_PUBLIC_KEY_ASC]
+    data = mock.MagicMock()
+    data.signing_certificate.return_value.all = mock.AsyncMock(return_value=[_certificate(block) for block in blocks])
+
+    with mock.patch.object(atr.api.db, "session", return_value=contextlib.nullcontext(data)):
+        response, _ = await inspect.unwrap(atr.api.keys_user)("keys/user", unsafe.UnsafeStr("alice"))
+
+    expired, revoked = [key["primary_and_subkeys"] for key in response["keys"]]
+    names = ("fingerprint", "is_primary", "can_sign", "created", "expires", "revoked")
+    created, primary_expires = "2020-01-01T00:00:00Z", "2029-12-29T00:00:00Z"
+    assert [tuple(described[name] for name in names) for described in expired] == [
+        (pgp_fixtures.EXPIRED_SUBKEY_PRIMARY_FINGERPRINT, True, False, created, primary_expires, False),
+        (pgp_fixtures.EXPIRED_SUBKEY_SIGNING_FINGERPRINT, False, True, created, "2020-12-31T00:00:00Z", False),
+        (pgp_fixtures.EXPIRED_SUBKEY_ENCRYPTION_FINGERPRINT, False, False, created, primary_expires, False),
+    ]
+    assert [(described["is_primary"], described["revoked"]) for described in revoked] == [(True, False), (False, True)]
+
+
+@pytest.mark.parametrize("fingerprint", [pgp_fixtures.EXPIRED_SUBKEY_PRIMARY_FINGERPRINT, "0" * 40])
+def test_keys_user_keeps_keys_whose_block_cannot_be_described(fingerprint: str) -> None:
+    block = pgp_fixtures.EXPIRED_SUBKEY_PUBLIC_KEY_ASC
+    stored = _certificate(block)
+    stored.fingerprint = fingerprint
+    stored.ascii_armored_key = pgp_fixtures.two_certificate_block(block, block)
+
+    with mock.patch.object(atr.api.log, "warning") as warning:
+        [key] = atr.api._user_keys_for_response([stored])
+
+    assert (key.fingerprint, key.primary_and_subkeys) == (fingerprint, None)
+    warning.assert_called_once()
 
 
 async def test_keys_user_lists_the_committees_of_each_key(monkeypatch: pytest.MonkeyPatch) -> None:

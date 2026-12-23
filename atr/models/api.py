@@ -478,6 +478,17 @@ class KeyGetResults(schema.Strict):
     key: sql.SigningCertificate
 
 
+class KeyPrimaryOrSubkey(schema.Subset):
+    fingerprint: str = schema.example("0123456789abcdef0123456789abcdef01234567")
+    is_primary: bool
+    can_sign: bool = schema.description("Whether its algorithm and flags allow signing, even if expired or revoked.")
+    created: datetime.datetime
+    expires: datetime.datetime | None = schema.description(
+        "When the key expires, which for a subkey is no later than its primary. Null when no expiry was found."
+    )
+    revoked: bool = schema.description("Whether ATR found a revocation of the key or its primary.")
+
+
 class KeysUploadArgs(schema.Strict):
     filetext: str = schema.example("-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n...\n-----END PGP PUBLIC KEY BLOCK-----\n")
     committee: str = schema.example("example")
@@ -524,6 +535,7 @@ class KeysUserKey(schema.Subset):
     deleted: datetime.datetime | None = None
     historic_use: bool = False
     committee_keys: list[str] | None = schema.default_example(None, ["example"])
+    primary_and_subkeys: list[KeyPrimaryOrSubkey] | None = None
 
 
 class KeysUserResults(schema.Strict):
