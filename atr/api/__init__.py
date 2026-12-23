@@ -1032,10 +1032,16 @@ async def keys_user(
     List public OpenPGP keys by the ASF UID of a user.
     """
     async with db.session() as data:
-        keys = await data.signing_certificate(apache_uid=str(asf_uid)).all()
+        keys = await data.signing_certificate(apache_uid=str(asf_uid), _committees=True).all()
     return models.api.KeysUserResults(
         endpoint="/keys/user",
-        keys=[_key_for_response(key) for key in keys],
+        keys=[
+            models.api.KeysUserKey(
+                **_key_for_response(key).model_dump(),
+                committee_keys=sorted(committee.key for committee in key.committees),
+            )
+            for key in keys
+        ],
     ).model_dump(mode="json"), 200
 
 

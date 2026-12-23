@@ -21,6 +21,7 @@ import unittest.mock as mock
 
 import pytest
 import sqlalchemy
+import sqlalchemy.ext.asyncio
 import sqlmodel
 
 import atr.api
@@ -102,12 +103,11 @@ def test_key_response_identifies_invalid_stored_armor() -> None:
 async def test_key_responses_rearmor_without_changing_stored_values(handler_name: str) -> None:
     certificates = [_certificate(), _certificate(pgp_fixtures.RFC9580_V6_PUBLIC_KEY_ASC)]
     before = [key.model_dump(mode="json") for key in certificates]
+    committees = [sql.Committee(key=key, signing_certificates=certificates) for key in ("other", "example")]
     data = mock.MagicMock()
     data.signing_certificate.return_value.demand = mock.AsyncMock(return_value=certificates[0])
     data.signing_certificate.return_value.all = mock.AsyncMock(return_value=certificates)
-    data.committee.return_value.demand = mock.AsyncMock(
-        return_value=sql.Committee(key="example", signing_certificates=certificates)
-    )
+    data.committee.return_value.demand = mock.AsyncMock(return_value=committees[1])
     args = {
         "committee_keys": ("committee/keys", safe.CommitteeKey("example")),
         "key_get": ("key/get", unsafe.UnsafeStr(certificates[0].fingerprint)),
@@ -122,8 +122,10 @@ async def test_key_responses_rearmor_without_changing_stored_values(handler_name
     assert parsed.model_dump(mode="json") == response
     returned = [response["key"]] if handler_name == "key_get" else response["keys"]
     expected = before[:1] if handler_name == "key_get" else before
+    added = {"committee_keys": ["example", "other"]} if handler_name == "keys_user" else {}
     for original, result in zip(expected, returned, strict=True):
-        assert result == original | {"ascii_armored_key": pgp.certificate_rearmored(original["ascii_armored_key"])}
+        rearmored = {"ascii_armored_key": pgp.certificate_rearmored(original["ascii_armored_key"])}
+        assert result == original | rearmored | added
     assert returned[0]["ascii_armored_key"].splitlines()[-2] == "=mT6V"
     if len(returned) == 2:
         assert not any(line.startswith("=") for line in returned[1]["ascii_armored_key"].splitlines())
@@ -165,6 +167,31 @@ async def test_keys_upload_returns_compatible_success_and_error_keys() -> None:
     assert response["results"][2]["key"] is None
     assert key.key_model.model_dump(mode="json") == before
     assert models.api.validate_keys_upload(response).error_count == 2
+
+
+def test_keys_user_accepts_keys_without_a_committees_list() -> None:
+    response = {"endpoint": "/keys/user", "keys": [_certificate().model_dump(mode="json")]}
+
+    assert models.api.validate_keys_user(response).keys[0].committee_keys is None
+
+
+async def test_keys_user_lists_the_committees_of_each_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine = sqlalchemy.ext.asyncio.create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as connection:
+        await connection.run_sync(sqlmodel.SQLModel.metadata.create_all)
+    maker = sqlalchemy.ext.asyncio.async_sessionmaker(bind=engine, class_=atr.api.db.Session, expire_on_commit=False)
+    linked, unlinked = _certificate(), _certificate(pgp_fixtures.RFC9580_V6_PUBLIC_KEY_ASC)
+    linked.committees = [sql.Committee(key="example"), sql.Committee(key="other")]
+    async with maker() as data:
+        data.add_all([linked, unlinked])
+        await data.commit()
+    monkeypatch.setattr(atr.api.db, "session", maker)
+
+    response, _ = await inspect.unwrap(atr.api.keys_user)("keys/user", unsafe.UnsafeStr("alice"))
+    await engine.dispose()
+
+    committee_keys = {key["fingerprint"]: key["committee_keys"] for key in response["keys"]}
+    assert committee_keys == {linked.fingerprint: ["example", "other"], unlinked.fingerprint: []}
 
 
 def _certificate(block: str = pgp_fixtures.ALL_UIDS_REVOKED_PUBLIC_KEY_ASC) -> sql.SigningCertificate:

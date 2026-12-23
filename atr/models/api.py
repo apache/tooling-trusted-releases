@@ -512,9 +512,23 @@ class KeysUploadResults(schema.Strict):
     warnings: list[str] = schema.factory(list)
 
 
+class KeysUserKey(schema.Subset):
+    fingerprint: str = schema.example("0123456789abcdef0123456789abcdef01234567")
+    latest_self_signature: datetime.datetime | None = None
+    primary_declared_uid: str | None = schema.example("User <user@example.org>")
+    secondary_declared_uids: list[str] = schema.default_example([], ["User <user@example.net>"])
+    apache_uid: str | None = schema.example("user")
+    ascii_armored_key: str = schema.example(
+        "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n...\n-----END PGP PUBLIC KEY BLOCK-----\n"
+    )
+    deleted: datetime.datetime | None = None
+    historic_use: bool = False
+    committee_keys: list[str] | None = schema.default_example(None, ["example"])
+
+
 class KeysUserResults(schema.Strict):
     endpoint: Literal["/keys/user"] = schema.alias("endpoint")
-    keys: Sequence[sql.SigningCertificate]
+    keys: Sequence[KeysUserKey]
 
 
 class ProjectGetResults(schema.Strict):
