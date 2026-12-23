@@ -146,6 +146,10 @@ class Initiate(schema.Strict):
     subject: str = schema.description("Subject line for the vote email")
     body: str = schema.description("Body content for the vote email")
     vote_seq: int | None = None
+    revision_number: safe.OptionalRevisionNumber = pydantic.Field(
+        default=None,
+        description="Revision put to the vote, if recorded",
+    )
     email_cc: list[pydantic.EmailStr] = schema.factory(list)
     email_bcc: list[pydantic.EmailStr] = schema.factory(list)
     second_round_email_to: pydantic.EmailStr | None = pydantic.Field(

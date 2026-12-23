@@ -1239,6 +1239,23 @@ async def release_ready_to_start_vote(
     return release, committee
 
 
+async def release_revision_voted_on(
+    release: sql.Release, revision_number: safe.RevisionNumber, caller_data: db.Session | None = None
+) -> bool:
+    if release.voted_revision_number == str(revision_number):
+        return True
+    async with db.ensure_session(caller_data) as data:
+        query = (
+            sqlmodel.select(sqlalchemy.func.count())
+            .select_from(sql.Task)
+            .where(sql.Task.project_key == release.project_key)
+            .where(sql.Task.version_key == release.version)
+            .where(sql.Task.task_type == sql.TaskType.VOTE_INITIATE)
+            .where(sqlalchemy.func.json_extract(sql.Task.task_args, "$.revision_number") == str(revision_number))
+        )
+        return (await data.execute(query)).scalar_one() > 0
+
+
 async def release_settings(release: sql.Release, caller_data: db.Session | None = None) -> cycles.ReleaseSettings:
     """The settings a release uses: its project's, with any overrides for the release's cycle in place."""
     return await _cycle_settings(release.project_key, cycles.release_cycle(release), caller_data)

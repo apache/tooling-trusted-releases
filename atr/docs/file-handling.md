@@ -91,6 +91,8 @@ attachments. [`safe.StatePath`](/ref/atr/models/safe.py) keeps resolved paths in
 storage. The frontend proxy must supply `X-Content-Type-Options: nosniff`, as noted in
 [`server`](/ref/atr/server.py). Published downloads redirect to the ASF download services.
 
+A revision with a recorded vote can also be downloaded by its number, at `/download/revision/<project>/<version>/<revision>`, until the release is announced. After that the address returns a 410 status, because ATR does not serve the files of individual revisions once a release is announced. A revision with no recorded vote returns a 404 status, so a file removed from a draft before the vote is not made available again.
+
 Committers can also download an unreleased revision as a ZIP, with no size or file count limit. File
 previews require a committer login and show the first 512 KiB as escaped text or a hex dump.
 
