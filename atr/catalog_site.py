@@ -61,6 +61,7 @@ import atr.models.safe as safe
 import atr.models.sql as sql
 import atr.models.validation as validation
 import atr.paths as paths
+import atr.registry as registry
 import atr.sbom.heatmap as heatmap
 import atr.shared.catalog as catalog
 import atr.storage as storage
@@ -898,6 +899,16 @@ async def _lifecycle_events(data: db.Session, project: sql.Project) -> Sequence[
     return (await data.execute(stmt)).scalars().all()
 
 
+async def _linked_projects(data: db.Session, project_key: str) -> tuple[list[sql.Project], list[sql.Project]]:
+    successors = registry.PROJECT_SUCCESSORS.items()
+    earlier = [await data.project(key=old).get() for old, new in successors if new == project_key]
+    later = [await data.project(key=new).get() for old, new in successors if old == project_key]
+    return (
+        [project for project in earlier if project and project.committee],
+        [project for project in later if project and project.committee],
+    )
+
+
 def _minimal_combo(classifiers: dict[str, str], others: list[dict[str, str]]) -> dict[str, str] | None:
     """The smallest subset of `classifiers` that no dict in `others` contains, or None."""
     items = sorted(classifiers.items())
@@ -1425,6 +1436,7 @@ async def _write_project(
     # The signing keys are published per committee, beside the release files themselves
     keys_url = paths.committee_keys_url(committee)
     subproject_summaries = await _subproject_summaries(data, (*subprojects, *archived_subprojects))
+    earlier_projects, later_projects = await _linked_projects(data, project.key)
     # Both the project document and the per-release ones are cut from the same rows
     releases = await data.release(project_key=project.key).all()
     events = await _lifecycle_events(data, project)
@@ -1448,6 +1460,8 @@ async def _write_project(
             # whether the committee's projects are in the Attic, not on the project
             in_attic=committee.in_attic,
             keys_url=keys_url,
+            earlier_projects=earlier_projects,
+            later_projects=later_projects,
             root=root,
         ),
     )
@@ -1462,6 +1476,8 @@ async def _write_project(
             retired=retired,
             in_attic=committee.in_attic,
             keys_url=keys_url,
+            earlier_projects=earlier_projects,
+            later_projects=later_projects,
             root=root,
         ),
     )

@@ -17,6 +17,7 @@
 
 import datetime
 import re
+import unittest.mock as mock
 
 import strictyaml
 
@@ -24,6 +25,7 @@ import atr.catalog_site as catalog_site
 import atr.models.api as api
 import atr.models.safe as safe
 import atr.models.sql as sql
+import atr.registry as registry
 
 
 def _artifact(
@@ -547,6 +549,24 @@ async def test_write_htaccess_removes_a_stale_file_when_there_is_nothing_to_writ
     await catalog_site._write_htaccess(safe.StatePath(tmp_path), None)
 
     assert not (tmp_path / ".htaccess").exists()
+
+
+async def test_linked_projects_point_each_way_and_skip_a_missing_one(monkeypatch) -> None:
+    committee = sql.Committee(key="example", name="Example")
+    projects = {key: sql.Project(key=key, name=f"Apache {key.title()}", committee=committee) for key in ("old", "new")}
+    monkeypatch.setattr(registry, "PROJECT_SUCCESSORS", {"gone": "new", "old": "new"})
+    data = mock.Mock()
+    data.project = lambda key: mock.Mock(get=mock.AsyncMock(return_value=projects.get(key)))
+
+    assert await catalog_site._linked_projects(data, "old") == ([], [projects["new"]])
+    earlier, later = await catalog_site._linked_projects(data, "new")
+    assert (earlier, later) == ([projects["old"]], [])
+
+    template = catalog_site._ENVIRONMENT.get_template("_linked_projects.html")
+    html = catalog_site._render(template, earlier_projects=earlier, later_projects=later, root="../")
+    assert html == (
+        '<p>Earlier releases are listed under <a href="../old/index.html">Apache Old</a> (Example committee).</p>\n'
+    )
 
 
 def test_project_htaccess_redirects_latest_to_the_newest_release() -> None:

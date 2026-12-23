@@ -1,0 +1,10 @@
+{% macro listed_under(project) -%}
+  listed under <a href="{{ root }}{{ project.key }}/index.html">{{ project.display_name }}</a> ({{ project.committee.display_name }} committee).
+{%- endmacro %}
+
+{% for later_project in later_projects %}
+  <p>Later releases are {{ listed_under(later_project) }}</p>
+{% endfor %}
+{% for earlier_project in earlier_projects %}
+  <p>Earlier releases are {{ listed_under(earlier_project) }}</p>
+{% endfor %}

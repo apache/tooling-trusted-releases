@@ -39,6 +39,13 @@ FORBIDDEN_PROJECT_CATEGORIES: Final[set[str]] = {
 #     }
 # )
 
+PROJECT_SUCCESSORS: Final[dict[str, str]] = {
+    "activemq-artemis-console": "artemis-console",
+    "activemq-camel": "camel",
+    "opendal-reqsign": "reqsign",
+    "xmlbeans": "poi-xmlbeans",
+}
+
 SLH_DSA_SIGNING_PROJECTS: Final[frozenset[str]] = frozenset(
     {
         "tooling-asfexample",
