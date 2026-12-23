@@ -51,7 +51,9 @@ If your project does choose to link to another source as well, mark those links 
 informational. They should not be presented as a formal part of the vote. The artifacts that the
 vote is being held on are the ones on ATR.
 
-The release candidate page and its download links follow the version, not the revision. If a vote fails or is canceled and a new revision is created, the download links serve the new files, even to someone reading the earlier vote email. The file manifest names the revision and lists the digest of each file, so voters can check that the files they downloaded are the ones named in the vote email.
+The release candidate page follows the version, not the revision. If a vote fails or is canceled and a vote starts on a new revision, the page shows the new vote, even to someone reading the earlier vote email. The file manifest names the revision and lists the digest of each file, so voters can check that the files they downloaded are the ones named in the vote email.
+
+The "Browse files" link and the `curl` command on the release candidate page name the revision under vote, so a copy of either always downloads the same files, even if the vote is canceled and another revision replaces it. The files are at `/download/revision/<project>/<version>/<revision>`, which the file manifest also links to. This works for any revision that was put to a vote, until the release is announced. After that, ATR no longer serves the files of individual revisions, and the links lead to a page that points to the file manifest and the released files. The file manifest remains available.
 
 ## Verifying artifacts during a vote
 
@@ -60,7 +62,7 @@ it currently fetches the files from SVN, point it at ATR instead.
 
 The release candidate page gives you a one line `curl` command that fetches every file in the
 candidate into the current directory. If you would rather drive the downloads yourself, a plain list
-of the file URLs is available at `/download/urls/<project>/<version>`. Both that list and the script
+of the file URLs is available at `/download/urls/<project>/<version>/<revision>`, or at `/download/urls/<project>/<version>` for the latest revision. Both that list and the script
 behind the `curl` command are public, so a voter who is not a committer can still use them.
 
 ATR also runs its own [checks](checks) over every revision, and the results are visible on the

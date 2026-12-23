@@ -22,8 +22,10 @@ import atr.api as api
 import atr.attestable as attestable
 import atr.blueprints.get as get
 import atr.db as db
+import atr.db.interaction as interaction
 import atr.errors as errors
 import atr.get.docs as docs
+import atr.get.download as download
 import atr.htm as htm
 import atr.models.attestable as models
 import atr.models.safe as safe
@@ -60,9 +62,12 @@ async def selected(
     recorded = await attestable.load(project_key, version_key, revision_number)
     if recorded is None:
         raise errors.ASFQuartException(errors.MANIFEST_NOT_FOUND, errorcode=404)
+    downloadable = (release.phase != sql.ReleasePhase.RELEASE) and (
+        await interaction.release_revision_voted_on(release, revision_number)
+    )
     return await template.blank(
         title=f"File manifest for {release.short_display_name}, ATR revision {revision_number}",
-        content=_render_page(release, revision_number, recorded, query_args),
+        content=_render_page(release, revision_number, recorded, query_args, downloadable=downloadable),
     )
 
 
@@ -80,7 +85,12 @@ def _page_url(release: sql.Release, revision_number: safe.RevisionNumber, limit:
 
 
 def _render_page(
-    release: sql.Release, revision_number: safe.RevisionNumber, recorded: models.Attestable, query_args: ManifestQuery
+    release: sql.Release,
+    revision_number: safe.RevisionNumber,
+    recorded: models.Attestable,
+    query_args: ManifestQuery,
+    *,
+    downloadable: bool,
 ) -> htm.Element:
     path_hashes = attestable.path_hashes(recorded)
     entries = sorted(path_hashes.items())[query_args.offset : (query_args.offset + query_args.limit)]
@@ -98,6 +108,17 @@ def _render_page(
         ".",
     ]
     page.p[f"{util.plural(len(path_hashes), 'file')} recorded."]
+    if downloadable:
+        page.p[
+            htm.a(
+                href=util.as_url(
+                    download.revision_empty,
+                    project_key=release.project_key,
+                    version_key=release.version,
+                    revision_number=revision_number,
+                )
+            )["Download the files in this revision"]
+        ]
     if not release.is_embargoed:
         page.p[
             htm.a(

@@ -288,11 +288,7 @@ async def _append_cast_vote_form(
 
 
 def _download_browse(release: sql.Release) -> htm.Element:
-    browse_url = util.as_url(
-        download.path_empty,
-        project_key=release.project.key,
-        version_key=release.version,
-    )
+    browse_url = _download_url(release, download.path_empty, download.revision_empty)
     return htm.div(".d-flex.align-items-center.gap-2")[
         htpy.a(".btn.btn-outline-primary", href=browse_url)[
             htpy.i(".bi.bi-folder2-open.me-1"),
@@ -302,11 +298,7 @@ def _download_browse(release: sql.Release) -> htm.Element:
 
 
 def _download_curl(release: sql.Release) -> htm.Element:
-    script_url = util.as_url(
-        download.sh_selected,
-        project_key=release.project.key,
-        version_key=release.version,
-    )
+    script_url = _download_url(release, download.sh_selected, download.sh_revision)
     curl_command = f"curl -fsS {util.absolute_url(script_url)} | sh"
 
     return htm.div(".mb-3")[
@@ -352,6 +344,15 @@ def _download_rsync(release: sql.Release, session: web.Committer) -> htm.Element
             ".",
         ],
     ]
+
+
+def _download_url(
+    release: sql.Release, version_route: web.RouteFunction[Any], revision_route: web.RouteFunction[Any]
+) -> str:
+    keys = {"project_key": release.project.key, "version_key": release.version}
+    if release.voted_revision_number is None:
+        return util.as_url(version_route, **keys)
+    return util.as_url(revision_route, **keys, revision_number=release.voted_revision_number)
 
 
 def _download_zip(release: sql.Release) -> htm.Element:
@@ -758,13 +759,15 @@ def _render_section_download(
     page.p[
         "Download the release files to verify signatures, licenses, and test functionality before casting your vote."
     ]
+    is_authenticated = user_category != UserCategory.UNAUTHENTICATED
     if (revision := release.voted_revision_number) is not None:
         page.p[
-            f"These links and commands download revision {revision} while this vote is open. ",
-            "If the vote fails or is cancelled, they will serve any new revision as soon as it is created.",
+            f"The browse link and curl command always download revision {revision}, ",
+            "and work until this release is announced.",
+            " ZIP and rsync downloads serve the latest revision, which can change if this vote fails or is canceled."
+            if is_authenticated
+            else "",
         ]
-
-    is_authenticated = user_category != UserCategory.UNAUTHENTICATED
 
     page.div(".mb-2")[htm.strong["Use your browser:"]]
     buttons_row = htm.Block(htm.div, classes=".d-flex.flex-wrap.gap-3.mb-3")

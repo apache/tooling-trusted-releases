@@ -27,6 +27,7 @@ import zipstream
 import atr.blueprints.get as get
 import atr.config as config
 import atr.db as db
+import atr.db.interaction as interaction
 import atr.errors as errors
 import atr.htm as htm
 import atr.log as log
@@ -115,6 +116,50 @@ async def path_empty(
 
 
 @get.typed
+async def revision(
+    _session: web.Public,
+    _download_revision: Literal["download/revision"],
+    project_key: safe.ProjectKey,
+    version_key: safe.VersionKey,
+    revision_number: safe.RevisionNumber,
+    file_path: safe.RelPath,
+) -> web.Response:
+    return await _revision_download_or_list(project_key, version_key, revision_number, file_path)
+
+
+@get.typed
+async def revision_empty(
+    _session: web.Public,
+    _download_revision: Literal["download/revision"],
+    project_key: safe.ProjectKey,
+    version_key: safe.VersionKey,
+    revision_number: safe.RevisionNumber,
+) -> web.Response:
+    return await _revision_download_or_list(project_key, version_key, revision_number, safe.RelDirPath("."))
+
+
+@get.typed
+async def sh_revision(
+    _session: web.Public,
+    _download_sh: Literal["download/sh"],
+    project_key: safe.ProjectKey,
+    version_key: safe.VersionKey,
+    revision_number: safe.RevisionNumber,
+) -> web.Response:
+    release = await _voted_release(project_key, version_key, revision_number)
+    if release.phase == sql.ReleasePhase.RELEASE:
+        return await _revision_gone(release, revision_number)
+    return await _shell_script(
+        util.as_url(
+            urls_revision,
+            project_key=str(project_key),
+            version_key=str(version_key),
+            revision_number=str(revision_number),
+        )
+    )
+
+
+@get.typed
 async def sh_selected(
     _session: web.Public,
     _download_sh: Literal["download/sh"],
@@ -125,16 +170,22 @@ async def sh_selected(
     URL: /download/sh/<project_key>/<version_key>
     Shell script to download a release.
     """
-    script_path = (pathlib.Path(__file__).parent / "../static/sh/download-urls.sh").resolve()
-    async with aiofiles.open(script_path) as f:
-        content = await f.read()
-    download_urls_selected = util.as_url(urls_selected, project_key=str(project_key), version_key=str(version_key))
-    download_path = util.as_url(path, project_key=str(project_key), version_key=str(version_key), file_path="")
-    curl_options = "--insecure" if config.is_dev_environment() else "--proto =https --tlsv1.2"
-    content = content.replace("[CURL_EXTRA]", curl_options)
-    content = content.replace("[URL_OF_URLS]", util.absolute_url(download_urls_selected))
-    content = content.replace("[URLS_PREFIX]", util.absolute_url(download_path))
-    return web.ShellResponse(content)
+    return await _shell_script(util.as_url(urls_selected, project_key=str(project_key), version_key=str(version_key)))
+
+
+@get.typed
+async def urls_revision(
+    _session: web.Public,
+    _download_urls: Literal["download/urls"],
+    project_key: safe.ProjectKey,
+    version_key: safe.VersionKey,
+    revision_number: safe.RevisionNumber,
+) -> web.Response:
+    release = await _voted_release(project_key, version_key, revision_number)
+    if release.phase == sql.ReleasePhase.RELEASE:
+        return await _revision_gone(release, revision_number)
+    base_dir = paths.release_directory_base(release) / revision_number
+    return web.TextResponse(await _generate_file_url_list(release, base_dir, str(revision_number)))
 
 
 @get.typed
@@ -156,7 +207,7 @@ async def urls_selected(
             published = await shared.published.release_files(release)
             lines = [f"{f.url} {f.path}" for f in published if f.url]
             return web.TextResponse("".join(f"{line}\n" for line in lines))
-        url_list_str = await _generate_file_url_list(release)
+        url_list_str = await _generate_file_url_list(release, paths.release_directory(release))
         return web.TextResponse(url_list_str)
     except ValueError as e:
         return web.TextResponse(f"Error: {e}", status=404)
@@ -242,37 +293,28 @@ async def _download_or_list(
         await quart.flash("File or directory not found", "error")
         return quart.redirect(util.as_url(root.index))
 
-    # Send the file with original filename
-    response = await quart.send_file(
-        # audit_guidance using octet-stream for all files is intentional so files are downloaded and not rendered
-        full_path,
-        as_attachment=True,
-        attachment_filename=validated_path.name,
-        mimetype="application/octet-stream",
-    )
-    response.timeout = config.get().DOWNLOAD_RESPONSE_TIMEOUT
-    return response
+    return await _send_file(full_path, validated_path.name)
 
 
-async def _generate_file_url_list(release: sql.Release) -> str:
-    base_dir = paths.release_directory(release)
+async def _generate_file_url_list(
+    release: sql.Release, base_dir: safe.StatePath, revision_number: str | None = None
+) -> str:
     urls = []
     async for rel_path in util.paths_recursive(base_dir):
         full_item_path = base_dir / rel_path
         if await aiofiles.os.path.isfile(full_item_path):
-            abs_url = util.as_url(
-                path,
-                project_key=release.project_key,
-                version_key=release.version,
-                file_path=str(rel_path),
-                _external=True,
-            )
+            abs_url = _local_url(release.project_key, release.version, revision_number, str(rel_path), external=True)
             urls.append(abs_url + " " + str(rel_path))
     return "\n".join(sorted(urls)) + "\n"
 
 
 async def _list(
-    original_path: pathlib.Path, safe_path: safe.StatePath, project_key: str, version_key: str, file_path: str
+    original_path: pathlib.Path,
+    safe_path: safe.StatePath,
+    project_key: str,
+    version_key: str,
+    file_path: str,
+    revision_number: str | None = None,
 ) -> web.Response:
     # Build a list of files in the directory
     files: list[pathlib.Path] = []
@@ -290,32 +332,28 @@ async def _list(
 
     # Add link to parent directory if not at root
     if file_path != ".":
-        parent_path_str = str(original_path.parent)
-        if parent_path_str == ".":
-            parent_link_url = util.as_url(path_empty, project_key=project_key, version_key=version_key)
-        else:
-            parent_link_url = util.as_url(
-                path,
-                project_key=project_key,
-                version_key=version_key,
-                file_path=parent_path_str,
-            )
-        div.a(href=parent_link_url)["../"]
+        div.a(href=_local_url(project_key, version_key, revision_number, str(original_path.parent)))["../"]
 
     # List files and directories
     for item_in_dir in files:
         relative_path_str = str(pathlib.Path(file_path) / item_in_dir)
-        link_url = util.as_url(
-            path,
-            project_key=project_key,
-            version_key=version_key,
-            file_path=relative_path_str,
-        )
+        link_url = _local_url(project_key, version_key, revision_number, relative_path_str)
         display_name = f"{item_in_dir}/" if await aiofiles.os.path.isdir(safe_path / item_in_dir) else str(item_in_dir)
         div.a(href=link_url)[display_name]
     html.body[div.collect(separator=htm.br)]
     response_body = html.collect()
     return web.ElementResponse(response_body)
+
+
+def _local_url(
+    project_key: str, version_key: str, revision_number: str | None, file_path: str, external: bool = False
+) -> str:
+    keys = {"project_key": project_key, "version_key": version_key}
+    if revision_number is not None:
+        keys["revision_number"] = revision_number
+    if file_path == ".":
+        return util.as_url(path_empty if (revision_number is None) else revision_empty, **keys, _external=external)
+    return util.as_url(path if (revision_number is None) else revision, **keys, file_path=file_path, _external=external)
 
 
 def _published_list(
@@ -373,5 +411,91 @@ async def _published_response(release: sql.Release, validated_path: pathlib.Path
     return _published_list(published, release.project_key, release.version, path_str)
 
 
+async def _revision_download_or_list(
+    project_key: safe.ProjectKey,
+    version_key: safe.VersionKey,
+    revision_number: safe.RevisionNumber,
+    file_path: safe.RelPath,
+) -> web.Response:
+    release = await _voted_release(project_key, version_key, revision_number)
+    if release.phase == sql.ReleasePhase.RELEASE:
+        return await _revision_gone(release, revision_number)
+    full_path = paths.release_directory_base(release) / revision_number / file_path
+    if await aiofiles.os.path.isdir(full_path):
+        return await _list(
+            file_path.as_path(), full_path, str(project_key), str(version_key), str(file_path), str(revision_number)
+        )
+    if not await aiofiles.os.path.isfile(full_path):
+        raise errors.ASFQuartException(errors.FILE_NOT_FOUND, errorcode=404)
+    response = await _send_file(full_path, file_path.as_path().name)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+async def _revision_gone(release: sql.Release, revision_number: safe.RevisionNumber) -> web.Response:
+    import atr.get.manifest as manifest
+
+    keys = {"project_key": release.project_key, "version_key": release.version}
+    page = htm.Block()
+    page.h1[f"Revision {revision_number} is no longer available to download"]
+    page.p[
+        htm.strong[release.project.display_name],
+        " ",
+        htm.em[release.version],
+        " has been released. ATR serves the files of individual revisions only until the release is announced.",
+    ]
+    page.ul[
+        htm.li[
+            htm.a(href=util.as_url(manifest.selected, **keys, revision_number=str(revision_number)))[
+                f"File manifest for revision {revision_number}"
+            ],
+            ", which lists the files with their recorded sizes and digests",
+        ],
+        htm.li[
+            htm.a(href=util.as_url(path_empty, **keys))["Download the released files"],
+            ", which may differ from the files in this revision",
+        ],
+    ]
+    content = await template.blank(
+        f"{release.short_display_name} revision {revision_number} is no longer available", content=page.collect()
+    )
+    return quart.Response(content, status=410, mimetype="text/html")
+
+
+async def _send_file(full_path: safe.StatePath, filename: str) -> web.Response:
+    # Send the file with original filename
+    response = await quart.send_file(
+        # audit_guidance using octet-stream for all files is intentional so files are downloaded and not rendered
+        full_path,
+        as_attachment=True,
+        attachment_filename=filename,
+        mimetype="application/octet-stream",
+    )
+    response.timeout = config.get().DOWNLOAD_RESPONSE_TIMEOUT
+    return response
+
+
+async def _shell_script(url_of_urls: str) -> web.Response:
+    script_path = (pathlib.Path(__file__).parent / "../static/sh/download-urls.sh").resolve()
+    async with aiofiles.open(script_path) as f:
+        content = await f.read()
+    curl_options = "--insecure" if config.is_dev_environment() else "--proto =https --tlsv1.2"
+    content = content.replace("[CURL_EXTRA]", curl_options)
+    content = content.replace("[URL_OF_URLS]", util.absolute_url(url_of_urls))
+    return web.ShellResponse(content)
+
+
 def _text_error(error: BaseException) -> str:
     return f"{errors.user_message(error, errors.REQUEST_FAILED)}\n\n{errors.traceback_text(error)}"
+
+
+async def _voted_release(
+    project_key: safe.ProjectKey, version_key: safe.VersionKey, revision_number: safe.RevisionNumber
+) -> sql.Release:
+    async with db.session() as data:
+        release = await data.release(project_key=str(project_key), version=str(version_key)).demand(
+            errors.ASFQuartException(errors.RELEASE_NOT_FOUND, errorcode=404)
+        )
+        if not await interaction.release_revision_voted_on(release, revision_number, data):
+            raise errors.ASFQuartException(errors.REVISION_NOT_VOTED_ON, errorcode=404)
+    return release

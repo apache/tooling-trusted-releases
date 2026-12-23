@@ -22,6 +22,8 @@ the revision. They do not change afterwards, so the manifest for a revision desc
 files that were in that revision. The same data is available as JSON, except for embargoed releases.
 An expedited security release is embargoed until it is published.
 
+If the revision was put to a vote, its manifest links to the files themselves until the release is announced.
+
 The manifest is there to let you identify files. It is not a signature, and it does not by itself
 tell you who produced a file or whether it is safe to use. For that, verify the detached signature
 against the committee `KEYS` file, as you would for any ASF release.

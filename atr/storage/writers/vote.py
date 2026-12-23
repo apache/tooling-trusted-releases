@@ -595,6 +595,7 @@ class ReleaseManager(CommitteeParticipant):
                     subject=subject,
                     body=body_data,
                     vote_seq=vote_seq,
+                    revision_number=revision_number,
                     email_cc=email_cc or [],
                     email_bcc=email_bcc or [],
                     second_round_email_to=second_round_email_to,

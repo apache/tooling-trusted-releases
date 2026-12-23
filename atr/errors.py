@@ -34,6 +34,7 @@ RELEASE_ACTIONS_DISABLED: Final = "Release actions are disabled."
 RELEASE_NO_COMMITTEE: Final = "Release has no committee"
 RELEASE_NOT_FOUND: Final = "Release does not exist"
 REQUEST_FAILED: Final = "An unexpected error occurred"
+REVISION_NOT_VOTED_ON: Final = "ATR has no record of a vote on this revision, so it has no download links"
 
 # The rest of ATR takes this type from here, not from asfquart
 ASFQuartException = base.ASFQuartException
