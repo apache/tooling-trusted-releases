@@ -356,11 +356,18 @@ def _add_signing_keys(page: htm.Block, signing_keys: list[sql.SigningKey]) -> No
         )
     page.div(".table-responsive.mb-2")[htm.table(".table.border.table-striped.table-sm")[thead, tbody.collect()]]
     page.p("#asf-signing-policy.text-muted.small.mb-4")[
-        "Currently, ASF policy only allows RSA keys, but this is under review in ",
-        htm.a(href="https://issues.apache.org/jira/browse/INFRA-28765")["INFRA-28765"],
-        ". In practice, elliptic curve keys are permitted by Infra, and have been since January 2021, per ",
+        "See ASF release ",
+        htm.a(href="https://infra.apache.org/release-signing.html#note")["signing"],
+        " and ",
+        htm.a(href="https://infra.apache.org/release-distribution.html#sigs-and-sums")["distribution"],
+        " policies and ATR ",
+        htm.a(href="/docs/release-manager-setup#signing-keys")["Release Manager's Signing Keys instructions"],
+        ". Currently, ASF policy only allows RSA. ",
+        "In practice, stronger Elliptic Curve keys are successfully used (see ",
         htm.a(href="https://issues.apache.org/jira/browse/INFRA-21141")["INFRA-21141"],
-        '. ATR follows this practice, not a strict reading of ASF policy. Algorithms regarded as "Weak" by ATR'
+        "). ATR ",
+        htm.a(href="")["follows this practice"],
+        ', not a strict reading of ASF "DSA only" policy. Algorithms regarded as "Weak" by ATR'
         " follow recent industry guidance; see ",
         htm.a(href="https://issues.apache.org/jira/browse/INFRA-28765")["INFRA-28765"],
         " for more details.",
