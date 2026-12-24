@@ -28,6 +28,7 @@ import openpgp
 
 import atr.sealing as sealing
 
+# https://www.iana.org/assignments/openpgp#openpgp-public-key-algorithms
 ALGORITHM_IDS: Final[dict[str, int]] = {
     "rsa": 1,
     "rsa-encrypt": 2,
