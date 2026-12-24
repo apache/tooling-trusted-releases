@@ -36,6 +36,7 @@ import atr.config as config
 import atr.ldap as ldap
 import atr.log as log
 import atr.models.schema as schema
+import atr.models.sql as sql
 
 # Fifth prime after 3600
 ADMINS_POLL_INTERVAL_SECONDS: Final[int] = 3631
@@ -141,20 +142,21 @@ def banner_html(markdown: str) -> markupsafe.Markup | None:
     return markupsafe.Markup(cmarkgfm.github_flavored_markdown_to_html(markdown))
 
 
-def banner_refresh(markdown: str) -> None:
+def banner_refresh(markdown: str, level: sql.BannerLevel = sql.BannerLevel.INFO) -> None:
     app = asfquart.app_or_none()
     if app is None:
         return
     app.jinja_env.globals["site_banner_html"] = banner_html(markdown)
+    app.jinja_env.globals["site_banner_class"] = level.alert_class
 
 
 async def banner_startup_load() -> None:
     try:
-        markdown = await _banner_fetch_from_db()
+        markdown, level = await _banner_fetch_from_db()
     except Exception as e:
         log.warning(f"Failed to load the banner at startup: {e}")
         return
-    banner_refresh(markdown)
+    banner_refresh(markdown, level)
 
 
 def email_uid_apply_delta(uid: str, old_emails: Iterable[str], new_emails: Iterable[str]) -> bool:
@@ -346,16 +348,15 @@ def _admins_update_app_extensions(admins: frozenset[str]) -> None:
     app.extensions["admins_refreshed"] = datetime.datetime.now(datetime.UTC)
 
 
-async def _banner_fetch_from_db() -> str:
+async def _banner_fetch_from_db() -> tuple[str, sql.BannerLevel]:
     import atr.db as db
-    import atr.models.sql as sql
 
     async with db.session() as data:
         via = sql.validate_instrumented_attribute
         latest = await data.banner().order_by(via(sql.Banner.id).desc()).limit(1).get()
     if latest is None:
-        return ""
-    return latest.markdown
+        return "", sql.BannerLevel.INFO
+    return latest.markdown, latest.level
 
 
 def _email_uid_file_mtime_ns() -> int | None:

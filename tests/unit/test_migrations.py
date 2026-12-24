@@ -149,6 +149,9 @@ _ROWS = {
         "INSERT INTO voteidentification (release_key, asf_eid, voter_asf_uid, asf_uid, created)"
         " VALUES ('p-1', 'eid', 'v', 'u', '2026-01-01 00:00:00')",
     ),
+    "0165": (
+        "INSERT INTO banner (markdown, asf_uid, set_at, level) VALUES ('test', 'u', '2026-01-01 00:00:00', 'SUCCESS')",
+    ),
 }
 
 _INSERT_COMMITTEE = (

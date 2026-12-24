@@ -25,6 +25,18 @@ The System dashboard covers the running server and site-wide settings: the banne
 
 Sets the banner shown at the top of every page. The content is in Markdown, up to 4,096 characters, and raw HTML is stripped. Saving an empty banner removes the current one.
 
+The level says what kind of message it is, and sets the colour:
+
+| Level | Colour | Use it for |
+| --- | --- | --- |
+| `info` | Blue | General information. This is the default. |
+| `neutral` | Grey | Notices that should not look like a status alert. |
+| `success` | Green | Good news, such as a completed migration. |
+| `warning` | Amber | Something to be aware of, such as planned downtime. |
+| `danger` | Red | Something that needs attention now, such as an outage. |
+
+The colour blindness modes in user preferences change the `success` and `danger` colours.
+
 Previous banners are listed under History, with when they were set and by whom. **Restore** puts an old one back.
 
 ## Configuration
