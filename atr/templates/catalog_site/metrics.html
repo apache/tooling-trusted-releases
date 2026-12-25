@@ -193,35 +193,41 @@
     </div>
   </div>
   <h3 class="fs-5 mt-3">Features used</h3>
-  <p class="text-muted">Of the {{ number(atr_releases) }} releases published through ATR.</p>
+  <p class="text-muted">Of the {{ number(atr_releases) }} releases published through ATR:</p>
   {% set features = report.features %}
-  {{ parts_bar([(features.email_votes.count, "atr-chart-bar"), (features.trusted_votes.count, "atr-chart-bar atr-chart-bar-second"), (features.unset_votes.count, "atr-chart-track")], width=420, height=14) }}
-  <p class="small mt-2">
-    {{ swatch("atr-chart-bar") }} Email votes: {{ number(features.email_votes.count) }} ({{ percent(features.email_votes) }})
-    <span class="ms-3">{{ swatch("atr-chart-bar atr-chart-bar-second") }} Trusted votes: {{ number(features.trusted_votes.count) }} ({{ percent(features.trusted_votes) }})</span>
-    {% if features.unset_votes.count %}
-      <span class="ms-3">{{ swatch("atr-chart-track") }} No vote type recorded: {{ number(features.unset_votes.count) }}</span>
-    {% endif %}
-  </p>
-  <div class="table-responsive">
-    <table class="table table-sm w-auto">
-      <thead>
-        <tr>
-          <th scope="col">ATR releases with</th>
-          <th scope="col" class="text-end">Releases</th>
-          <th scope="col" class="text-end">Share</th>
-          {{ bar_heading() }}
-        </tr>
-      </thead>
-      <tbody>
-        {{ share_row("A distribution on a package platform", features.distributed, show_total=false) }}
-        {% for platform in features.platforms %}
-          {{ share_row(platform.platform, platform.releases, indent=true, show_total=false) }}
-        {% endfor %}
-        {{ share_row("SBOM files", features.sbom, show_total=false) }}
-      </tbody>
-    </table>
-  </div>
+  <ul>
+    <li><a href="https://releases.apache.org/docs/project-configuration#vote" target="_blank">Streamlined voting</a>:
+      {{ parts_bar([(features.email_votes.count, "atr-chart-bar"), (features.trusted_votes.count, "atr-chart-bar atr-chart-bar-second"), (features.unset_votes.count, "atr-chart-track")], width=420, height=14) }}
+      <p class="small mt-2">
+        {{ swatch("atr-chart-bar") }} Classical email votes: {{ number(features.email_votes.count) }} ({{ percent(features.email_votes) }})
+        <span class="ms-3">{{ swatch("atr-chart-bar atr-chart-bar-second") }} Streamlined ATR/MFA-only binding votes: {{ number(features.trusted_votes.count) }} ({{ percent(features.trusted_votes) }})</span>
+        {% if features.unset_votes.count %}
+          <span class="ms-3">{{ swatch("atr-chart-track") }} No vote type recorded: {{ number(features.unset_votes.count) }}</span>
+        {% endif %}
+      </p>
+    </li>
+    <li>Optional features:
+      <div class="table-responsive">
+        <table class="table table-sm w-auto">
+          <thead>
+            <tr>
+              <th scope="col">ATR releases with</th>
+              <th scope="col" class="text-end">Releases</th>
+              <th scope="col" class="text-end">Share</th>
+              {{ bar_heading() }}
+            </tr>
+          </thead>
+          <tbody>
+            {{ share_row("<a href='https://releases.apache.org/docs/third-party-distributions' target="'_blank'">Third-party distribution</a> check", features.distributed, show_total=false) }}
+            {% for platform in features.platforms %}
+              {{ share_row(platform.platform, platform.releases, indent=true, show_total=false) }}
+            {% endfor %}
+            {{ share_row("<a href='https://releases.apache.org/docs/sbom-workflows' target='_blank'>SBOM files</a>", features.sbom, show_total=false) }}
+          </tbody>
+        </table>
+      </div>
+    </li>
+  </ul>
   <h2 class="fs-4 border-bottom pb-1 mt-4">Value</h2>
   <h3 class="fs-5 mt-3">Blockers found by ATR's checks</h3>
   <p class="text-muted">
