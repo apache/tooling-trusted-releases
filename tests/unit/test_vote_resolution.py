@@ -710,13 +710,13 @@ async def test_resolve_allows_passed_after_vote_end(monkeypatch: pytest.MonkeyPa
 async def test_resolve_completes_passing_email_vote_early(
     monkeypatch: pytest.MonkeyPatch, podling_thread_id: str | None, voting_round: int | None
 ) -> None:
-    writer, release, resolve_release = _early_email_writer(monkeypatch, is_binding=True, passed=True)
+    writer, release, transition = _early_email_writer(monkeypatch, is_binding=True, passed=True)
     release.committee.is_podling = podling_thread_id is not None
     release.podling_thread_id = podling_thread_id
     is_binding_for_release = mock.AsyncMock(return_value=(True, "Incubator"))
     monkeypatch.setattr(vote.user, "is_binding_for_release", is_binding_for_release)
 
-    await writer.resolve(
+    _, resolved_round, _, _ = await writer.resolve(
         _project_key(),
         _version_key(),
         "passed",
@@ -726,20 +726,20 @@ async def test_resolve_completes_passing_email_vote_early(
     )
 
     assert is_binding_for_release.await_args.args[1:3] == ("chair", voting_round)
-    assert resolve_release.await_args.args[2] == voting_round
-    assert resolve_release.await_args.kwargs["early_reason"] == "Security fix"
+    assert resolved_round == voting_round
+    assert transition.await_args.kwargs["new_vote_early_reason"] == "Security fix"
 
 
 @pytest.mark.asyncio
 async def test_resolve_completes_passing_presidents_committee_vote_early_with_its_reason(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    writer, release, resolve_release = _early_email_writer(monkeypatch, is_binding=True, passed=True)
+    writer, release, transition = _early_email_writer(monkeypatch, is_binding=True, passed=True)
     release.project_key = "tooling-asfexample"
 
     await writer.resolve(_project_key(), _version_key(), "passed", "Chair", "The vote has passed.")
 
-    assert resolve_release.await_args.kwargs["early_reason"] == "This is a President's committee."
+    assert transition.await_args.kwargs["new_vote_early_reason"] == "This is a President's committee."
 
 
 @pytest.mark.asyncio
@@ -949,7 +949,7 @@ async def test_resolve_rejects_early_email_completion(
     message: str,
     status: int,
 ) -> None:
-    writer, _release, resolve_release = _early_email_writer(monkeypatch, is_binding=is_binding, passed=passed)
+    writer, _release, transition = _early_email_writer(monkeypatch, is_binding=is_binding, passed=passed)
     if not vote_end_known:
         monkeypatch.setattr(interaction, "vote_end_get", lambda _task: None)
 
@@ -964,7 +964,7 @@ async def test_resolve_rejects_early_email_completion(
         )
 
     assert exc_info.value.status == status
-    resolve_release.assert_not_awaited()
+    transition.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -1362,6 +1362,8 @@ async def test_trusted_resolve_completes_passing_vote_early(monkeypatch: pytest.
     data = _mock_data()
     write_as = _mock_write_as()
     writer = _writer_with_mocks(data, write_as)
+    transition = mock.AsyncMock()
+    writer._resolve_transition = transition
     send_resolution = mock.AsyncMock(return_value=None)
     writer._ReleaseManager__send_resolution = send_resolution
 
@@ -1397,6 +1399,7 @@ async def test_trusted_resolve_completes_passing_vote_early(monkeypatch: pytest.
     )
 
     assert success == "Vote marked as passed"
+    assert transition.await_args.kwargs["new_vote_early_reason"] == "Security fix"
     assert send_resolution.await_args.kwargs["early_reason"] == "Security fix"
     assert write_as.append_to_audit_log.call_args.kwargs["early_reason"] == "Security fix"
 
@@ -1898,9 +1901,12 @@ def _early_email_writer(
     monkeypatch.setattr(vote.tabulate, "vote_committee", mock.AsyncMock(return_value=release.committee))
     monkeypatch.setattr(vote.tabulate, "vote_details", mock.AsyncMock(return_value=SimpleNamespace(passed=passed)))
 
-    resolve_release = mock.AsyncMock(return_value=(release, None, "Vote marked as passed", None))
-    writer._ReleaseManager__resolve_release = resolve_release
-    return writer, release, resolve_release
+    data.merge.return_value = release
+    writer._ReleaseManager__enqueue_automatic_svn_publish = mock.AsyncMock(return_value=None)
+    writer._ReleaseManager__send_resolution = mock.AsyncMock(return_value=None)
+    writer._resolve_transition = mock.AsyncMock()
+    monkeypatch.setattr(vote.util, "email_mid_from_thread_id", mock.AsyncMock(return_value=("address", "mid")))
+    return writer, release, writer._resolve_transition
 
 
 def _empty_vote_summary() -> dict[str, int]:

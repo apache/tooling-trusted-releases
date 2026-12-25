@@ -1137,7 +1137,12 @@ class CommitteeParticipant(FoundationCommitter):
             "inactivity_notice_key": notice_key_value,
         }
         if promote or (expected_podling_thread_id is not None):
-            values |= {"vote_started": now, "vote_resolved": None, "current_vote_seq": vote_seq}
+            values |= {
+                "vote_started": now,
+                "vote_resolved": None,
+                "vote_early_reason": None,
+                "current_vote_seq": vote_seq,
+            }
         if promote:
             values["phase"] = sql.ReleasePhase.RELEASE_CANDIDATE
             values["vote_mode"] = vote_mode

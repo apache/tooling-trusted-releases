@@ -2052,6 +2052,7 @@ class Release(sqlmodel.SQLModel, table=True):
     vote_thread_url: str | None = sqlmodel.Field(
         default=None, **example("https://lists.apache.org/thread/hmk1lpwnnxn5zsbp8gwh7115h2qm7jrh")
     )
+    vote_early_reason: str | None = sqlmodel.Field(default=None)
 
     # 1-M: Release -C-> [Revision]
     # M-1: Revision -> Release

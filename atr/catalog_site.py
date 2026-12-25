@@ -37,6 +37,7 @@ import shutil
 import urllib.parse
 import uuid
 from collections.abc import Awaitable, Container, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from typing import Any, Final
 
 import aiofiles.os
@@ -225,12 +226,30 @@ _PROJECT_DOCUMENT_FILE: Final = "project.json"
 _ACTIVITY_FILE: Final = "activity"
 _ACTIVITY_ARCHIVAL_WINDOW: Final = datetime.timedelta(days=90)
 # strictyaml needs telling that an empty section is a list, or it refuses to write one
-_ACTIVITY_ENTRY: Final = strictyaml.Map(
+_ACTIVITY_ARCHIVAL_ENTRY: Final = strictyaml.Map(
+    {strictyaml.Optional("date"): strictyaml.Str(), "project": strictyaml.Str(), "version": strictyaml.Str()}
+)
+_BINDING_VOTES_SCHEMA: Final = strictyaml.Map(
+    {"yes": strictyaml.Int(), "no": strictyaml.Int(), "abstain": strictyaml.Int()}
+)
+_CAP_POLICY_ENTRY: Final = strictyaml.Map(
+    {
+        "action": strictyaml.Str(),
+        strictyaml.Optional("approved"): strictyaml.Str(),
+        strictyaml.Optional("permalink"): strictyaml.Str(),
+    }
+)
+_ACTIVITY_RELEASE_ENTRY: Final = strictyaml.Map(
     {
         strictyaml.Optional("date"): strictyaml.Str(),
         "project": strictyaml.Str(),
         "version": strictyaml.Str(),
+        "via_atr": strictyaml.Bool(),
         strictyaml.Optional("vote_thread_url"): strictyaml.Str(),
+        strictyaml.Optional("configured_duration_hours"): strictyaml.Int(),
+        strictyaml.Optional("actual_duration_hours"): strictyaml.Float(),
+        strictyaml.Optional("binding_votes"): _BINDING_VOTES_SCHEMA,
+        strictyaml.Optional("early_reason"): strictyaml.Str(),
     }
 )
 _ACTIVITY_SCHEMA: Final = strictyaml.Map(
@@ -239,8 +258,9 @@ _ACTIVITY_SCHEMA: Final = strictyaml.Map(
         "name": strictyaml.Str(),
         "generated": strictyaml.Str(),
         "archived_since": strictyaml.Str(),
-        "releases": strictyaml.EmptyList() | strictyaml.Seq(_ACTIVITY_ENTRY),
-        "archivals": strictyaml.EmptyList() | strictyaml.Seq(_ACTIVITY_ENTRY),
+        "releases": strictyaml.EmptyList() | strictyaml.Seq(_ACTIVITY_RELEASE_ENTRY),
+        "archivals": strictyaml.EmptyList() | strictyaml.Seq(_ACTIVITY_ARCHIVAL_ENTRY),
+        "cap_policies": strictyaml.EmptyList() | strictyaml.Seq(_CAP_POLICY_ENTRY),
     }
 )
 
@@ -491,7 +511,14 @@ async def regenerate_project(data: db.Session, project_key: str) -> None:
 
 
 def _activity_document(
-    committee: sql.Committee, releases: Iterable[sql.Release], now: datetime.datetime
+    committee: sql.Committee,
+    releases: Iterable[sql.Release],
+    now: datetime.datetime,
+    *,
+    managed_releases: AbstractSet[tuple[str, str]] | None = None,
+    vote_durations: Mapping[tuple[str, str], int] | None = None,
+    ballots: Mapping[str, Sequence[sql.BallotPaper]] | None = None,
+    cap_approvals: Sequence[sql.ApprovalRequest] | None = None,
 ) -> dict[str, Any]:
     """One committee's activity: its releases, and its archivals within the window.
 
@@ -500,17 +527,46 @@ def _activity_document(
     An undated release sits at the end of its list.
     """
     since = now - _ACTIVITY_ARCHIVAL_WINDOW
-    current: list[tuple[datetime.datetime | None, dict[str, str]]] = []
-    archived: list[tuple[datetime.datetime | None, dict[str, str]]] = []
+    current: list[tuple[datetime.datetime | None, dict[str, Any]]] = []
+    archived: list[tuple[datetime.datetime | None, dict[str, Any]]] = []
     for release in releases:
         if release.phase != sql.ReleasePhase.RELEASE:
             continue
         # An archived release still counts as released if that happened inside the window
         released_recently = (release.released is not None) and (release.released >= since)
         if (not release.is_archived) or released_recently:
-            current.append((release.released, _activity_release(release)))
+            key = (release.project_key, release.version)
+            event = _activity_release(
+                release,
+                managed=managed_releases is not None and key in managed_releases,
+                duration=vote_durations.get(key) if vote_durations is not None else None,
+                ballots=ballots.get(release.key) if ballots is not None else None,
+            )
+            current.append((release.released, event))
         if release.is_archived and (release.archived is not None) and (release.archived >= since):
             archived.append((release.archived, _activity_event(release, release.archived)))
+    policies = []
+    if committee.vote_mode is not None:
+        action = interaction.committee_vote_mode_action(committee)
+        if action != sql.ApprovalAction.EMAIL_VOTING:
+            approval = max(
+                (
+                    request
+                    for request in cap_approvals or ()
+                    if request.project_key is None
+                    and request.status == sql.ApprovalStatus.COMPLETED
+                    and request.action == action
+                ),
+                key=lambda request: (request.resolved_at or request.requested_at, request.id or 0),
+                default=None,
+            )
+            if approval is not None:
+                policy = {"action": approval.action.value}
+                if (approved := _date_only(approval.resolved_at)) is not None:
+                    policy["approved"] = approved
+                if approval.permalink:
+                    policy["permalink"] = approval.permalink
+                policies.append(policy)
     return {
         "pmc": committee.key,
         "name": committee.display_name,
@@ -518,29 +574,54 @@ def _activity_document(
         "archived_since": _date_only(since),
         "releases": _activity_newest_first(current),
         "archivals": _activity_newest_first(archived),
+        "cap_policies": policies,
     }
 
 
-def _activity_event(release: sql.Release, when: datetime.datetime | None) -> dict[str, str]:
+def _activity_event(release: sql.Release, when: datetime.datetime | None) -> dict[str, Any]:
     event = {"project": release.project_key, "version": release.version}
     if (date := _date_only(when)) is not None:
         event = {"date": date, **event}
     return event
 
 
-def _activity_release(release: sql.Release) -> dict[str, str]:
-    event = _activity_event(release, release.released)
-    if release.vote_thread_url:
-        event["vote_thread_url"] = release.vote_thread_url
-    return event
-
-
-def _activity_newest_first(events: list[tuple[datetime.datetime | None, dict[str, str]]]) -> list[dict[str, str]]:
+def _activity_newest_first(events: list[tuple[datetime.datetime | None, dict[str, Any]]]) -> list[dict[str, Any]]:
     # The log shows the day, so the order is by day too; events on the same day read in
     # project and version order
     events.sort(key=lambda item: (item[1]["project"], item[1]["version"]))
     events.sort(key=lambda item: (item[0] or _EPOCH).date(), reverse=True)
     return [event for _, event in events]
+
+
+def _activity_release(
+    release: sql.Release, *, managed: bool, duration: int | None, ballots: Sequence[sql.BallotPaper] | None
+) -> dict[str, Any]:
+    event = _activity_event(release, release.released)
+    started, resolved = release.vote_started, release.vote_resolved
+    via_atr = managed or (
+        started is not None and release.released is not None and started.date() <= release.released.date()
+    )
+    event["via_atr"] = via_atr
+    if release.vote_thread_url:
+        event["vote_thread_url"] = release.vote_thread_url
+    if release.expedited:
+        return event
+
+    if via_atr:
+        if duration is not None:
+            event["configured_duration_hours"] = duration
+        if started is not None and resolved is not None and resolved >= started:
+            event["actual_duration_hours"] = round((resolved - started).total_seconds() / 3600, 1)
+        if release.vote_early_reason:
+            event["early_reason"] = release.vote_early_reason
+        if release.vote_mode == sql.VoteMode.TRUSTED and release.current_vote_seq is not None and ballots is not None:
+            counts = collections.Counter(ballot.choice for ballot in ballots if ballot.is_binding_at_cast)
+            event["binding_votes"] = {
+                "yes": counts[sql.VoteChoice.YES],
+                "no": counts[sql.VoteChoice.NO],
+                "abstain": counts[sql.VoteChoice.ABSTAIN],
+            }
+    return event
 
 
 def _artifact_classifier_combos(
@@ -1205,6 +1286,69 @@ async def _write_attic_index(
     await _write(site_dir / attic.key / "index.html", html)
 
 
+async def _write_committee_activity(
+    data: db.Session,
+    committee: sql.Committee,
+    site_dir: safe.StatePath,
+    collected: Mapping[str, Sequence[sql.Release]],
+) -> None:
+    """Write the committee's activity log in both formats, from the same document.
+
+    The page walk has already loaded each project's releases; only a project it didn't
+    reach is fetched here.
+    """
+    releases: list[sql.Release] = []
+    for project in committee.projects:
+        loaded = collected.get(project.key)
+        if loaded is None:
+            loaded = await data.release(project_key=project.key, _project=False, _committee=False).all()
+        releases.extend(loaded)
+
+    via = sql.validate_instrumented_attribute
+    project_keys = {release.project_key for release in releases if release.phase == sql.ReleasePhase.RELEASE}
+    managed_releases: set[tuple[str, str]] = set()
+    vote_durations: dict[tuple[str, str], int] = {}
+    if project_keys:
+        artifacts = (
+            sqlmodel.select(via(sql.Artifact.project_key), via(sql.Artifact.version))
+            .where(via(sql.Artifact.managed).is_(True), via(sql.Artifact.project_key).in_(project_keys))
+            .distinct()
+        )
+        managed_releases = {(project, version) for project, version in (await data.execute(artifacts)).all()}
+        tasks = (
+            sqlmodel.select(via(sql.Task.project_key), via(sql.Task.version_key), via(sql.Task.task_args))
+            .where(via(sql.Task.task_type) == sql.TaskType.VOTE_INITIATE, via(sql.Task.project_key).in_(project_keys))
+            .order_by(via(sql.Task.added))
+        )
+        for project_key, version, task_args in (await data.execute(tasks)).all():
+            duration = task_args.get("vote_duration") if isinstance(task_args, dict) else None
+            if isinstance(duration, int) and not isinstance(duration, bool):
+                vote_durations[project_key, version] = duration
+
+    trusted_releases = [
+        release
+        for release in releases
+        if release.phase == sql.ReleasePhase.RELEASE
+        and not release.expedited
+        and release.vote_mode == sql.VoteMode.TRUSTED
+        and release.current_vote_seq is not None
+    ]
+    ballots = await interaction.published_ballots(data, trusted_releases)
+    approvals = await data.approval_request(committee_key=committee.key, status=sql.ApprovalStatus.COMPLETED).all()
+    document = _activity_document(
+        committee,
+        releases,
+        datetime.datetime.now(datetime.UTC),
+        managed_releases=managed_releases,
+        vote_durations=vote_durations,
+        ballots=ballots,
+        cap_approvals=[approval for approval in approvals if approval.project_key is None],
+    )
+    committee_dir = site_dir / committee.key
+    await _write(committee_dir / f"{_ACTIVITY_FILE}.json", json.dumps(document, indent=2))
+    await _write(committee_dir / f"{_ACTIVITY_FILE}.yaml", strictyaml.as_document(document, _ACTIVITY_SCHEMA).as_yaml())
+
+
 async def _write_committee_index(
     data: db.Session,
     committee: sql.Committee,
@@ -1275,29 +1419,6 @@ async def _write_committee_pages(
             )
         written.append(committee)
     return written
-
-
-async def _write_committee_activity(
-    data: db.Session,
-    committee: sql.Committee,
-    site_dir: safe.StatePath,
-    collected: Mapping[str, Sequence[sql.Release]],
-) -> None:
-    """Write the committee's activity log in both formats, from the same document.
-
-    The page walk has already loaded each project's releases; only a project it didn't
-    reach is fetched here.
-    """
-    releases: list[sql.Release] = []
-    for project in committee.projects:
-        loaded = collected.get(project.key)
-        if loaded is None:
-            loaded = await data.release(project_key=project.key, _project=False, _committee=False).all()
-        releases.extend(loaded)
-    document = _activity_document(committee, releases, datetime.datetime.now(datetime.UTC))
-    committee_dir = site_dir / committee.key
-    await _write(committee_dir / f"{_ACTIVITY_FILE}.json", json.dumps(document, indent=2))
-    await _write(committee_dir / f"{_ACTIVITY_FILE}.yaml", strictyaml.as_document(document, _ACTIVITY_SCHEMA).as_yaml())
 
 
 async def _write_front_page(

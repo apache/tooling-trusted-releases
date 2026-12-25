@@ -85,9 +85,19 @@ _IGNORE_GLOBS: Final = ("release_glob", "checker_glob", "primary_rel_path_glob",
 _PHASE_VOTE_FIELDS: Final[dict[sql.ReleasePhase, tuple[tuple[str, ...], tuple[str, ...]]]] = {
     sql.ReleasePhase.RELEASE_CANDIDATE_DRAFT: (
         (),
-        ("vote_mode", "vote_resolved", "podling_thread_id", "voted_revision_number", "vote_thread_url"),
+        (
+            "vote_mode",
+            "vote_resolved",
+            "podling_thread_id",
+            "voted_revision_number",
+            "vote_thread_url",
+            "vote_early_reason",
+        ),
     ),
-    sql.ReleasePhase.RELEASE_CANDIDATE: (("vote_started", "vote_mode"), ("vote_resolved", "vote_thread_url")),
+    sql.ReleasePhase.RELEASE_CANDIDATE: (
+        ("vote_started", "vote_mode"),
+        ("vote_resolved", "vote_thread_url", "vote_early_reason"),
+    ),
     sql.ReleasePhase.RELEASE_PREVIEW: (("vote_started", "vote_resolved", "vote_mode"), ()),
 }
 

@@ -16,6 +16,7 @@
 # under the License.
 
 import datetime
+import json
 import re
 import unittest.mock as mock
 
@@ -834,6 +835,12 @@ def _release(
     is_archived: bool = False,
     phase: sql.ReleasePhase = sql.ReleasePhase.RELEASE,
     vote_thread_url: str | None = None,
+    vote_started: datetime.datetime | None = None,
+    vote_resolved: datetime.datetime | None = None,
+    vote_early_reason: str | None = None,
+    vote_mode: sql.VoteMode | None = None,
+    current_vote_seq: int | None = None,
+    expedited: bool = False,
 ) -> sql.Release:
     return sql.Release(
         key=f"{project_key}-{version}",
@@ -845,7 +852,53 @@ def _release(
         archived=archived,
         is_archived=is_archived,
         vote_thread_url=vote_thread_url,
+        vote_started=vote_started,
+        vote_resolved=vote_resolved,
+        vote_early_reason=vote_early_reason,
+        vote_mode=vote_mode,
+        current_vote_seq=current_vote_seq,
+        expedited=expedited,
     )
+
+
+def test_activity_document_gives_the_vote_thread_where_atr_holds_one() -> None:
+    now = datetime.datetime(2026, 10, 22, 12, 0, tzinfo=datetime.UTC)
+    day = datetime.timedelta(days=1)
+    thread = "https://lists.apache.org/thread/abc123"
+    releases = [
+        _release("example", "2.0.0", now - 30 * day, archived=now - 5 * day, is_archived=True, vote_thread_url=thread),
+        _release("example", "2.1.0", now - 20 * day),
+    ]
+
+    document = catalog_site._activity_document(_committee(), releases, now, managed_releases={("example", "2.0.0")})
+
+    assert document["cap_policies"] == []
+    assert document["releases"] == [
+        {"date": "2026-10-02", "project": "example", "version": "2.1.0", "via_atr": False},
+        {"date": "2026-09-22", "project": "example", "version": "2.0.0", "vote_thread_url": thread, "via_atr": True},
+    ]
+    assert document["archivals"] == [{"date": "2026-10-17", "project": "example", "version": "2.0.0"}]
+    assert f"vote_thread_url: {thread}" in strictyaml.as_document(document, catalog_site._ACTIVITY_SCHEMA).as_yaml()
+
+
+def test_activity_document_keeps_a_recent_release_that_has_since_been_archived() -> None:
+    now = datetime.datetime(2026, 10, 22, 12, 0, tzinfo=datetime.UTC)
+    day = datetime.timedelta(days=1)
+    releases = [
+        # Released and archived inside the window, so it is both a release and an archival
+        _release("example", "2.0.0", now - 30 * day, archived=now - 5 * day, is_archived=True),
+        # Released inside the window but archived without a date, so only a release
+        _release("example", "2.1.0", now - 20 * day, is_archived=True),
+    ]
+
+    document = catalog_site._activity_document(_committee(), releases, now)
+
+    assert document["cap_policies"] == []
+    assert document["releases"] == [
+        {"date": "2026-10-02", "project": "example", "version": "2.1.0", "via_atr": False},
+        {"date": "2026-09-22", "project": "example", "version": "2.0.0", "via_atr": False},
+    ]
+    assert document["archivals"] == [{"date": "2026-10-17", "project": "example", "version": "2.0.0"}]
 
 
 def test_activity_document_lists_current_releases_and_recent_archivals_newest_first() -> None:
@@ -876,11 +929,12 @@ def test_activity_document_lists_current_releases_and_recent_archivals_newest_fi
     assert document["name"] == "Example"
     assert document["generated"] == "2026-10-22"
     assert document["archived_since"] == "2026-07-24"
+    assert document["cap_policies"] == []
     assert document["releases"] == [
-        {"date": "2026-09-01", "project": "example", "version": "2.0.0"},
-        {"date": "2026-09-01", "project": "example-sub", "version": "0.6.0"},
-        {"date": "2024-01-01", "project": "example", "version": "1.0.0"},
-        {"project": "example", "version": "0.1.0"},
+        {"date": "2026-09-01", "project": "example", "version": "2.0.0", "via_atr": False},
+        {"date": "2026-09-01", "project": "example-sub", "version": "0.6.0", "via_atr": False},
+        {"date": "2024-01-01", "project": "example", "version": "1.0.0", "via_atr": False},
+        {"project": "example", "version": "0.1.0", "via_atr": False},
     ]
     assert document["archivals"] == [
         {"date": "2026-10-17", "project": "example-sub", "version": "0.5.0"},
@@ -888,42 +942,103 @@ def test_activity_document_lists_current_releases_and_recent_archivals_newest_fi
     ]
 
 
-def test_activity_document_keeps_a_recent_release_that_has_since_been_archived() -> None:
-    now = datetime.datetime(2026, 10, 22, 12, 0, tzinfo=datetime.UTC)
-    day = datetime.timedelta(days=1)
-    releases = [
-        # Released and archived inside the window, so it is both a release and an archival
-        _release("example", "2.0.0", now - 30 * day, archived=now - 5 * day, is_archived=True),
-        # Released inside the window but archived without a date, so only a release
-        _release("example", "2.1.0", now - 20 * day, is_archived=True),
+def test_activity_document_omits_private_vote_details() -> None:
+    now = datetime.datetime(2026, 10, 22, 12, tzinfo=datetime.UTC)
+    release = _release(
+        "example",
+        "2.0.0",
+        now,
+        expedited=True,
+        vote_started=now - datetime.timedelta(hours=12),
+        vote_resolved=now,
+        vote_mode=sql.VoteMode.TRUSTED,
+        current_vote_seq=1,
+        vote_early_reason="Private reason",
+    )
+    document = catalog_site._activity_document(
+        _committee(),
+        [release],
+        now,
+        vote_durations={("example", "2.0.0"): 72},
+        ballots={release.key: [sql.BallotPaper(choice=sql.VoteChoice.YES, is_binding_at_cast=True)]},
+    )
+    assert document["releases"] == [{"date": "2026-10-22", "project": "example", "version": "2.0.0", "via_atr": True}]
+
+
+def test_activity_document_omits_reverted_cap_policy() -> None:
+    now = datetime.datetime(2026, 10, 22, tzinfo=datetime.UTC)
+    committee = _committee()
+    committee.vote_mode = sql.VoteMode.EMAIL
+    approvals = [
+        sql.ApprovalRequest(
+            committee_key=committee.key, action=action, status=sql.ApprovalStatus.COMPLETED, resolved_at=day
+        )
+        for action, day in (
+            (sql.ApprovalAction.TRUSTED_VOTING, now - datetime.timedelta(days=1)),
+            (sql.ApprovalAction.EMAIL_VOTING, now),
+        )
     ]
+    assert catalog_site._activity_document(committee, [], now, cap_approvals=approvals)["cap_policies"] == []
 
-    document = catalog_site._activity_document(_committee(), releases, now)
 
-    assert document["releases"] == [
-        {"date": "2026-10-02", "project": "example", "version": "2.1.0"},
-        {"date": "2026-09-22", "project": "example", "version": "2.0.0"},
+def test_activity_document_renders_vote_and_active_cap_policy() -> None:
+    now = datetime.datetime(2026, 10, 22, 12, tzinfo=datetime.UTC)
+    committee = _committee()
+    committee.vote_mode = sql.VoteMode.TRUSTED
+    committee.automatic_vote_resolution = True
+    approvals = [
+        sql.ApprovalRequest(
+            id=number,
+            committee_key=committee.key,
+            project_key=project,
+            action=sql.ApprovalAction.TRUSTED_VOTING,
+            status=sql.ApprovalStatus.COMPLETED,
+            resolved_at=now - datetime.timedelta(days=10),
+            permalink=f"https://example.org/cap/{number}",
+        )
+        for number, project in [(2, None), (1, None), (3, "example")]
     ]
-    assert document["archivals"] == [{"date": "2026-10-17", "project": "example", "version": "2.0.0"}]
-
-
-def test_activity_document_gives_the_vote_thread_where_atr_holds_one() -> None:
-    now = datetime.datetime(2026, 10, 22, 12, 0, tzinfo=datetime.UTC)
-    day = datetime.timedelta(days=1)
-    thread = "https://lists.apache.org/thread/abc123"
-    releases = [
-        _release("example", "2.0.0", now - 30 * day, archived=now - 5 * day, is_archived=True, vote_thread_url=thread),
-        _release("example", "2.1.0", now - 20 * day),
-    ]
-
-    document = catalog_site._activity_document(_committee(), releases, now)
-
-    assert document["releases"] == [
-        {"date": "2026-10-02", "project": "example", "version": "2.1.0"},
-        {"date": "2026-09-22", "project": "example", "version": "2.0.0", "vote_thread_url": thread},
-    ]
-    assert document["archivals"] == [{"date": "2026-10-17", "project": "example", "version": "2.0.0"}]
-    assert f"vote_thread_url: {thread}" in strictyaml.as_document(document, catalog_site._ACTIVITY_SCHEMA).as_yaml()
+    release = _release(
+        "example",
+        "2.0.0",
+        now,
+        vote_started=now - datetime.timedelta(hours=24, minutes=22),
+        vote_resolved=now,
+        vote_mode=sql.VoteMode.TRUSTED,
+        current_vote_seq=1,
+        vote_early_reason="All members voted",
+    )
+    document = catalog_site._activity_document(
+        committee,
+        [release],
+        now,
+        vote_durations={("example", "2.0.0"): 72},
+        ballots={
+            release.key: [
+                sql.BallotPaper(choice=sql.VoteChoice.YES, is_binding_at_cast=True),
+                sql.BallotPaper(choice=sql.VoteChoice.NO, is_binding_at_cast=False),
+                sql.BallotPaper(choice=sql.VoteChoice.ABSTAIN, is_binding_at_cast=True),
+            ]
+        },
+        cap_approvals=approvals,
+    )
+    yaml = strictyaml.as_document(document, catalog_site._ACTIVITY_SCHEMA).as_yaml()
+    for rendered in (json.loads(json.dumps(document)), strictyaml.load(yaml, catalog_site._ACTIVITY_SCHEMA).data):
+        assert rendered["releases"] == [
+            {
+                "date": "2026-10-22",
+                "project": "example",
+                "version": "2.0.0",
+                "via_atr": True,
+                "configured_duration_hours": 72,
+                "actual_duration_hours": 24.4,
+                "binding_votes": {"yes": 1, "no": 0, "abstain": 1},
+                "early_reason": "All members voted",
+            }
+        ]
+        assert rendered["cap_policies"] == [
+            {"action": "trusted voting", "approved": "2026-10-12", "permalink": "https://example.org/cap/2"}
+        ]
 
 
 def test_activity_document_with_nothing_to_report_still_has_its_header() -> None:
@@ -931,5 +1046,6 @@ def test_activity_document_with_nothing_to_report_still_has_its_header() -> None
 
     document = catalog_site._activity_document(_committee(), [], now)
 
+    assert document["cap_policies"] == []
     assert document["releases"] == []
     assert document["archivals"] == []

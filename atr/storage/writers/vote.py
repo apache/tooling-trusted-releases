@@ -890,6 +890,7 @@ class ReleaseManager(CommitteeParticipant):
                 new_vote_resolved=datetime.datetime.now(datetime.UTC),
                 new_podling_thread_id=release.podling_thread_id,
                 new_vote_thread_url=vote_thread_url,
+                new_vote_early_reason=early_reason,
             )
             await self.__data.commit()
             await self.__data.refresh(release)
@@ -1235,6 +1236,7 @@ class ReleaseManager(CommitteeParticipant):
                     new_vote_resolved=datetime.datetime.now(datetime.UTC),
                     new_podling_thread_id=release.podling_thread_id,
                     new_vote_thread_url=vote_thread_url,
+                    new_vote_early_reason=completed_early_reason,
                 )
                 await self.__data.commit()
                 await self.__data.refresh(release)
@@ -1334,6 +1336,7 @@ class ReleaseManager(CommitteeParticipant):
         new_vote_resolved: datetime.datetime | None,
         new_podling_thread_id: str | None,
         new_vote_thread_url: str | None = None,
+        new_vote_early_reason: str | None = None,
         new_current_vote_seq: int | None = None,
     ) -> None:
         via = sql.validate_instrumented_attribute
@@ -1367,6 +1370,7 @@ class ReleaseManager(CommitteeParticipant):
                 vote_resolved=new_vote_resolved,
                 podling_thread_id=new_podling_thread_id,
                 vote_thread_url=new_vote_thread_url,
+                vote_early_reason=new_vote_early_reason,
                 activity_at=activity_at_value,
                 inactivity_notice_key=notice_key_value,
             )

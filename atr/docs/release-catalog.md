@@ -69,11 +69,7 @@ Each page in the catalog has a JSON counterpart, so that tools can consume the s
 * `project_releases.json` and `podling_releases.json`, at the root of the site, summarise every
   project and every podling project with its releases. See [Project summaries](#project-summaries).
 * `project.json`, on each project and podling, is that project's summary on its own.
-* `activity.json` and `activity.yaml`, on each committee, are the committee's recent activity for
-  a board report: every current release, and every release archived in the last ninety days, as
-  two dated lists with the newest first. Each entry gives the `project` and `version`, and the
-  `date` where ATR has one. Entries under `releases` also give the `vote_thread_url` of the vote
-  thread, where ATR was able to determine it.
+* `activity.json` and `activity.yaml`, on each committee, are the committee's recent activity for a board report: active committee-level CAP policies (`cap_policies`), every current release (`releases`), and every release archived in the last ninety days (`archivals`), newest first. Each entry gives `project` and `version`, plus `date` where ATR has one. Entries under `releases` also include `via_atr`, along with `vote_thread_url` and, for public ATR releases where ATR holds the record, `configured_duration_hours`, `actual_duration_hours`, `binding_votes` (`yes`, `no`, `abstain`), and `early_reason`.
 * `metrics/metrics.json` is the data behind the release metrics page. Each week's figures are also
   kept beside it under the date they were computed, such as `metrics/2026-12-07.json`.
 
