@@ -1200,6 +1200,25 @@ class ReleaseStoreResults(schema.Strict):
     revision: sql.Revision | None
 
 
+class ReleaseTrackingArgs(schema.Strict):
+    project: safe.ProjectKey = schema.example("example")
+    version: safe.VersionKey = schema.example("0.0.1")
+    # None clears a URL that was given earlier
+    url: str | None = schema.default_example(None, "https://github.com/apache/example/issues/1234")
+
+    @pydantic.field_validator("url")
+    @classmethod
+    def _validate_url(cls, v: str | None) -> str | None:
+        if (v is None) or (not v.strip()):
+            return None
+        return validation.validate_tracking_url(v)
+
+
+class ReleaseTrackingResults(schema.Strict):
+    endpoint: Literal["/release/tracking"] = schema.alias("endpoint")
+    release: sql.Release
+
+
 class ReleaseUploadArgs(schema.Strict):
     project: safe.ProjectKey = schema.example("example")
     version: safe.VersionKey = schema.example("0.0.1")
@@ -1456,6 +1475,7 @@ type Results = Annotated[
     | ReleaseRevisionsResults
     | ReleaseSourceResults
     | ReleaseStoreResults
+    | ReleaseTrackingResults
     | ReleaseUploadResults
     | ReleasesListResults
     | SbomGenerateResults
@@ -1522,6 +1542,7 @@ validate_release_paths = validator(ReleasePathsResults)
 validate_release_revisions = validator(ReleaseRevisionsResults)
 validate_release_source = validator(ReleaseSourceResults)
 validate_release_store = validator(ReleaseStoreResults)
+validate_release_tracking = validator(ReleaseTrackingResults)
 validate_release_upload = validator(ReleaseUploadResults)
 validate_releases_list = validator(ReleasesListResults)
 validate_sbom_generate = validator(SbomGenerateResults)

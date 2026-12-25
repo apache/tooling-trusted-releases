@@ -190,6 +190,18 @@ def validate_fetch_url(url: str) -> None:
         raise ValueError(f"URL host '{host}' is not allowed; use an apache.org host or raw.githubusercontent.com.")
 
 
+def validate_tracking_url(url: str) -> str:
+    # Only ever shown to people in an email, never fetched, so any https host will do
+    resolved = url.strip()
+    if not uri_scheme_allowed(resolved, frozenset({"https"})):
+        raise ValueError("Tracking URL must use the https scheme.")
+    if not parse.urlsplit(resolved).hostname:
+        raise ValueError("Tracking URL must include a host.")
+    if any(c.isspace() for c in resolved):
+        raise ValueError("Tracking URL must not contain whitespace.")
+    return resolved
+
+
 def validate_security_contact(committee_key: str, security_contact: str | None) -> None:
     if not security_contact:
         return

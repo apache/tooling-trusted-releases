@@ -738,6 +738,48 @@ class CommitteeParticipant(FoundationCommitter):
             storage.AccessError("Release not found", status=404)
         )
 
+    async def set_tracking_url(
+        self,
+        project_key: safe.ProjectKey,
+        version_key: safe.VersionKey,
+        tracking_url: str | None,
+    ) -> sql.Release:
+        release = await self.__data.release(
+            project_key=str(project_key), version=str(version_key), _committee=True
+        ).demand(storage.AccessError("Release not found", status=404))
+        storage.ensure_project_active(release.project)
+        self.__write.ensure_release_writable(release)
+        if tracking_url is not None:
+            try:
+                tracking_url = validation.validate_tracking_url(tracking_url)
+            except ValueError as e:
+                raise storage.AccessError(str(e), status=400) from e
+        previous_tracking_url = release.tracking_url
+        via = sql.validate_instrumented_attribute
+        # No revision is made, as the URL is about the release and not its files, so the phase is
+        # checked in the update itself in case the vote starts meanwhile
+        result = await self.__data.execute(
+            sqlmodel.update(sql.Release)
+            .where(
+                via(sql.Release.key) == release.key,
+                via(sql.Release.phase) == sql.ReleasePhase.RELEASE_CANDIDATE_DRAFT,
+            )
+            .values(tracking_url=tracking_url)
+        )
+        if getattr(result, "rowcount", 0) != 1:
+            await self.__data.rollback()
+            raise storage.AccessError("The tracking URL can only be changed on a draft", status=409)
+        await self.__data.commit()
+        await self.__data.refresh(release)
+        self.__write_as.append_to_audit_log(
+            asf_uid=self.__asf_uid,
+            project_key=str(project_key),
+            version=str(version_key),
+            previous_tracking_url=previous_tracking_url,
+            tracking_url=tracking_url,
+        )
+        return release
+
     async def delete(
         self,
         project_key: safe.ProjectKey,

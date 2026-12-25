@@ -2000,6 +2000,10 @@ class Release(sqlmodel.SQLModel, table=True):
     # know it.
     commit_hash: str | None = sqlmodel.Field(default=None, **example("1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b"))
 
+    # A page where the project tracks this release, such as an issue that lists what needs testing.
+    # Set by hand on a draft, and substituted for {{TRACKING_URL}} in the vote email. Null until given.
+    tracking_url: str | None = sqlmodel.Field(default=None, **example("https://github.com/apache/example/issues/1234"))
+
     # M-1: Release -> Project
     # 1-M: Project -> [Release]
     project_key: str = sqlmodel.Field(foreign_key="project.key", **example("example"))
