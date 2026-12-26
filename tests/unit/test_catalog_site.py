@@ -105,10 +105,11 @@ def _version(artifacts: list[api.CatalogArtifact], version: str = "1.0.0") -> ap
     )
 
 
-async def test_release_page_shows_date_and_svn_revision(tmp_path) -> None:
+async def test_release_page_shows_date_svn_revision_and_checks_link(tmp_path) -> None:
     version = _version([])
     version.released = datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC)
     version.svn_revision = 123
+    version.checks_url = "https://atr.example/api/checks/list/x/1.0.0"
     await catalog_site._write_release(
         safe.StatePath(tmp_path),
         committee=sql.Committee(key="x", name="X"),
@@ -122,6 +123,7 @@ async def test_release_page_shows_date_and_svn_revision(tmp_path) -> None:
     # Pages are written without the templates' indentation or blank lines
     assert all(line and (line == line.strip()) for line in html.splitlines())
     assert "svn r123" in html
+    assert re.search(r'<a href="https://atr.example/api/checks/list/x/1.0.0"[^>]*>Checks</a>', html)
 
 
 def test_htaccess_maps_each_downloadable_artifact_by_its_file_name_qualifier() -> None:

@@ -119,9 +119,13 @@ async def checks_list(
             revision = await attestable.latest_checked_revision_number(project_key, version_key)
         else:
             revision = release.safe_latest_revision_number
-        if revision is None:
-            raise exceptions.NotFound(f"Release {release_key} has no revision with check results")
-        check_results = await interaction.checks_for(release, revision=revision, caller_data=data)
+        if revision is not None:
+            check_results = await interaction.checks_for(release, revision=revision, caller_data=data)
+        else:
+            dist_results = data.check_result(release_key=release.key, revision_number=None)
+            check_results = await dist_results.order_by(sql.CheckResult.id).all()
+            if not check_results:
+                raise exceptions.NotFound(f"Release {release_key} has no check results")
 
     return models.api.ChecksListResults(
         endpoint="/checks/list",
@@ -242,10 +246,8 @@ async def catalog_project(
         artifacts = await data.artifact(project_key=project.key, _release=True).all()
         project_cycles = await data.project_cycle(project_key=project.key).all()
         distributions = await data.distribution(project_key=project.key).all()
+        checked = await interaction.published_checks(data, catalog.checked_releases(artifacts))
         ballots = await interaction.published_ballots(data, catalog.voted_releases(artifacts))
-
-    async with storage.read_as_general_public(None) as ragp:
-        check_totals = await ragp.checks.published_totals(catalog.checked_releases(artifacts))
 
     atr_host = config.get().APP_HOST
     assembled = catalog.assemble(
@@ -255,7 +257,7 @@ async def catalog_project(
         datetime.datetime.now(datetime.UTC),
         atr_host=atr_host,
         distributions=distributions,
-        check_totals=check_totals,
+        checked=checked,
         ballots=ballots,
     )
     return models.api.CatalogProjectResults(

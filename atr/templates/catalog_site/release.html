@@ -4,8 +4,6 @@
 
 {%- block description -%}{{ project.display_name }} {{ release_version.version }} artifacts and downloads.{%- endblock description -%}
 
-{% from "macros/check_counts.html" import check_counts %}
-
 {% block content %}
   {# An archived release is listed on the archive page, so that's the way back #}
   {% if release_version.status == "archived" %}
@@ -31,11 +29,15 @@
   {% set status_classes = {"released": "text-bg-success", "archived": "text-bg-secondary"} %}
   <div class="card mb-3 shadow-sm atr-catalog-version" data-status="{{ release_version.status }}">
     <div class="card-body">
-      <div class="d-flex justify-content-between align-items-center mb-1">
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
         <strong class="fs-5">{{ release_version.version }}</strong>
-        <span class="d-flex align-items-center gap-2">
+        <span class="d-flex flex-wrap align-items-center gap-2">
           <a href="artifacts.json"
              class="badge rounded-pill atr-pill-link">Metadata</a>
+          {% if release_version.checks_url %}
+            <a href="{{ release_version.checks_url }}" target="_blank" rel="nofollow noopener"
+               class="badge rounded-pill atr-pill-link">Checks</a>
+          {% endif %}
           {% if release_version.vote %}
             <a href="{{ atr_url() }}catalog/{{ project.key }}/{{ release_version.version }}/vote" target="_blank" rel="nofollow noopener"
                class="badge rounded-pill atr-pill-link">Vote</a>
@@ -50,12 +52,6 @@
         {% if release_version.released %}{{ release_version.released.strftime("%d %b %Y") }}{% endif %}
         {% if release_version.svn_revision %}svn r{{ release_version.svn_revision }}{% endif %}
       </p>
-      {% if release_version.checks %}
-        <p class="d-flex flex-wrap align-items-center gap-3 small mb-2">
-          {{ check_counts(release_version.checks) }}
-          <a href="{{ atr_url() }}checks/{{ project.key }}/{{ release_version.version }}" target="_blank" rel="nofollow noopener">Check results</a>
-        </p>
-      {% endif %}
       {% if release_version.artifacts %}
         {% for artifact in release_version.artifacts %}
           <div class="d-flex flex-wrap justify-content-between gap-2 py-1 atr-catalog-artifact">

@@ -44,7 +44,7 @@ The catalog follows the same structure as the rest of ATR, described in [Project
 * A project page lists its current releases, and links to a separate archive page listing its
   archived releases.
 * A release page lists the release's artifacts with their downloads, and links to the release's vote
-  thread where ATR knows it.
+  thread where ATR knows it, and to the JSON results of ATR's checks where there are any.
 
 Podlings are grouped together on a single Incubator page, which lists current podlings and retired
 podlings separately. Projects that have retired to the Attic are displayed on a dedicated Attic
@@ -62,7 +62,7 @@ Each page in the catalog has a JSON counterpart, so that tools can consume the s
 
 * `artifacts.json`, on each release, is the release manifest. It lists the release's artifacts, with
   their download, signature, checksum, and SBOM URLs, and gives its [Package URLs](#package-urls).
-  The release page links to it as "Metadata".
+  The release page links to it as "Metadata". Where ATR has checked the release, `checks_url` is the URL of the results.
 * `cle.json`, on each project and on each release that has lifecycle events, is the ***Common
   Lifecycle Enumeration*** (***CLE***) document for that project or release. See
   [Lifecycle events](archiving-and-lifecycle#lifecycle-events).

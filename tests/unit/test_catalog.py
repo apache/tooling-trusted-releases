@@ -15,14 +15,13 @@
 # specific language governing permissions and limitations
 # under the License.
 
-import collections
 import datetime
 
 import atr.constants as constants
 import atr.models.api as api
 import atr.models.sql as sql
 import atr.shared.catalog as catalog
-import atr.storage.datatypes as datatypes
+import atr.util as util
 
 _NOW = datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC)
 
@@ -97,7 +96,7 @@ def test_checked_releases_are_the_published_ones_whoever_published_them() -> Non
     assert catalog.checked_releases(artifacts) == [managed, seeded]
 
 
-def test_checks_are_carried_only_by_versions_with_totals() -> None:
+def test_checks_url_is_set_only_for_releases_with_results() -> None:
     project = _project()
     checked = _release(project, "2.0.0", cycle_key="cassandra-default", released=_NOW)
     unchecked = _release(project, "1.0.0", cycle_key="cassandra-default", released=_NOW)
@@ -106,20 +105,13 @@ def test_checks_are_carried_only_by_versions_with_totals() -> None:
         _artifact(project, "2.0.0", "a-2.0.0.tar.gz", release=checked, managed=True),
         _artifact(project, "1.0.0", "a-1.0.0.tar.gz", release=unchecked, managed=True),
     ]
-    totals = {
-        checked.key: datatypes.PublishedChecks(
-            collections.Counter({sql.CheckResultStatus.NOTE: 12, sql.CheckResultStatus.SUGGESTION: 3})
-        )
+
+    assembled = catalog.assemble(sql.VersionMethod.SIMPLE, artifacts, [], _NOW, checked={checked.key})
+
+    assert {str(v.version): v.checks_url for v in assembled.versions} == {
+        "2.0.0": util.absolute_url("/api/checks/list/cassandra/2.0.0"),
+        "1.0.0": None,
     }
-
-    assembled = catalog.assemble(sql.VersionMethod.SIMPLE, artifacts, [], _NOW, check_totals=totals)
-    versions = {str(v.version): v for v in assembled.versions}
-
-    checks = versions["2.0.0"].checks
-    assert checks is not None
-    assert (checks.notes, checks.suggestions, checks.concerns) == (12, 3, 0)
-    assert (checks.blockers, checks.exceptions) == (0, 0)
-    assert versions["1.0.0"].checks is None
 
 
 def test_cle_url_is_omitted_for_versions_without_a_backing_release() -> None:

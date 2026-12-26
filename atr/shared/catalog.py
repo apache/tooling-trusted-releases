@@ -18,7 +18,7 @@
 import collections
 import dataclasses
 import datetime
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Final, Literal
 
 import packaging.version as version
@@ -28,7 +28,6 @@ import atr.models as models
 import atr.models.safe as safe
 import atr.models.sql as sql
 import atr.purl as purl
-import atr.storage.datatypes as datatypes
 import atr.util as util
 
 _GROUPED_METHODS: Final[frozenset[sql.VersionMethod]] = frozenset({sql.VersionMethod.SEMVER, sql.VersionMethod.CALVER})
@@ -91,16 +90,15 @@ def assemble(
     now: datetime.datetime,
     atr_host: str | None = None,
     distributions: Sequence[sql.Distribution] = (),
-    check_totals: Mapping[str, datatypes.PublishedChecks] | None = None,
+    checked: Collection[str] = frozenset(),
     ballots: Mapping[str, Sequence[sql.BallotPaper]] | None = None,
 ) -> CatalogProject:
     # `atr_host` is only supplied by the API, which needs absolute CLE links. The
     # page leaves it None and renders its own relative links via as_url instead.
     # `distributions` is only supplied by the site and the API, which list them.
-    # `check_totals` is by release key, for the releases `checked_releases` picks out.
     # `ballots` is by release key, for the releases `voted_releases` picks out.
     cycles_by_key = {cycle.cycle_key: cycle for cycle in project_cycles}
-    versions = _versions(artifacts, cycles_by_key, version_method, atr_host, distributions, check_totals, ballots)
+    versions = _versions(artifacts, cycles_by_key, version_method, atr_host, distributions, checked, ballots)
     grouped = _grouped_layout(version_method)
     if grouped:
         # Cycle labels are unique within a project, so they group and look up safely.
@@ -283,19 +281,6 @@ def _artifact(row: sql.Artifact, downloadable: bool, archived: bool) -> models.a
     )
 
 
-def _checks(totals: datatypes.PublishedChecks | None) -> models.api.CatalogChecks | None:
-    if totals is None:
-        return None
-    return models.api.CatalogChecks(
-        notes=totals.counts.get(sql.CheckResultStatus.NOTE, 0),
-        suggestions=totals.counts.get(sql.CheckResultStatus.SUGGESTION, 0),
-        concerns=totals.counts.get(sql.CheckResultStatus.CONCERN, 0),
-        blockers=totals.counts.get(sql.CheckResultStatus.BLOCKER, 0),
-        exceptions=totals.counts.get(sql.CheckResultStatus.EXCEPTION, 0),
-        checked=totals.checked,
-    )
-
-
 def _cycles(
     versions: Sequence[models.api.CatalogVersion],
     cycles_by_label: dict[str, sql.ProjectCycle],
@@ -407,14 +392,13 @@ def _versions(
     version_method: sql.VersionMethod,
     atr_host: str | None = None,
     distributions: Sequence[sql.Distribution] = (),
-    check_totals: Mapping[str, datatypes.PublishedChecks] | None = None,
+    checked: Collection[str] = frozenset(),
     ballots: Mapping[str, Sequence[sql.BallotPaper]] | None = None,
 ) -> list[models.api.CatalogVersion]:
     by_version: dict[safe.VersionKey, list[sql.Artifact]] = collections.defaultdict(list)
     for artifact in artifacts:
         by_version[artifact.safe_version_key].append(artifact)
     distributions_by_release = _published_distributions(distributions)
-    totals_by_release = check_totals or {}
     ballots_by_release = ballots or {}
 
     versions: list[models.api.CatalogVersion] = []
@@ -443,7 +427,9 @@ def _versions(
                 else None,
                 vote_thread_url=release.vote_thread_url if (release is not None) else None,
                 vote=vote_record(release, ballots_by_release.get(release.key)) if (release is not None) else None,
-                checks=_checks(totals_by_release.get(release.key)) if (release is not None) else None,
+                checks_url=util.absolute_url(f"/api/checks/list/{release.project_key}/{release.version}")
+                if (release is not None) and (release.key in checked)
+                else None,
                 distributions=distributions_by_release.get(release.key, []) if (release is not None) else [],
                 artifacts=[_artifact(row, downloadable, status == "archived") for row in rows],
             )

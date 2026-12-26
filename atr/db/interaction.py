@@ -957,6 +957,22 @@ async def published_ballots(data: db.Session, releases: Sequence[sql.Release]) -
     return {key: sorted(by_voter.values(), key=lambda ballot: ballot.created) for key, by_voter in last.items()}
 
 
+async def published_checks(data: db.Session, releases: Sequence[sql.Release]) -> set[str]:
+    via = sql.validate_instrumented_attribute
+    query = (
+        sqlmodel.select(sql.CheckResult.release_key)
+        .where(via(sql.CheckResult.release_key).in_([release.key for release in releases]))
+        .where(via(sql.CheckResult.revision_number).is_(None))
+        .distinct()
+    )
+    checked = set((await data.execute(query)).scalars().all())
+    for release in releases:
+        revision = await attestable.latest_checked_revision_number(release.safe_project_key, release.safe_version_key)
+        if revision is not None:
+            checked.add(release.key)
+    return checked
+
+
 async def recipients_problem(
     list_domain: str,
     action: sql.RecipientAction,

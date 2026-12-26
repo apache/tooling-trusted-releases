@@ -42,14 +42,6 @@ _RESULTS: Final[list[pydantic.BaseModel]] = [
                 svn_revision=None,
                 managed=False,
                 cycle=None,
-                checks=api.CatalogChecks(
-                    notes=0,
-                    suggestions=0,
-                    concerns=0,
-                    blockers=0,
-                    exceptions=0,
-                    checked=datetime.datetime(2026, 1, 2, tzinfo=datetime.UTC),
-                ),
                 distributions=[],
                 artifacts=[],
             )

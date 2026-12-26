@@ -76,23 +76,6 @@ class CatalogArtifact(schema.Strict):
         return datetime.datetime.fromisoformat(v) if isinstance(v, str) else v
 
 
-class CatalogChecks(schema.Strict):
-    # Check results for the release's files, counted by status after the project's ignores
-    notes: int
-    suggestions: int
-    concerns: int
-    blockers: int
-    exceptions: int
-    # When ATR checked the files on dist, for a release it didn't publish. None for one it did,
-    # which it checked before the vote
-    checked: datetime.datetime | None = None
-
-    @pydantic.field_validator("checked", mode="before")
-    @classmethod
-    def checked_from_iso(cls, v):
-        return datetime.datetime.fromisoformat(v) if isinstance(v, str) else v
-
-
 class CatalogDistribution(schema.Strict):
     # The platform's display name, such as "Maven Central"
     platform: str
@@ -154,7 +137,7 @@ class CatalogVersion(schema.Strict):
     # The ballots ATR holds, present only for releases passed by a streamlined vote.
     vote: CatalogVote | None = None
     # ATR's check results, present only for releases whose files came through ATR.
-    checks: CatalogChecks | None = None
+    checks_url: str | None = None
     # The packages the release was published as elsewhere, as declared to ATR
     distributions: Sequence[CatalogDistribution] = ()
     artifacts: Sequence[CatalogArtifact]
@@ -191,7 +174,7 @@ class ChecksListQuery:
 class ChecksListResults(schema.Strict):
     endpoint: Literal["/checks/list"] = schema.alias("endpoint")
     checks: Sequence[sql.CheckResult]
-    checks_revision: safe.RevisionNumber = schema.example("00005")
+    checks_revision: safe.RevisionNumber | None = schema.example("00005")
     current_phase: sql.ReleasePhase = schema.example(sql.ReleasePhase.RELEASE_CANDIDATE)
     count: int
 
