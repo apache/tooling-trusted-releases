@@ -27,7 +27,7 @@
 The Apache Trusted Releases (***ATR***) platform provides a standard and easy way for a Project
 Management Committee (***PMC***) or incubating project (***PPMC***) to manage their releases in
 order to easily follow the Apache Way of governance. Most ASF documentation and systems use the
-following interchangeable terms for PMCs: "Projects", Top Level Project (TLP), and "Podlings". For
+following interchangeable terms for PMCs: "Projects", "Top Level Projects" (TLPs), and "Podlings". For
 the ATR we felt it was important to make a distinction between the people involved in the PMC and
 the software produced. The platform provides a way for a committee to manage their project's
 software releases.
@@ -45,7 +45,7 @@ all release managers have elevated permissions compared to non-member and non-re
 committers. PMC members have
 [***binding release votes***](https://www.apache.org/legal/release-policy.html#release-approval) and
 can be ***Release Managers***; designated committers may be explicitly allowed to be Release
-Managers too. Committee status is determined outside of the ATR system, by either the Board of
+Managers, too. Committee status is determined outside of the ATR system, by either the Board of
 Directors for PMCs or by the Incubator PMC for PPMCs.
 
 * Committees in ATR have one or more ***Projects***.
@@ -63,11 +63,11 @@ A ***Project*** in ATR produces the software, or bundle of software, that a comm
 your committee bundles several kinds of software together for a single vote, that still counts as
 only one project in ATR: you pick one version number for the bundled release, though of course your
 constituent software still has its own individual version numbers, and we plan for ATR to be made
-aware of those too.
+aware of those, too.
 
 We make a deliberate distinction between the committee and its software project(s). While most PMCs
 have a single project, some have several, and in some cases a large number. ***Projects*** typically
-each have different repositories and release cycles within a PMC, and are often called sub-projects;
+each have their own repositories and release cycles within a PMC, and are often called sub-projects;
 some have active releases on multiple versions at once. ATR can handle all of this structural
 diversity, so when using ATR it is important for PMCs to acknowledge their *true number of
 projects*.
@@ -86,7 +86,7 @@ projects*.
 * See [Uploads from GitHub Actions](github-actions-uploads).
 
 The initial set of projects was seeded from ***DOAP files*** and observed release activity. That
-seed was a one-off: ATR is now the record, and projects.apache.org reads from it. New projects are
+seed was a one-off: ATR is now the record or releases, and projects.apache.org reads from it. New projects are
 created in ATR, and existing ones are edited either within the platform or via
 [`.asf.yaml`](https://github.com/apache/infrastructure-asfyaml#atrsync). See
 [Project configuration](project-configuration) for the metadata fields and naming requirements. The
@@ -101,27 +101,26 @@ Also, we allow the release of more than one release concurrently, and we allow t
 versions (e.g. security patch level versions) after later versions.
 
 * Releases in ATR have one or more ***Versions***.
-* While a Release Candidate there may be multiple ***Revisions*** of the release.
-* Once ***Released*** a version may be ***Archived***.
+* While the version is a Release Candidate, there may be multiple ***Revisions*** of the release.
+* Once ***Released***, a version may be ***Archived***.
 
 ## Revision
 
 A ***Revision*** is a snapshot of a release during the process of it being prepared by the release
 manager or release managers. Revisions can only be created before voting, in the ***Compose***
-phase. In this phase it is possible, subject to certain constraints, to add files, move files, edit
-files, and delete files, and each such modification produces a new revision. This helps release
-managers to audit each other's activity, restore more easily after mistakes, and pin to a specific
-set for voting and final release without incurring races.
+phase. In this phase it is possible, subject to certain constraints, to add, move, edit, and delete files, and each such modification produces a new revision. This helps release
+managers audit each other's activity, restore the revision more easily after mistakes, and pin to a specific
+set for voting and final release without incurring race conditions.
 
 Revisions in ATR have one or more artifacts. See [Revisions](uploading-files#revisions) for how to
-view the revision history of a release and return to an earlier revision.
+view the revision history of a release and revert it to an earlier revision.
 
 ## Artifact
 
 An ***Artifact*** is a file that has been uploaded by a release manager to a revision, and will
 constitute part of the release to be voted on, distributed, and officially announced. ATR will
 automatically check artifacts for adherence to as many ASF policies as we can automate checking for.
-It provides them for download during all phases before final release, and then will publish them
+ATR provides artifacts for download during all phases before final release, and then will publish them
 through official channels during final release.
 
 * Each release has one or more ***Artifacts*** one of which must be a ***Source*** artifact.
@@ -139,7 +138,7 @@ of projects*.
 
 If a project is missing, a committee member can add it using the ***Create a new sub-project*** button under
 their committee in the Committee directory, which opens the ***Add project*** form. You supply two
-things: a project name in title case, to which ATR adds the "Apache" prefix for you, and a project
+things: a project name in title case, to which ATR adds the "Apache" prefix for you; and a project
 key in lower case. The key must be your committee key, or your committee key followed by a hyphen
 and a suffix - for example `example` or `example-components` for the `example` committee. The key is
 what identifies the project in ATR URLs and API requests. A key that starts with an existing
@@ -151,7 +150,7 @@ Once a project exists, you maintain its metadata either in ATR or in the `projec
 repository's `.asf.yaml` file. See [Project configuration](project-configuration) for the fields,
 the naming rules, and how synchronisation with `.asf.yaml` behaves. Structural corrections that ATR
 does not yet let you make yourself, such as renaming, moving, or removing a project, are handled by
-the tooling team, so reach out to us for those.
+the Tooling team, so reach out to us for those.
 
 ## Maintaining committee keys
 
@@ -162,10 +161,13 @@ who signs its releases, so that end users can verify those signatures. A key mus
 committee's `KEYS` file before you publish signatures made with it.
 
 Committee members manage the committee's ***Signing Keys*** at [`/keys`](/keys), and choose how the
-`KEYS` file itself is kept in step with ATR from the committee's page. There are three modes - ATR
-can own the file and regenerate it, ATR can import changes made to the file in SVN (the default), or
-the committee can upload and commit it manually. See [The KEYS file](moving-to-atr#the-keys-file)
-for what each mode does and when to use it.
+`KEYS` file itself is kept in step with ATR from the committee's page. There are three modes
+
+* ATR can own the file and regenerate it
+* ATR can import changes made to the file in SVN (the default)
+* The committee can upload and commit it manually.
+
+See [The KEYS file](moving-to-atr#the-keys-file) for what each mode does and when to use it.
 
 ## Tutorial
 
