@@ -72,7 +72,7 @@ class FileStats(NamedTuple):
 
 
 async def get_file_totals(release: sql.Release, session: web.Committer | None) -> FileStats:
-    """Get file level check totals after ignores are applied."""
+    """Get check totals across file and release-level checks after ignores are applied."""
     base_path = paths.release_directory(release)
     all_paths = [path async for path in util.paths_recursive(base_path)]
 
@@ -270,18 +270,19 @@ async def _compute_stats(
             release, revision, statuses=sql.CHECK_RESULT_IGNORABLE_STATUSES, caller_data=data
         )
 
+    release_stats = _file_stats_empty()
     for count in tally.counts:
-        stats = _file_stats_for(per_file, count.primary_rel_path)
+        stats = _file_stats_for(per_file, release_stats, count.primary_rel_path)
         if (stats is not None) and (count.status not in sql.CHECK_RESULT_IGNORABLE_STATUSES):
             _file_stats_count_add(stats, count)
 
     for check_result in tally.results:
-        stats = _file_stats_for(per_file, check_result.primary_rel_path)
+        stats = _file_stats_for(per_file, release_stats, check_result.primary_rel_path)
         if stats is not None:
             _file_stats_result_add(stats, check_result, match_ignore(check_result))
 
     totals = _file_stats_empty()
-    for stats in per_file.values():
+    for stats in (*per_file.values(), release_stats):
         totals.file_before.update(stats.file_before)
         totals.file_after.update(stats.file_after)
         totals.member_before.update(stats.member_before)
@@ -354,9 +355,11 @@ def _file_stats_empty() -> FileStats:
     )
 
 
-def _file_stats_for(per_file: dict[safe.RelPath, FileStats], primary_rel_path: str | None) -> FileStats | None:
+def _file_stats_for(
+    per_file: dict[safe.RelPath, FileStats], release_stats: FileStats, primary_rel_path: str | None
+) -> FileStats | None:
     if not primary_rel_path:
-        return None
+        return release_stats
     return per_file.get(safe.RelPath(primary_rel_path))
 
 
@@ -407,6 +410,23 @@ async def _published_paths(
         if (classification := attestable.path_classification(attested, str(path))) is not None
     }
     return revision, all_paths, file_types
+
+
+def _release_level_summary_text(totals: FileStats, per_file_stats: dict[safe.RelPath, FileStats]) -> str:
+    parts = []
+    for status, label in (
+        (sql.CheckResultStatus.SUGGESTION, "suggestion"),
+        (sql.CheckResultStatus.CONCERN, "concern"),
+        (sql.CheckResultStatus.BLOCKER, "blocker"),
+        (sql.CheckResultStatus.EXCEPTION, "exception"),
+    ):
+        count = totals.total_after(status) - sum(s.total_after(status) for s in per_file_stats.values())
+        if count > 0:
+            parts.append(util.plural(count, label))
+    if not parts:
+        return ""
+    summary = ", ".join(parts)
+    return f" Release-level checks reported {summary}."
 
 
 def _render_checks_table(
@@ -593,6 +613,7 @@ def _render_summary(
         f" {files_with_blockers} {blocker_file_word} blockers." if (files_with_blockers > 0) else "",
         f" {files_with_exceptions} {exception_file_word} tooling exceptions." if (files_with_exceptions > 0) else "",
         f" {files_skipped} {skipped_word}." if (files_skipped > 0) else "",
+        _release_level_summary_text(totals, per_file_stats),
     ]
 
     note_count = totals.total_after(sql.CheckResultStatus.NOTE)
