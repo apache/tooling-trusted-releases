@@ -294,6 +294,13 @@ def signing_capable_keys(signing_keys: list[sql.SigningKey]) -> list[sql.Signing
     return [signing_key for signing_key in signing_keys if signing_key.can_sign]
 
 
+def signing_key_algorithm(signing_key: sql.SigningKey) -> str:
+    name = shared.algorithms[signing_key.algorithm]
+    if (name in {"Ed25519", "Ed448"}) or (not signing_key.length):
+        return name
+    return f"{name} {signing_key.length}"
+
+
 def signing_key_expiry(signing_key: sql.SigningKey) -> str | htm.Element:
     if signing_key.expires is None:
         return "Never"

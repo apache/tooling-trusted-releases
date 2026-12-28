@@ -350,7 +350,7 @@ def _add_signing_keys(page: htm.Block, signing_keys: list[sql.SigningKey]) -> No
                 htm.td(".px-2")[signing_key.created.strftime("%Y-%m-%d")],
                 htm.td(".px-2")[shared.keys.signing_key_expiry(signing_key)],
                 htm.td(".px-2")[htm.span(".text-danger.fw-bold")["Yes"] if signing_key.revoked else "No"],
-                htm.td(".px-2")[_signing_key_algorithm(signing_key)],
+                htm.td(".px-2")[shared.keys.signing_key_algorithm(signing_key)],
                 htm.td(".px-2")[_signing_key_policy(signing_key)],
             ]
         )
@@ -521,7 +521,9 @@ async def _openpgp_keys(
             row = htm.Block(htm.tr, classes=".page-user-openpgp-key")
             row.td(".text-nowrap.px-2.align-middle")[*_key_id_cell_contents(key)]
             primary_key = next((signing_key for signing_key in key.signing_keys if signing_key.is_primary), None)
-            row.td(".text-nowrap.px-2.align-middle")[_signing_key_algorithm(primary_key) if primary_key else "-"]
+            row.td(".text-nowrap.px-2.align-middle")[
+                shared.keys.signing_key_algorithm(primary_key) if primary_key else "-"
+            ]
             row.td(".text-nowrap.px-2.align-middle")[_signing_key_dates(primary_key) if primary_key else "-"]
             if key.committees:
                 committee_keys = ", ".join([c.key for c in key.committees])
@@ -590,13 +592,6 @@ def _render_committee_checkboxes(
         row_div.append(col_div)
 
     return row_div.collect()
-
-
-def _signing_key_algorithm(signing_key: sql.SigningKey) -> str:
-    name = shared.algorithms[signing_key.algorithm]
-    if (name in {"Ed25519", "Ed448"}) or (not signing_key.length):
-        return name
-    return f"{name} {signing_key.length}"
 
 
 def _signing_key_dates(signing_key: sql.SigningKey) -> htm.Element:

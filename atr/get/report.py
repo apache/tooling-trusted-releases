@@ -20,15 +20,17 @@ import collections
 import dataclasses
 import datetime
 import posixpath
-from typing import Final, Literal
+from typing import Any, Final, Literal
 
 import aiofiles.os
+import htpy
 
 import atr.archives as archives
 import atr.attestable as attestable
 import atr.blueprints.get as get
 import atr.db as db
 import atr.errors as errors
+import atr.get.result as result
 import atr.hashes as hashes
 import atr.htm as htm
 import atr.models.attestable
@@ -36,6 +38,7 @@ import atr.models.safe as safe
 import atr.models.sql as sql
 import atr.models.validation as validation
 import atr.paths as paths
+import atr.shared as shared
 import atr.storage as storage
 import atr.template as template
 import atr.util as util
@@ -43,6 +46,7 @@ import atr.web as web
 
 _MAX_DIFFERING: Final = 100
 _MAX_MATCHING: Final = 500
+_SIGNATURE_CHECKER: Final = "atr.tasks.checks.signature.check"
 
 
 @dataclasses.dataclass
@@ -154,6 +158,9 @@ async def selected_path(
         )
     shown = sum(len(results) for results in check_results.member_results_list.values())
     page = web.page_nav(query_args.offset, query_args.limit, check_results.member_count, shown)
+    signature_cells = await _signature_cells(
+        release, release.committee, rel_path, check_results.primary_results_list, attestable_data
+    )
 
     file_data = {
         "filename": validated_path.name,
@@ -171,6 +178,7 @@ async def selected_path(
         release=release,
         reconciliation=_reconciliation(check_results.primary_results_list, check_results.member_status_counts),
         primary_results=check_results.primary_results_list,
+        signature_cells=signature_cells,
         member_results=check_results.member_results_list,
         member_count=check_results.member_count,
         member_note_count=check_results.member_note_count,
@@ -274,3 +282,153 @@ def _reconciliation(
         total = util.plural(primary_count + member_count, status.value)
         sentences.append(f"{total}: {primary_count} on this file, {member_count} on files inside this archive.")
     return " ".join(sentences)
+
+
+def _signature_algorithm(signing_key: sql.SigningKey | None, hash_name: str | None) -> str | None:
+    hash_label = (hash_name or "").upper()
+    if hash_label.startswith("SHA") and ("-" not in hash_label):
+        hash_label = f"SHA-{hash_label.removeprefix('SHA')}"
+    if signing_key is None:
+        return f"{hash_label} (key type not known)" if hash_label else None
+    key_label = shared.keys.signing_key_algorithm(signing_key)
+    return f"{key_label} + {hash_label}" if hash_label else key_label
+
+
+async def _signature_cells(
+    release: sql.Release,
+    committee: sql.Committee,
+    rel_path: safe.RelPath,
+    primary_results: list[sql.CheckResult],
+    recorded: atr.models.attestable.Attestable | None,
+) -> dict[int | None, htm.Element | str]:
+    signed_path = str(rel_path).removesuffix(".asc")
+    uploaders = attestable.path_uploaders(recorded, signed_path) if (recorded is not None) else []
+    cells: dict[int | None, htm.Element | str] = {}
+    async with db.session() as data:
+        for check_result in primary_results:
+            if not check_result.checker.startswith(_SIGNATURE_CHECKER):
+                continue
+            debug_info = (check_result.data or {}).get("debug_info")
+            if not debug_info:
+                continue
+            certificate = await data.signing_certificate(
+                fingerprint=debug_info["pubkey_fingerprint"], _signing_keys=True
+            ).get()
+            if check_result.checker != _SIGNATURE_CHECKER:
+                cells[check_result.id] = _signature_note(check_result, certificate)
+                continue
+            json_url = util.as_url(
+                result.data, project_key=release.project_key, version_key=release.version, check_id=check_result.id
+            )
+            cells[check_result.id] = htm.details(".bg-light.rounded")[
+                _signature_summary(check_result),
+                htm.div(".p-2")[
+                    _signature_table(check_result.data, certificate, committee, signed_path, uploaders),
+                    htpy.small[htm.a(href=json_url)["All recorded data for this check (JSON)"]],
+                ],
+            ]
+    return cells
+
+
+def _signature_key_rows(
+    fingerprint: str,
+    signing_fingerprint: str | None,
+    certificate: sql.SigningCertificate | None,
+    committee: sql.Committee,
+    uploaders: list[str],
+) -> list[tuple[str, htpy.Node]]:
+    rows: list[tuple[str, htpy.Node]] = [("Fingerprint", htm.code(".text-break")[fingerprint.upper()])]
+    if signing_fingerprint and (signing_fingerprint != fingerprint):
+        rows.append(("Subkey used", htm.code(".text-break")[signing_fingerprint.upper()]))
+    if certificate is None:
+        return [*rows, ("Committee keys, for reference", _signature_keys_link(committee))]
+    owner = certificate.apache_uid
+    return [
+        ("Name on key", certificate.primary_declared_uid),
+        ("Key owned by ASF UID", f"{owner}, who also uploaded the file" if (owner in uploaders) else owner),
+        *rows,
+        ("Get this key", _signature_keys_link(committee, f"#:~:text={fingerprint.upper()}")),
+    ]
+
+
+def _signature_keys_link(committee: sql.Committee, fragment: str = "") -> htm.Element:
+    url = f"{paths.committee_keys_url(committee)}{fragment}"
+    return htm.a(href=url, target="_blank", rel="noopener")[f"{committee.display_name} KEYS file"]
+
+
+def _signature_note(check_result: sql.CheckResult, certificate: sql.SigningCertificate | None) -> str:
+    uploaders = check_result.data.get("uploader_uids")
+    owner = certificate.apache_uid if (certificate is not None) else None
+    if (not owner) or (not uploaders) or (owner in uploaders):
+        return check_result.message
+    return f"{check_result.message}. The key belongs to {owner}, but {util.conjunction(uploaders)} uploaded the file."
+
+
+def _signature_signing_fingerprint(data: dict[str, Any], certificate: sql.SigningCertificate | None) -> str | None:
+    if "certificate_fingerprint" in data:
+        return data["fingerprint"]
+    if (certificate is None) or (data.get("error_kind") == "unidentified_key") or (len(certificate.fingerprint) != 40):
+        return None
+    key_id = data["debug_info"]["key_id"].lower()
+    return next((key.fingerprint for key in certificate.signing_keys if key.key_id == key_id), None)
+
+
+def _signature_summary(check_result: sql.CheckResult) -> htm.Element:
+    data = check_result.data
+    contents: list[htpy.Node] = [check_result.message]
+    if hint := data.get("hint"):
+        contents.extend([htm.br, hint, " ", htm.a(href=data["hint_link"])[data["hint_link_text"]]])
+    return htm.summary(".atr-cursor-pointer.user-select-none.p-2")[contents]
+
+
+def _signature_table(
+    data: dict[str, Any],
+    certificate: sql.SigningCertificate | None,
+    committee: sql.Committee,
+    signed_path: str,
+    uploaders: list[str],
+) -> htm.Element:
+    facts = {key: value for key, value in data["debug_info"].items() if value != "Not available"}
+    signing_fingerprint = _signature_signing_fingerprint(data, certificate)
+    signing_keys = certificate.signing_keys if (certificate is not None) else []
+    signing_key = next((key for key in signing_keys if key.fingerprint == signing_fingerprint), None)
+    signature_rows = [
+        ("Signed file", htm.code[posixpath.basename(signed_path)]),
+        ("Signed at", _signature_time(facts.get("timestamp"))),
+        ("Algorithm", _signature_algorithm(signing_key, facts.get("hash_algorithm"))),
+    ]
+    if fingerprint := facts.get("pubkey_fingerprint"):
+        key_rows = _signature_key_rows(fingerprint, signing_fingerprint, certificate, committee, uploaders)
+    else:
+        key_rows = _signature_unknown_key_rows(facts, data.get("error_kind"), committee)
+    return htm.table(".table.table-bordered.table-sm.mb-2")[
+        htm.tbody(".border-bottom.border-dark-subtle")[_signature_table_group("Signature", signature_rows)],
+        htm.tbody[_signature_table_group("Signing key", key_rows)],
+    ]
+
+
+def _signature_table_group(heading: str, rows: list[tuple[str, htpy.Node]]) -> list[htm.Element]:
+    group = [htm.tr[htm.th(".fw-bold.pt-3", scope="rowgroup", colspan="2")[heading]]]
+    for label, value in rows:
+        if value:
+            header = htm.th(".fw-normal.text-muted.align-top.text-nowrap.w-15", scope="row")[label]
+            group.append(htm.tr[header, htm.td[value]])
+    return group
+
+
+def _signature_time(timestamp: int | str | None) -> htm.Element | None:
+    if timestamp is None:
+        return None
+    signed = datetime.datetime.fromtimestamp(int(timestamp), tz=datetime.UTC)
+    return htpy.time(datetime=signed.strftime("%Y-%m-%dT%H:%M:%SZ"))[signed.strftime("%Y-%m-%d %H:%M:%S UTC")]
+
+
+def _signature_unknown_key_rows(
+    facts: dict[str, Any], error_kind: str | None, committee: sql.Committee
+) -> list[tuple[str, htpy.Node]]:
+    key_id: list[htpy.Node] = []
+    if "key_id" in facts:
+        key_id.append(htm.code[facts["key_id"].upper()])
+    if key_id and (error_kind == "unknown_key"):
+        key_id.append(f", which ATR doesn't hold for the {committee.display_name} committee")
+    return [("Key ID", key_id), ("Committee keys, for reference", _signature_keys_link(committee))]

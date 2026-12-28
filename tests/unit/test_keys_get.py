@@ -28,6 +28,7 @@ import atr.blueprints.get
 import atr.get.keys as keys
 import atr.models.sql as sql
 import atr.pgp as pgp
+import atr.shared as shared
 import tests.unit.pgp_fixtures as pgp_fixtures
 
 
@@ -88,7 +89,7 @@ def test_signing_key_algorithm_and_policy_follow_the_signature_check_rules(
 
     rendered = str(keys._signing_key_policy(signing_key))
 
-    assert keys._signing_key_algorithm(signing_key) == name
+    assert shared.keys.signing_key_algorithm(signing_key) == name
     assert f">{label}<" in rendered
     assert (reason is None) or (reason in rendered)
 

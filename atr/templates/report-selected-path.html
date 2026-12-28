@@ -195,6 +195,8 @@
                       <p class="mb-0">Archives of the same source should contain exactly the same files.</p>
                     </div>
                   </details>
+                {% elif primary_result.id in signature_cells %}
+                  {{ signature_cells[primary_result.id] }}
                 {% elif primary_result.data is mapping and primary_result.data.keys()|length > 0 %}
                   <details class="bg-light rounded">
                     <summary class="atr-cursor-pointer user-select-none p-2">
@@ -226,22 +228,11 @@
                             </span>
                           {% endif %}
                         </div>
-                      {% elif primary_result.checker.endswith("signature.check") and primary_result.data.get("fingerprint") %}
-                        {% set signing_fingerprint = primary_result.data.get("fingerprint") %}
-                        {% set certificate_fingerprint = primary_result.data.get("certificate_fingerprint") %}
-                        <div class="mb-2">
-                          {% if certificate_fingerprint and (signing_fingerprint != certificate_fingerprint) %}
-                            <p class="mb-1">Signed by <strong>subkey</strong> <code class="text-break">{{ signing_fingerprint|upper }}</code></p>
-                            <p class="mb-0 small text-muted">of certificate <code class="text-break">{{ certificate_fingerprint|upper }}</code></p>
-                          {% else %}
-                            <p class="mb-0">Signed by <strong>primary key</strong> <code class="text-break">{{ signing_fingerprint|upper }}</code></p>
-                          {% endif %}
-                        </div>
                       {% endif %}
                       <table class="table table-bordered table-sm mb-0">
                         <tbody>
                           {% for key, value in primary_result.data.items() %}
-                            {% if key != "debug_info" and "hint" not in key %}
+                            {% if "hint" not in key %}
                               <tr>
                                 <th class="bg-light fw-bold align-top text-nowrap">{{ key|replace('_', ' ') |title }}</th>
                                 <td>
@@ -288,26 +279,6 @@
                               </tr>
                             {% endif %}
                           {% endfor %}
-                          {% if primary_result.data.get("debug_info") is mapping %}
-                            {% for debug_key, debug_value in primary_result.data.debug_info.items() %}
-                              <tr>
-                                <th class="bg-light fw-bold align-top text-nowrap">
-                                  <span class="text-muted">(Debug)</span> {{ debug_key|replace('_', ' ') |title }}
-                                </th>
-                                <td>
-                                  {% if debug_key == 'stderr' %}
-                                    <pre class="mb-0 small"><code class="small">{{ debug_value }}</code></pre>
-                                  {% elif debug_value is boolean %}
-                                    {{ "Yes" if debug_value else "No" }}
-                                  {% elif debug_value is none %}
-                                    <span class="text-muted">(None)</span>
-                                  {% else %}
-                                    {{ debug_value }}
-                                  {% endif %}
-                                </td>
-                              </tr>
-                            {% endfor %}
-                          {% endif %}
                         </tbody>
                       </table>
                     </div>
