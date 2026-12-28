@@ -701,23 +701,23 @@ def _render_section_checks(
         f"{note_count} {note_word}",
     ]
     if suggestion_count > 0:
-        checks_list.span(".text-warning")[
-            htpy.i(".bi.bi-exclamation-triangle-fill.me-2"),
+        checks_list.span(".atr-text-suggestion")[
+            htpy.i(".bi.bi-info-circle-fill.me-2"),
             f"{suggestion_count} {suggestion_word}",
         ]
     else:
         checks_list.span(".text-muted")[
-            htpy.i(".bi.bi-exclamation-triangle.me-2"),
+            htpy.i(".bi.bi-info-circle.me-2"),
             "0 suggestions",
         ]
     if concern_count > 0:
-        checks_list.span(".text-danger")[
-            htpy.i(".bi.bi-x-circle-fill.me-2"),
+        checks_list.span(".atr-text-concern")[
+            htpy.i(".bi.bi-exclamation-triangle-fill.me-2"),
             f"{concern_count} {concern_word}",
         ]
     else:
         checks_list.span(".text-muted")[
-            htpy.i(".bi.bi-x-circle.me-2"),
+            htpy.i(".bi.bi-exclamation-triangle.me-2"),
             "0 concerns",
         ]
     if blocker_count > 0:
