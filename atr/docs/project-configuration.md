@@ -22,10 +22,9 @@
 ## Overview
 
 Each project in ATR has a project page, which you can reach from the "About this project" link on
-your [home page](/). The page has three tabs, and the settings on them are described in the sections
-below:
+your [home page](/). The page has three tabs, and this section describes what is on them :
 
-* **Releases** lists the project's releases, grouped by cycle. It is not a settings tab.
+* **Releases** lists the project's releases, grouped by cycle.
 * **Project** has the settings that describe the project as a whole: Metadata, Security, and Version
   scheme.
 * **Release settings** has the settings a release uses as it is composed, voted on and finished:
@@ -41,7 +40,7 @@ Who can change a setting depends on where it is:
   **Export .asf.yaml**.
 * Everybody else sees the same settings, but cannot change them.
 
-Version scheme and the Release settings tab are shown only for an active project, and a retired
+Version scheme and the Release settings tab appear for an active project only, and a retired
 project cannot be edited at all.
 
 You can also manage most of these settings from your repository, as described under
@@ -53,7 +52,7 @@ The Metadata tab describes the project to its users, and ATR uses several of its
 announcement emails.
 
 * **Project name.** The display name, in title case. ATR adds the "Apache" prefix for you. Required.
-* **Project description** and **Short description.** The description is required.
+* **Project description** and **Short description.** Required.
 * **Homepage.** The project website. Required.
 * **Download page.** The project's official download page. Required. Where the page differs by
   release, the URL can include `{{VERSION}}`, `{{MAJOR_VERSION}}` or `{{CYCLE}}`, and ATR fills them
@@ -71,7 +70,7 @@ announcement emails.
 The tab also shows the project key and its committee, which cannot be changed here, and lets
 committee members add and remove the project's **Categories** and **Programming languages**.
 
-If a required value is missing when you start a release, ATR asks you to complete it first.
+If a required value is missing when you start a release, ATR asks you to complete it before continuing.
 
 ## Security
 
@@ -79,7 +78,7 @@ The Security tab records how security matters for the project are handled:
 
 * **Security contact.** Where vulnerability reports for the project should be sent. This is either
   `security@apache.org` or your committee's own security list.
-* **Threat model.** The URL of the project's published, human readable threat model.
+* **Threat model.** The URL of the project's published, human-readable threat model.
 * **Threat model source.** The URL of the threat model's plain text source document.
 
 ## Version scheme
@@ -207,7 +206,7 @@ The Finish tab sets the defaults for publishing and announcing a release:
 * **Default publish location.** Where each release is published beneath your committee's
   directory. It can use the tokens `{{PROJECT_KEY}}`, `{{VERSION}}`, and `{{MAJOR_VERSION}}`, so
   that `{{VERSION}}` publishes to `<committee>/<version>/` and `maven-{{MAJOR_VERSION}}/{{VERSION}}`
-  to `<committee>/maven-3/<version>/`. Left empty, a committee's top level project publishes
+  to `<committee>/maven-3/<version>/`. If this field is left empty, a committee's top level project publishes
   directly into `<committee>/`, and any other project into `<committee>/<project>-<version>/`.
   Files cannot be moved once ATR has published them, so set this to the layout you already use
   before your first release. See
@@ -252,7 +251,7 @@ version, written with the same tokens as the **Version** field above. Artifact H
 URL type, so its packages have to be added with the platform form.
 
 An ATR administrator can also add a project's Maven packages in bulk, from the artifacts that
-repository.apache.org holds for a groupId at one version.
+`repository.apache.org` holds for a groupId at one version.
 
 Packages are listed by [Package URL](https://github.com/package-url/purl-spec) where the platform
 has one. If the latest release with distributions found on a platform has any that are not in the
@@ -277,7 +276,7 @@ with a part in parentheses, the Release settings tab has a **Per-cycle settings*
 To give a cycle its own value for a setting, choose the cycle, change the setting, and save. ATR
 keeps only the settings that differ from the defaults, so a later change to a default still reaches
 every cycle without its own value for it. Saving a setting with the same value as the default goes
-back to the default, and so does **Clear** beside the badge. Third-party distribution applies to
+back to the default, and so does selecting **Clear** beside the badge. Third-party distribution applies to
 every cycle.
 
 The list offers each cycle that a release is in. Versions that the pattern does not place have no
@@ -290,8 +289,7 @@ change the pattern so that no release is in a cycle of that text, the settings s
 nothing. ATR warns you when you save the version scheme, and marks the cycle on the Releases tab and
 in the **Applies to** list. From there you can move the settings to another cycle or remove them.
 
-Settings for one cycle can also be set in `.asf.yaml`, as described under
-[Configuring a project with .asf.yaml](#configuring-a-project-with-asfyaml).
+Settings for one cycle can also be set in `.asf.yaml`, as described below.
 
 ## Configuring a project with .asf.yaml
 
@@ -319,12 +317,12 @@ committee responsible for the project. `name` is the project's full display name
 `Apache` and a space. The web form adds this prefix automatically, but `.asf.yaml` synchronization
 does not.
 
-A name must be supplied when creating a project. When updating an existing project, omitting the
+You must supply a name when creating a project. When you update an existing project, omitting the
 name preserves its current value. If you use `doap:` to supply metadata, the name comes from the
 DOAP project's `<name>` element and must include the prefix there. A `name` supplied alongside
 `doap:` is ignored.
 
-Synchronization is enabled by default and runs from the repository's default branch. When enabled,
+Synchronization is enabled by default and runs from the repository's default branch. When it is enabled,
 the next push imports the supplied values, overwriting manual changes to those fields in ATR.
 Correct the name in `.asf.yaml` or its linked DOAP file so that subsequent imports preserve the
 correction.
