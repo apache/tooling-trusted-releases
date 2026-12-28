@@ -32,7 +32,7 @@ asfpy==0.61
     # via asfquart
 asfquart==0.2.0
     # via tooling-trusted-releases
-asyncssh==2.24.2
+asyncssh==2.25.0
     # via tooling-trusted-releases
 attrs==26.1.0
     # via
@@ -79,7 +79,7 @@ cyclonedx-python-lib==11.14.0
 decouple-types==1.0.2
 defusedxml==0.7.1
     # via py-serializable
-djlint==1.54.9
+djlint==1.54.11
 dnspython==2.9.2
     # via
     #   email-validator
@@ -130,7 +130,7 @@ hypercorn==0.18.0
     # via
     #   quart
     #   tooling-trusted-releases
-hyperframe==6.1.0
+hyperframe==6.2.1
     # via h2
 idna==3.22
     # via
@@ -159,7 +159,7 @@ json5==0.17.3
     # via djlint
 jsonpatch==1.49
     # via tooling-trusted-releases
-jsonpointer==3.12
+jsonpointer==3.13
     # via
     #   jsonpatch
     #   jsonschema
@@ -204,7 +204,7 @@ packaging==26.4
     #   tooling-trusted-releases
 pathspec==1.1.1
     # via djlint
-prek==0.6.1
+prek==0.6.2
 priority==2.0.0
     # via hypercorn
 propcache==0.5.4
@@ -232,9 +232,9 @@ pydantic-core==2.50.5
     # via
     #   pydantic
     #   pydantic-xml
-pydantic-xml==2.22.0
+pydantic-xml==2.23.0
     # via tooling-trusted-releases
-pygments==2.21.0
+pygments==2.21.1
     # via rich
 pyjwt==2.15.1
     # via tooling-trusted-releases
@@ -274,7 +274,7 @@ referencing==0.37.0
     #   cyclonedx-python-lib
     #   jsonschema
     #   jsonschema-specifications
-regex==2026.12.10
+regex==2026.12.19
     # via djlint
 requests==2.34.2
     # via
@@ -296,7 +296,7 @@ rpds-py==2026.9.1
     #   referencing
 rpgp-py==0.20.0
     # via tooling-trusted-releases
-ruff==0.17.7
+ruff==0.17.8
 semver==3.2.2
     # via tooling-trusted-releases
 six==1.17.0
@@ -317,7 +317,7 @@ strictyaml==1.7.3
     # via tooling-trusted-releases
 structlog==26.1.0
     # via tooling-trusted-releases
-types-aiofiles==25.1.0.20261107
+types-aiofiles==25.1.0.20261220
     # via quart-uploads
 typing-extensions==4.16.0
     # via
