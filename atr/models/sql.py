@@ -811,6 +811,21 @@ class DistHeldRelease(sqlmodel.SQLModel, table=True):
     )
 
 
+# ClientLogin:
+class ClientLogin(sqlmodel.SQLModel, table=True):
+    # A sign in by the command line client that its user has approved in the browser, and that the
+    # client has not yet exchanged for a PAT. The row is deleted by the exchange, so a code works once
+    # The SHA3-256 of the one-time code that the browser carries to the client, never the code itself
+    code_hash: str = sqlmodel.Field(primary_key=True, **example("0123456789abcdef"))
+    asf_uid: str = sqlmodel.Field(index=True)
+    # The PKCE S256 challenge that the client sent when it started the sign in
+    # Only the client holds the verifier, and the exchange has to present it
+    challenge: str = sqlmodel.Field()
+    # Unix times. A row that was never exchanged is pruned once it has expired
+    created: int = sqlmodel.Field()
+    expires: int = sqlmodel.Field(index=True)
+
+
 # DistRule:
 class DistRule(sqlmodel.SQLModel, table=True):
     # One tunable the dist watcher's decomposer reads. The kind says how to read the row;

@@ -19,8 +19,11 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import datetime
 import hashlib
+import hmac
+import secrets
 import time
 import uuid
 from typing import Final
@@ -43,6 +46,10 @@ import atr.storage as storage
 import atr.storage.datatypes as datatypes
 import atr.util as util
 
+# How long the client has to exchange the code of a sign in that its user approved in the browser
+# The browser hands the code over at once, so this only has to cover a slow machine
+CLIENT_LOGIN_CODE_TTL: Final[int] = 120
+
 _SYSTEM_TOKEN_EXPIRY_WARNING_DAYS: Final[frozenset[int]] = frozenset({30, 7, 1})
 _USER_TOKEN_EXPIRY_REMINDER_DAYS: Final[frozenset[int]] = frozenset({14, 3})
 
@@ -58,6 +65,39 @@ class GeneralPublic:
         self.__write_as = write_as
         self.__data = data
         self.__asf_uid = write.authorisation.asf_uid
+
+    async def client_login_redeem(self, code: str, verifier: str) -> str:
+        """Use up the one-time code of a client sign in, and return the ASF UID of the user who approved it."""
+        # The caller is not authenticated: the code and the verifier are its only credentials
+        # Every failure gets the same answer, so that a caller learns nothing about a code from it
+        failed = storage.AccessError("The sign in code is invalid or has expired", status=401)
+        code_hash = hash_client_login_code(code)
+        via = sql.validate_instrumented_attribute
+        login = await self.__data.query_one_or_none(
+            sqlmodel.select(sql.ClientLogin).where(sql.ClientLogin.code_hash == code_hash)
+        )
+        if login is None:
+            log.auth_failure("client_login", "code_unknown")
+            raise failed
+        asf_uid, challenge, expires = login.asf_uid, login.challenge, login.expires
+        # The row goes before anything else is checked, so a code gets one attempt whether it succeeds or not
+        # Of two requests with the same code only one deletes the row, and the other stops here
+        result = await self.__data.execute(
+            sqlmodel.delete(sql.ClientLogin).where(via(sql.ClientLogin.code_hash) == code_hash)
+        )
+        await self.__data.commit()
+        if (getattr(result, "rowcount", 0) or 0) != 1:
+            log.auth_failure("client_login", "code_already_used", asf_uid)
+            raise failed
+        if expires < int(time.time()):
+            log.auth_failure("client_login", "code_expired", asf_uid)
+            raise failed
+        # Only the client that started the sign in has the verifier, so a code that somebody else
+        # got hold of, in the browser's history for example, is of no use to them
+        if not hmac.compare_digest(client_login_challenge(verifier), challenge):
+            log.auth_failure("client_login", "verifier_mismatch", asf_uid)
+            raise failed
+        return asf_uid
 
 
 class FoundationCommitter(GeneralPublic):
@@ -96,6 +136,44 @@ class FoundationCommitter(GeneralPublic):
         )
         await self.__write_as.mail.send(message, mail.MailFooterCategory.AUTO)
         return datatypes.PersonalAccessTokenSafe.from_sql(pat)
+
+    async def client_login_approve(self, challenge: str) -> str:
+        """Record that the user approved a sign in by the command line client, and return its one-time code."""
+        # Only the hash of the code is stored, as with a PAT
+        code = secrets.token_urlsafe(32)
+        now = int(time.time())
+        self.__data.add(
+            sql.ClientLogin(
+                code_hash=hash_client_login_code(code),
+                asf_uid=self.__asf_uid,
+                challenge=challenge,
+                created=now,
+                expires=now + CLIENT_LOGIN_CODE_TTL,
+            )
+        )
+        await self.__data.commit()
+        log.auth_event("client_login_approved", self.__asf_uid)
+        self.__write_as.append_to_audit_log(asf_uid=self.__asf_uid)
+        return code
+
+    async def client_login_issue(
+        self,
+        pat_text: str,
+        created: datetime.datetime,
+        expires: datetime.datetime,
+        label: str,
+        client_ip: str | None,
+    ) -> jwtoken.IssuedToken:
+        """Store a new PAT for a client sign in whose code has been redeemed, and issue the first JWT from it."""
+        # Checked before the PAT is stored, so that a refused sign in leaves nothing behind
+        # issue_jwt checks it again
+        if not await ldap.is_active(self.__asf_uid):
+            log.auth_failure("client_login", "account_deleted_or_banned", self.__asf_uid)
+            raise storage.AccessError("Authentication failed", status=401)
+        # add_token emails the user, so a sign in that they did not make does not go unnoticed
+        await self.add_token(hash_pat(pat_text), created, expires, label)
+        log.auth_event("client_login_completed", self.__asf_uid)
+        return await self.issue_jwt(pat_text, client_ip)
 
     # audit_guidance PAT deletion revokes associated JWTs
     # audit_guidance JWT verification rechecks PAT existence on every API request
@@ -638,6 +716,16 @@ class FoundationAdmin(FoundationCommitter):
             log.exception(f"Token expiry reminder to {pat.asfuid} failed")
             return False
         return not errors
+
+
+def client_login_challenge(verifier: str) -> str:
+    """The PKCE S256 challenge of a verifier, as in RFC 7636: BASE64URL(SHA256(verifier)) without padding."""
+    digest = hashlib.sha256(verifier.encode("ascii", errors="replace")).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
+
+def hash_client_login_code(code: str) -> str:
+    return hashlib.sha3_256(code.encode()).hexdigest()
 
 
 def hash_pat(pat_text: str) -> str:

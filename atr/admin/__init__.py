@@ -110,6 +110,7 @@ _BROWSABLE_MODELS: Final[tuple[type[sqlmodel.SQLModel], ...]] = (
     sql.Banner,
     sql.CheckResult,
     sql.CheckResultIgnore,
+    sql.ClientLogin,
     sql.Committee,
     sql.CycleOverrides,
     sql.DistHeldRelease,
@@ -157,6 +158,7 @@ _BROWSABLE_MODELS: Final[tuple[type[sqlmodel.SQLModel], ...]] = (
 # never enough to reuse the secret. Public hashes (content, commit, dedup) are
 # left out on purpose, since they give nothing away.
 _SENSITIVE_COLUMNS: Final[dict[str, frozenset[str]]] = {
+    "ClientLogin": frozenset({"code_hash"}),
     "PersonalAccessToken": frozenset({"token_hash"}),
     "Quarantined": frozenset({"token"}),
     "SessionFormError": frozenset({"sid_hash"}),

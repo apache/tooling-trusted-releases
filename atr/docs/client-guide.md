@@ -33,7 +33,15 @@ uv tool install "apache-trusted-releases @ git+https://github.com/apache/tooling
 atr --version
 ```
 
-The client connects to `releases.apache.org` by default. Create a personal access token, or PAT, on the [Tokens page](/tokens). Copy it straight away, because ATR shows it only once. Then give the client your ASF username and the token:
+The client connects to `releases.apache.org` by default. Sign in:
+
+```shell
+atr login
+```
+
+This opens ATR in your browser. Sign in there with your ASF account if you are not signed in already, check that the page names your account, and approve. ATR creates a personal access token, or PAT, for the client and emails you to say so. The client stores it with your ASF username, and renews its temporary access tokens by itself from then on. A PAT lasts 180 days. When ATR rejects yours, run `atr login` again. You can revoke a PAT on the [Tokens page](/tokens).
+
+The browser has to be on the same computer as the client. On a computer without one, such as a server that you reach over SSH, create a PAT on the [Tokens page](/tokens) instead. Copy it straight away, because ATR shows it only once. Then give the client your ASF username and the token:
 
 ```shell
 atr set asf.uid alice
@@ -41,7 +49,7 @@ atr set tokens.pat
 atr jwt refresh
 ```
 
-The second command prompts for the token without showing it, which keeps it out of your shell history. The last command checks your details with ATR and prints a temporary access token, which the client renews by itself from then on. A PAT lasts 180 days. When ATR rejects yours, create a new one and run the last two commands again.
+The second command prompts for the token without showing it, which keeps it out of your shell history. The last command checks your details with ATR and prints a summary of a temporary access token.
 
 ## Compose the candidate
 

@@ -31,7 +31,45 @@ import atr.htm as htm
 import atr.sessions as sessions
 import atr.shared as shared
 import atr.storage as storage
+import atr.template as template
 import atr.web as web
+
+
+@rate_limiter.rate_limit(10, datetime.timedelta(hours=1))
+@post.typed
+async def client_post(
+    session: web.Committer, _tokens_client: Literal["tokens/client"], login_form: shared.tokens.ClientLoginForm
+) -> web.QuartResponse:
+    """
+    URL: /tokens/client
+    Approve a sign in by the command line client, and send the browser to it with a one-time code.
+    """
+    async with storage.write(session) as write:
+        wafc = write.as_foundation_committer()
+        code = await wafc.tokens.client_login_approve(login_form.challenge)
+    callback_url = shared.tokens.client_login_callback_url(login_form.port, code, login_form.state)
+
+    page = htm.Block()
+    page.h1["Returning to the command line client"]
+    page.p[
+        "Your browser should now go back to the ",
+        htm.code["atr"],
+        " client on this computer. If nothing happens within a few seconds, ",
+        htm.a(href=callback_url)["continue to the client"],
+        ".",
+    ]
+    content = await template.blank(
+        title="Returning to the command line client",
+        description="Completing a sign in by the atr command line client.",
+        content=page.collect(),
+    )
+    response = quart.Response(content, mimetype="text/html")
+    # Not a redirect: the Content Security Policy has form-action 'self', and browsers apply that
+    # to every redirect that follows a form submission. A Refresh is a new navigation
+    response.headers["Refresh"] = f"0; url={callback_url}"
+    # The page has the one-time code in it
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @rate_limiter.rate_limit(100, datetime.timedelta(hours=1))

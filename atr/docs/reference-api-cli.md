@@ -35,6 +35,7 @@ Changes between spec `v0.1.0.dev3631` and `v0.1.0.dev3675-31cdc7e3+dirty`.
 
 ### Added
 
+* [`POST /api/client/login`](/api/docs#/default/post_client_login) completes a sign in that the `atr login` command started and the user approved in the browser. It returns a new PAT and a JWT.
 * [`POST /api/release/commit`](/api/docs#/default/post_release_commit) records the commit that a draft’s source archives were built from, for the whole release.
 * `source_commit` is accepted by [`POST /api/release/upload`](/api/docs#/default/post_release_upload) (JSON body) and [`POST /api/release/store`](/api/docs#/default/post_release_store) (query parameter).
 * `auto_archive_prior_release` (boolean, optional) in the policy arguments.
@@ -54,6 +55,8 @@ You create a long-lived Personal Access Token (PAT) once in the web UI, then exc
 1. **Create a PAT.** Sign in at `/tokens`. A PAT is valid for 180 days and is shown once.
 2. **Exchange it.** [`POST /api/jwt/create`](/api/docs#/default/post_jwt_create) returns a JWT.
 3. **Call the API.** Send `Authorization: Bearer <jwt>`. A JWT is valid for 30 minutes.
+
+The `atr login` command does the first two steps for you: you approve in your browser, and the client receives a new PAT and its first JWT from [`POST /api/client/login`](/api/docs#/default/post_client_login). See [Signing in from the command line client](authentication-security#signing-in-from-the-command-line-client).
 
 PATs can’t call the API directly. A PAT can optionally be bound to one IP address or CIDR range, and JWT issuance is refused from any other address. Never put tokens in URLs.
 
@@ -105,6 +108,7 @@ atr jwt refresh         # the client renews the JWT itself afterwards
 * **GitHub workflow token:** callbacks from workflows that ATR itself triggered.
 * **Test mode only:** available only when ATR runs in test mode.
 * **PAT in body:** the JWT exchange itself, which takes the PAT in the request body.
+* **Sign in code in body:** the last step of `atr login`, which takes a one-time code and a PKCE verifier in the request body.
 * **Public:** the spec declares no security for the endpoint. Embargoed releases are still hidden from callers who can’t view them.
 
 ## Release workflow
@@ -137,12 +141,13 @@ The spec lists only success responses (200, 201, 202) and doesn’t describe err
 
 ## API endpoints
 
-The 63 endpoints, grouped by area. Each endpoint links to its entry in the [Swagger UI](/api/docs), which has the parameters, request body and response schema. The last column lists the `atr` commands that call the endpoint. See [CLI commands](#cli-commands) for the reverse view.
+The 64 endpoints, grouped by area. Each endpoint links to its entry in the [Swagger UI](/api/docs), which has the parameters, request body and response schema. The last column lists the `atr` commands that call the endpoint. See [CLI commands](#cli-commands) for the reverse view.
 
 ### API: Authentication
 
 | Method | Endpoint | Auth | Purpose | CLI commands |
 | --- | --- | --- | --- | --- |
+| `POST` | [`/api/client/login`](/api/docs#/default/post_client_login) | Sign in code in body | Complete a sign in by the command line client. | [`atr login`](#cli-other-api-backed-commands) |
 | `POST` | [`/api/jwt/create`](/api/docs#/default/post_jwt_create) | PAT in body | Create a JWT. | [`atr jwt refresh`](#cli-other-api-backed-commands) |
 
 ### API: Releases
@@ -353,6 +358,7 @@ The 55 `atr` commands from [COMMANDS.md](https://github.com/apache/tooling-relea
 | Command | Description | Underlying calls, in order |
 | --- | --- | --- |
 | `atr sbom generate` | Generate and augment a CycloneDX SBOM for a release artifact. | **1.** `POST` [`/api/sbom/generate`](/api/docs#/default/post_sbom_generate) Queues a task. **2.** `GET` [`/api/task/get/{task_id}`](/api/docs#/default/get_task_get) With --wait: polls every 0.5 s until the task completes or fails (--timeout 600). This endpoint needs a bearer token. |
+| `atr login` | Sign in through your browser, and store a new PAT and JWT in config. | `POST` [`/api/client/login`](/api/docs#/default/post_client_login) Opens `/tokens/client` in your browser and waits on a local port for you to approve, then exchanges the one-time code for a PAT and a JWT and stores both in the config file, with your asf.uid. |
 | `atr jwt refresh` | Fetch a JWT using the stored PAT and store it in config. | `POST` [`/api/jwt/create`](/api/docs#/default/post_jwt_create) Exchanges your stored PAT for a JWT and stores the JWT in the config file. |
 | `atr api get` | GET a resource from the API. | `GET <any path under /api>` Sends a GET with your JWT. The path is appended to /api. |
 | `atr api post` | POST a resource to the API. | `POST <any path under /api>` Sends the --key value options as a JSON body, with your JWT. |

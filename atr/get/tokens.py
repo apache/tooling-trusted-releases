@@ -15,10 +15,12 @@
 # specific language governing permissions and limitations
 # under the License.
 
+import dataclasses
 from typing import Literal
 
 import atr.blueprints.get as get
 import atr.config as config
+import atr.errors as errors
 import atr.form as form
 import atr.htm as htm
 import atr.post as post
@@ -28,6 +30,74 @@ import atr.storage.datatypes as datatypes
 import atr.template as template
 import atr.util as util
 import atr.web as web
+
+
+@dataclasses.dataclass
+class ClientLoginQuery:
+    port: int = 0
+    state: str = ""
+    challenge: str = ""
+
+
+@get.typed
+async def client(session: web.Committer, _tokens_client: Literal["tokens/client"], query_args: ClientLoginQuery) -> str:
+    """
+    URL: /tokens/client
+    Ask the user to approve a sign in that the command line client on their computer started.
+    """
+    # Nothing is changed by showing this page: the sign in goes ahead only when the form below is posted,
+    # which the CSRF check makes something that only this page can do
+    try:
+        port = shared.tokens.client_login_port(query_args.port)
+        state = shared.tokens.client_login_state(query_args.state)
+        challenge = shared.tokens.client_login_challenge(query_args.challenge)
+    except ValueError as e:
+        raise errors.ASFQuartException(f"This is not a sign in link from the atr client: {e}", errorcode=400)
+
+    page = htm.Block()
+    page.h1["Sign in to the command line client"]
+    page.p[
+        "A program on this computer is asking to use ATR as ",
+        htm.strong[session.uid],
+        ". Approve only if you have just run ",
+        htm.code["atr login"],
+        " yourself.",
+    ]
+    page.div(".alert.alert-warning.mb-3")[
+        htm.p(".fw-semibold.mb-1")["If you approve:"],
+        htm.ul(".mb-0")[
+            htm.li[
+                "ATR creates a personal access token for your account, valid for ",
+                f"{shared.tokens.PAT_EXPIRY_DAYS} days, and sends you an email to say so.",
+            ],
+            htm.li[
+                "The token goes to the program that is listening on port ",
+                htm.code[str(port)],
+                " of this computer, which can then act through the ATR API as you.",
+            ],
+            htm.li[
+                "You can revoke the token at any time on the ",
+                htm.a(href=util.as_url(tokens))["Tokens page"],
+                ".",
+            ],
+        ],
+    ]
+    approve_form = await form.render(
+        model_cls=shared.tokens.ClientLoginForm,
+        action=util.as_url(post.tokens.client_post),
+        form_classes=".mb-0",
+        submit_label="Approve sign in",
+        cancel_url=util.as_url(tokens),
+        defaults={"port": port, "state": state, "challenge": challenge},
+        empty=True,
+    )
+    page.append(approve_form)
+
+    return await template.blank(
+        title="Sign in to the command line client",
+        description="Approve a sign in by the atr command line client.",
+        content=page.collect(),
+    )
 
 
 @get.typed

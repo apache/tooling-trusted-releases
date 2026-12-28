@@ -189,6 +189,19 @@ class ChecksOngoingResults(schema.Strict):
     ongoing: int = schema.example(10)
 
 
+class ClientLoginArgs(schema.Strict):
+    code: str = schema.description("The one-time code that ATR sent to the client through the browser.")
+    verifier: str = schema.description("The PKCE verifier whose S256 challenge the client sent when it began.")
+
+
+class ClientLoginResults(schema.Strict):
+    endpoint: Literal["/client/login"] = schema.alias("endpoint")
+    asfuid: str = schema.example("user")
+    pat: str = schema.description("A new PAT for the user, which is shown only this once.")
+    jwt: str = schema.example("eyJhbGciOiJIUzI1[...]mMjLiuyu5CSpyHI=")
+    expires: int = schema.description("When the JWT expires, in seconds since the Unix epoch.")
+
+
 class CommitteeGetResults(schema.Strict):
     endpoint: Literal["/committee/get"] = schema.alias("endpoint")
     committee: sql.Committee
@@ -1405,6 +1418,7 @@ class VoteTabulateResults(schema.Strict):
 type Results = Annotated[
     ChecksListResults
     | ChecksOngoingResults
+    | ClientLoginResults
     | CommitteeGetResults
     | CommitteeKeysResults
     | CommitteeProjectsResults
@@ -1471,6 +1485,7 @@ def validator[T](t: type[T]) -> Callable[[Any], T]:
 
 validate_checks_list = validator(ChecksListResults)
 validate_checks_ongoing = validator(ChecksOngoingResults)
+validate_client_login = validator(ClientLoginResults)
 validate_committee_get = validator(CommitteeGetResults)
 validate_committee_keys = validator(CommitteeKeysResults)
 validate_committee_projects = validator(CommitteeProjectsResults)

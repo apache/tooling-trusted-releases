@@ -54,13 +54,15 @@ class Auth(enum.StrEnum):
     BEARER_PROJECT = "bearer_project"
     SYSTEM_BEARER = "system_bearer"
     BODY_OIDC = "body_oidc"
+    CLIENT_LOGIN = "client_login"
     PAT = "pat"
 
 
 # Header-credential schemes authenticate from the Authorization header, so they
 # run before the body is parsed. Body-credential schemes carry the credential in
-# the request body, so they run after parsing. PUBLIC and PAT enforce nothing
-# here (PAT routes validate the PAT from the body themselves).
+# the request body, so they run after parsing. PUBLIC, PAT and CLIENT_LOGIN enforce
+# nothing here (PAT routes validate the PAT from the body themselves, and the
+# CLIENT_LOGIN route does the same with its one-time code and PKCE verifier).
 # BEARER_PROJECT is BEARER for routes that also take a project JWT, which every
 # other scheme refuses.
 HEADER_SCHEMES: Final[frozenset[Auth]] = frozenset({Auth.BEARER, Auth.BEARER_PROJECT, Auth.SYSTEM_BEARER})

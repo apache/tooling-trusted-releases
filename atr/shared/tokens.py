@@ -15,6 +15,9 @@
 # specific language governing permissions and limitations
 # under the License.
 
+import datetime
+import re
+import urllib.parse
 from typing import Annotated, Final, Literal
 
 import pydantic
@@ -23,6 +26,14 @@ import atr.form as form
 
 PAT_EXPIRY_DAYS: Final[int] = 180
 PAT_NOISY_SECRET_DOMAIN: Final[bytes] = b"releases.apache.org"
+
+# The command line client listens on a loopback port for the browser to bring it the one-time code
+# The redirect goes to the IP literal and not to "localhost", as RFC 8252 section 8.3 recommends
+CLIENT_LOGIN_CALLBACK_HOST: Final[str] = "127.0.0.1"
+CLIENT_LOGIN_CALLBACK_PATH: Final[str] = "/callback"
+# A PKCE S256 challenge is the base64url of a SHA-256 digest without padding, which is always 43 characters
+_CLIENT_LOGIN_CHALLENGE: Final = re.compile(r"[A-Za-z0-9_-]{43}")
+_CLIENT_LOGIN_STATE: Final = re.compile(r"[A-Za-z0-9_-]{16,128}")
 
 type ADD_TOKEN = Literal["add_token"]
 type DELETE_TOKEN = Literal["delete_token"]
@@ -43,6 +54,27 @@ class AddTokenForm(form.Form):
         return value
 
 
+class ClientLoginForm(form.Form):
+    port: form.Int = form.label("Port", widget=form.Widget.HIDDEN)
+    state: str = form.label("State", widget=form.Widget.HIDDEN)
+    challenge: str = form.label("Challenge", widget=form.Widget.HIDDEN)
+
+    @pydantic.field_validator("port", mode="after")
+    @classmethod
+    def validate_port(cls, value: int) -> int:
+        return client_login_port(value)
+
+    @pydantic.field_validator("state", mode="after")
+    @classmethod
+    def validate_state(cls, value: str) -> str:
+        return client_login_state(value)
+
+    @pydantic.field_validator("challenge", mode="after")
+    @classmethod
+    def validate_challenge(cls, value: str) -> str:
+        return client_login_challenge(value)
+
+
 class DeleteTokenForm(form.Form):
     variant: DELETE_TOKEN = form.value(DELETE_TOKEN)
     token_id: form.Int = form.label("Token ID", widget=form.Widget.HIDDEN)
@@ -56,3 +88,33 @@ type TokenForm = Annotated[
     AddTokenForm | DeleteTokenForm,
     form.DISCRIMINATOR,
 ]
+
+
+def client_login_callback_url(port: int, code: str, state: str) -> str:
+    """The address on the user's own computer that the browser takes the one-time code to."""
+    # Only the port comes from the request, so this cannot send the browser, or the code, to another host
+    query = urllib.parse.urlencode({"code": code, "state": client_login_state(state)})
+    return f"http://{CLIENT_LOGIN_CALLBACK_HOST}:{client_login_port(port)}{CLIENT_LOGIN_CALLBACK_PATH}?{query}"
+
+
+def client_login_challenge(value: str) -> str:
+    if not _CLIENT_LOGIN_CHALLENGE.fullmatch(value):
+        raise ValueError("Challenge must be a PKCE S256 challenge")
+    return value
+
+
+def client_login_pat_label(created: datetime.datetime) -> str:
+    return f"atr client login {created:%Y-%m-%d %H:%M} UTC"
+
+
+def client_login_port(value: int) -> int:
+    # Not a port that needs privileges to listen on
+    if not (1024 <= value <= 65535):
+        raise ValueError("Port must be between 1024 and 65535")
+    return value
+
+
+def client_login_state(value: str) -> str:
+    if not _CLIENT_LOGIN_STATE.fullmatch(value):
+        raise ValueError("State must be 16 to 128 letters, digits, hyphens or underscores")
+    return value

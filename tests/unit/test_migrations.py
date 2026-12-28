@@ -153,6 +153,9 @@ _ROWS = {
     "0165": (
         "INSERT INTO banner (markdown, asf_uid, set_at, level) VALUES ('test', 'u', '2026-01-01 00:00:00', 'SUCCESS')",
     ),
+    "0166": (
+        "INSERT INTO clientlogin (code_hash, asf_uid, challenge, created, expires) VALUES ('hash', 'u', 'c', 0, 0)",
+    ),
 }
 
 _INSERT_COMMITTEE = (

@@ -193,10 +193,75 @@ properties:
   System tokens tab
 * **Purpose**: PATs are used solely to obtain JWTs; they cannot be used directly for API access
 
-Only authenticated committers (signed in via ASF OAuth) can create PATs. Each user can have multiple
-active PATs.
+Only authenticated committers (signed in via ASF OAuth) can create PATs, either on the `/tokens` page
+or by approving a [sign in by the command line client](#signing-in-from-the-command-line-client).
+Each user can have multiple active PATs.
 
 PATs are rejected if the user who created them has been banned in or removed from LDAP.
+
+### Signing in from the command line client
+
+The `atr login` command of the [client](client-guide) gets a PAT without the user copying one from
+the `/tokens` page. The user signs in to ATR in their browser, with ASF OAuth as usual, and approves.
+ATR never sees the client and the browser as one party, so the exchange is built like the OAuth
+authorization code flow for native apps ([RFC 8252](https://datatracker.ietf.org/doc/html/rfc8252))
+with PKCE ([RFC 7636](https://datatracker.ietf.org/doc/html/rfc7636)):
+
+1. The client makes a random `state` and a random PKCE verifier, and listens on a port of the
+   loopback address `127.0.0.1` that the operating system chooses
+2. The client opens `/tokens/client` in the browser, with the port, the `state`, and the S256
+   challenge of the verifier in the query string. None of these is a secret
+3. The page requires a web session, so a user who is not signed in goes through ASF OAuth first. It
+   names the account and the port, and asks the user to approve
+4. When the user approves, ATR stores the hash of a new one-time code with the user's ASF UID and
+   the challenge, and sends the browser to `http://127.0.0.1:<port>/callback` with the code and the
+   `state`
+5. The client checks the `state`, and POSTs the code and the verifier to `/api/client/login`
+6. ATR deletes the stored code, checks its expiry and that the verifier matches the challenge, checks
+   that the account is still active in LDAP, and then creates a PAT and issues a JWT from it. The
+   response has both
+
+```text
+POST /api/client/login
+Content-Type: application/json
+
+{"code": "one_time_code", "verifier": "pkce_verifier"}
+```
+
+```json
+{"asfuid": "username", "pat": "pat_token_value", "jwt": "jwt_token_value", "expires": 1713547200}
+```
+
+The PAT is an ordinary user PAT, labelled `atr client login` with the time it was made. Everything
+in [Personal Access Tokens](#personal-access-tokens-pats) applies to it, including the email that
+ATR sends its owner when it is created, so a sign in that the user did not make does not go
+unnoticed. The JWT is an ordinary JWT issued from that PAT.
+
+The flow has the following properties:
+
+* **Approval cannot be forged**: showing the page changes nothing. The approval is a `POST` from
+  that page, which is subject to the CSRF check and the Fetch Metadata check described in
+  [Browser security requirements](#browser-security-requirements)
+* **The code only goes to the user's own computer**: ATR builds the address it sends the browser to
+  from the fixed host `127.0.0.1` and the fixed path `/callback`. Only the port comes from the
+  request, and it must be a number from 1024 to 65535
+* **The code is useless without the verifier**: the code passes through the browser and its history,
+  but the exchange also needs the verifier, which never leaves the client process. A program that
+  sees the code, or a link that was made to trick the user into approving, gets nothing from it
+* **One attempt, briefly**: a code is valid for two minutes. The exchange deletes it before checking
+  anything else, so it gets one attempt whether or not that attempt succeeds, and of two concurrent
+  attempts at most one can find it
+* **Stored as a hash**: ATR stores only the SHA3-256 of the code, as it does for a PAT. Codes that
+  were never exchanged are pruned by the maintenance task
+* **Nothing is created before the exchange**: approving creates only the code. The PAT is made when
+  the client redeems it, so an approval that is never completed leaves no credential behind
+* **Rate limited**: approvals are limited to `10` per hour for one user, and exchanges to `20` per
+  hour for one client address
+
+The page cannot tell whether the program listening on the port is the client. A user who approves a
+sign in that they did not start gives that program a PAT, in the same way as a user who pastes a
+PAT into the wrong program. The page therefore tells the user to approve only if they have just run
+`atr login` themselves.
 
 ### JSON Web Tokens (JWTs)
 
@@ -471,6 +536,8 @@ ASF OAuth (web login)
     │
     ├──▶ Web Session ──▶ Web Interface Access
     │
+    ├──▶ Client sign in approval ──▶ One-time code (2 min) ──▶ PAT (180 days), as below
+    │
     └──▶ PAT Creation ──▶ PAT (180 days)
                               │
                               └──▶ JWT Exchange ──▶ JWT (30 min)
@@ -485,7 +552,8 @@ ASF OAuth (web login)
 ```
 
 For web users, authentication happens once via ASF OAuth, and the session persists until logout or
-expiration. For API users, the flow is: obtain a PAT once (via the web interface), then exchange it
+expiration. For API users, the flow is: obtain a PAT once (via the web interface, or by approving a
+sign in by the command line client there), then exchange it
 for JWTs as needed (JWTs expire quickly, so this exchange happens frequently in long-running
 scripts). For automated uploads, the flow extends further: a GitHub Actions workflow authenticates
 via OIDC, registers a temporary SSH key, and uses it to upload artifacts via rsync.
@@ -647,9 +715,12 @@ Tokens must be protected by the user at all times:
   account authorisation, `trusted_jwt_for_dist` implements gating based on the service account
 * [`ldap.py`](/ref/atr/ldap.py) - Account deactivation handling and credential revocation
 * [`storage/writers/tokens.py`](/ref/atr/storage/writers/tokens.py) - Token creation, deletion, and
-  admin revocation
+  admin revocation; the one-time codes of client sign ins
+* [`get/tokens.py`](/ref/atr/get/tokens.py) - The approval page for a client sign in
 * [`post/tokens.py`](/ref/atr/post/tokens.py) - Tighter web limits for JWT issuance and token
-  management
+  management; approval of a client sign in
+* [`shared/tokens.py`](/ref/atr/shared/tokens.py) - Validation of client sign in requests, and the
+  loopback address that the code is sent to
 * [`ssh.py`](/ref/atr/ssh.py) - SSH server implementation, authentication, and rsync handling
 * [`storage/writers/ssh.py`](/ref/atr/storage/writers/ssh.py) - SSH key management and admin
   revocation
