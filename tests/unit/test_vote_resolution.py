@@ -816,7 +816,7 @@ async def test_resolve_page_allows_manual_continuation_when_thread_fetch_fails(
     )
 
     assert context["fetch_error"] == (
-        "ATR could not retrieve the archived vote thread from lists.apache.org, "
+        "ATR could not retrieve all of the vote emails from lists.apache.org, "
         "so automatic vote tabulation is unavailable. Please review the vote manually "
         "and continue below."
     )
@@ -1632,6 +1632,15 @@ def test_vote_pass_fail_allowed_returns_true_after_vote_end() -> None:
     """vote_pass_fail_allowed returns True when the end of the vote has elapsed."""
     task = _latest_vote_task_with_end(-24)
     assert interaction.vote_pass_fail_allowed(task) is True
+
+
+def test_vote_period_end_is_open_for_a_vote_without_a_duration() -> None:
+    fixed_task = _latest_vote_task_with_end(-24)
+    unlimited_task = _latest_vote_task_with_end(-24)
+    unlimited_task.task_args["vote_duration"] = 0
+
+    assert interaction.vote_period_end(fixed_task) == interaction.vote_end_get(fixed_task)
+    assert interaction.vote_period_end(unlimited_task) > interaction.vote_end_get(unlimited_task)
 
 
 @pytest.mark.parametrize(

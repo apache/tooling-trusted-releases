@@ -15,6 +15,7 @@
 # specific language governing permissions and limitations
 # under the License.
 
+import datetime
 import json
 
 import pytest
@@ -53,12 +54,63 @@ class FakeSession:
         return FakeResponse(self._payload)
 
 
+class FakeSearchSession(FakeSession):
+    def get(self, url: str):
+        return FakeResponse(self._payload["search" if ("/stats.lua?" in url) else "thread"])
+
+
 def test_thread_message_from_source_keeps_headers_of_undecodable_body() -> None:
     source = b"Subject: [RESULT] [VOTE] Example\r\nContent-Type: text/plain; charset=x-unknown\r\n\r\nPassed.\r\n"
 
     message = util._thread_message_from_source("mid", source)
 
     assert (message["subject"], message["body"]) == ("[RESULT] [VOTE] Example", "")
+
+
+@pytest.mark.asyncio
+async def test_thread_messages_adds_same_subject_messages_sent_in_the_period(monkeypatch: pytest.MonkeyPatch) -> None:
+    subject = "[VOTE] Release Example 1.0"
+    emails = [
+        _archived_email("before", 99, f"Re: {subject}"),
+        _archived_email("vote", 100, subject),
+        _archived_email("reply", 110, f"Re: {subject}"),
+        _archived_email("outside", 120, f"RE: AW:  {subject}"),
+        _archived_email("other-version", 130, f"Re: {subject}.1"),
+        _archived_email("other-prefix", 140, f"[CANCELLED] {subject}"),
+        _archived_email("last", 200, f"Re: {subject}"),
+        _archived_email("after", 201, f"Re: {subject}"),
+    ]
+
+    async def _fake_get_urls_as_completed(urls):
+        for email in emails:
+            url = f"https://lists.apache.org/api/email.json?id={email['mid']}"
+            if url in urls:
+                yield url, 200, json.dumps({"id": email["mid"], "epoch": email["epoch"]}).encode()
+
+    payload = {"thread": {"thread": emails[1] | {"children": [emails[2]]}}, "search": {"emails": emails}}
+    monkeypatch.setattr(util, "create_secure_session", lambda timeout=None, ipv4_only=False: FakeSearchSession(payload))
+    monkeypatch.setattr(util, "get_urls_as_completed", _fake_get_urls_as_completed)
+    period_end = datetime.datetime.fromtimestamp(200, datetime.UTC)
+
+    messages = [message async for _mid, message in util.thread_messages("threadid", strict=True, period_end=period_end)]
+
+    assert [(message["id"], message.get("outside_thread", False)) for message in messages] == [
+        ("vote", False),
+        ("reply", False),
+        ("outside", True),
+        ("last", True),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_thread_messages_raises_when_the_search_misses_the_vote_email(monkeypatch: pytest.MonkeyPatch) -> None:
+    vote_email = _archived_email("vote", 100, "[VOTE] Release Example 1.0")
+    payload = {"thread": {"thread": vote_email}, "search": {"emails": []}}
+    monkeypatch.setattr(util, "create_secure_session", lambda timeout=None, ipv4_only=False: FakeSearchSession(payload))
+    period_end = datetime.datetime.fromtimestamp(200, datetime.UTC)
+
+    with pytest.raises(util.FetchError, match="did not find the vote email"):
+        _messages = [message async for message in util.thread_messages("threadid", strict=True, period_end=period_end)]
 
 
 @pytest.mark.asyncio
@@ -157,3 +209,7 @@ async def test_thread_messages_skips_unparseable_source_when_strict(
     messages = [message async for message in util.thread_messages("threadid", strict=True, source=True)]
 
     assert [mid for mid, _message in messages] == ["ok"]
+
+
+def _archived_email(mid: str, epoch: int, subject: str) -> dict[str, object]:
+    return {"id": mid, "mid": mid, "epoch": epoch, "subject": subject, "list_raw": "<dev.example.apache.org>"}

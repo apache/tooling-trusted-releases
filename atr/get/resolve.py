@@ -53,6 +53,7 @@ class EmailContextRow:
     asf_uid_or_email: str
     link_url: str
     name: str
+    outside_thread: bool
     quotation: str
     status_label: str
     vote: str
@@ -459,6 +460,7 @@ def _email_context_rows(tabulated_votes: dict[str, models.tabulate.VoteEmail]) -
             asf_uid_or_email=vote_detail.asf_uid_or_email,
             link_url=f"https://lists.apache.org/thread/{vote_detail.asf_eid}",
             name=vote_detail.name,
+            outside_thread=vote_detail.outside_thread,
             quotation=vote_detail.quotation,
             status_label=_email_context_status_label(vote_detail.status),
             vote=_email_context_vote_label(vote_detail.vote),
@@ -571,7 +573,7 @@ async def _result_recipients_grid(
 def _tabulation_error(error: util.FetchError | ValueError) -> str:
     if isinstance(error, util.FetchError):
         return (
-            "ATR could not retrieve the archived vote thread from lists.apache.org, "
+            "ATR could not retrieve all of the vote emails from lists.apache.org, "
             "so automatic vote tabulation is unavailable. Please review the vote manually "
             "and continue below."
         )

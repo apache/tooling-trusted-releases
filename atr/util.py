@@ -66,6 +66,7 @@ import atr.log as log
 import atr.metadata as metadata
 import atr.models.cap as cap
 import atr.models.safe as safe
+import atr.models.schema as schema
 import atr.models.sql as sql
 import atr.models.validation as validation
 import atr.paths as paths
@@ -213,6 +214,7 @@ EXPECTED_DEFAULT_TLS_CIPHER_NAMES: Final[tuple[str, ...]] = (
     "DHE-RSA-AES128-SHA256",
 )
 _CONCERN_LABELS_MAX_LISTED: Final[int] = 5
+_REPLY_PREFIXES_PATTERN: Final[str] = r"(?i:(?:re|aw):\s*)*"
 _DOWNLOAD_PAGE_FORBIDDEN_HOSTS: Final[tuple[str, ...]] = ("dist.apache.org", "repository.apache.org")
 _DOWNLOAD_PAGE_MAX_SIZE: Final[int] = 1024 * 1024
 _DOWNLOAD_PAGE_MIRROR_SCRIPT: Final[re.Pattern[str]] = re.compile(
@@ -240,6 +242,21 @@ _PRIVATE_KEY_MARKERS: Final[tuple[str, ...]] = (
     f"-----BEGIN ED25519 {_PEM_PRIVATE} KEY-----",
 )
 _TREE_COMPARISON_CHUNK_SIZE: Final[int] = 4 * 1024 * 1024
+
+
+class ArchivedEmail(schema.Subset):
+    epoch: int
+    list_raw: str
+    mid: str
+    subject: str
+
+
+class ArchivedSearch(schema.Subset):
+    emails: list[ArchivedEmail]
+
+
+class ArchivedThread(schema.Subset):
+    thread: ArchivedEmail
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1804,6 +1821,7 @@ async def thread_messages(  # noqa: C901
     *,
     strict: bool = False,
     source: bool = False,
+    period_end: datetime.datetime | None = None,
 ) -> AsyncGenerator[tuple[str, dict[str, Any]]]:
     """Iterate over mailing list thread messages in chronological order."""
 
@@ -1827,6 +1845,12 @@ async def thread_messages(  # noqa: C901
 
     if not message_ids:
         return
+
+    outside_ids: set[str] = set()
+    if period_end is not None:
+        vote_email = ArchivedThread.model_validate(thread_data).thread
+        outside_ids = await _thread_messages_same_subject(vote_email, period_end) - message_ids
+        message_ids |= outside_ids
 
     url_to_mid: dict[str, str] = {}
     if source:
@@ -1869,6 +1893,8 @@ async def thread_messages(  # noqa: C901
 
     for msg_json in messages:
         msg_id = str(msg_json.get("id", ""))
+        if msg_id in outside_ids:
+            msg_json["outside_thread"] = True
         yield msg_id, msg_json
 
 
@@ -2409,6 +2435,37 @@ def _thread_message_from_source(mid: str, content: bytes) -> dict[str, Any]:
         "message-id": str(message.get("Message-ID", "")),
         "date": str(message.get("Date", "")),
         "received_spf": [str(value) for value in message.get_all("Received-SPF", [])],
+    }
+
+
+async def _thread_messages_same_subject(vote_email: ArchivedEmail, period_end: datetime.datetime) -> set[str]:
+    list_name, _, domain = vote_email.list_raw.strip("<>").partition(".")
+    subject = " ".join(vote_email.subject.split())
+    subject_re = re.compile(_REPLY_PREFIXES_PATTERN + re.escape(subject))
+    day = datetime.timedelta(days=1)
+    first_day = datetime.datetime.fromtimestamp(vote_email.epoch, datetime.UTC) - day
+    last_day = period_end + day
+    query = {
+        "list": list_name,
+        "domain": domain,
+        "d": f"dfr={first_day:%Y-%m-%d}|dto={last_day:%Y-%m-%d}",
+        "header_subject": '"' + subject.replace('"', " ") + '"',
+    }
+    url = f"https://lists.apache.org/api/stats.lua?{urllib.parse.urlencode(query)}"
+    try:
+        async with create_secure_session(timeout=LISTS_APACHE_TIMEOUT, ipv4_only=True) as session:
+            async with session.get(url) as resp:
+                resp.raise_for_status()
+                search = ArchivedSearch.model_validate(await resp.json(content_type=None))
+    except Exception as exc:
+        raise FetchError(f"Failed searching for replies to {vote_email.mid}: {exc}", url=url) from exc
+    if vote_email.mid not in {found.mid for found in search.emails}:
+        raise FetchError(f"Search for replies to {vote_email.mid} did not find the vote email", url=url)
+    return {
+        found.mid
+        for found in search.emails
+        if (vote_email.epoch < found.epoch <= period_end.timestamp())
+        and subject_re.fullmatch(" ".join(found.subject.split()))
     }
 
 

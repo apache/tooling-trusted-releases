@@ -4,6 +4,21 @@
 
 {%- block description -%}Resolve vote for a release.{%- endblock description -%}
 
+{% macro outside_thread_badge(vote) %}
+  {% if vote.outside_thread %}<div class="badge text-bg-warning d-block mt-1">Not in thread</div>{% endif %}
+{% endmacro %}
+
+{% macro outside_thread_notice(votes) %}
+  {% if votes|selectattr("outside_thread")|list %}
+    <div class="border rounded bg-warning-subtle p-3 mb-3">
+      <i class="bi bi-exclamation-triangle me-1"></i>
+      Votes marked "Not in thread" were not sent as replies in the vote email thread.
+      ATR found them because they were sent to the same list, with the same subject, during the voting period.
+      Check that each one is meant for this vote, especially if an earlier vote had the same subject.
+    </div>
+  {% endif %}
+{% endmacro %}
+
 {% block content %}
   <p>
     <a href="{{ as_url(get.vote.selected, project_key=release.project.key, version_key=release.version) }}"
@@ -137,12 +152,14 @@
                 <td class="atr-nowrap text-center">{{ vote_detail.status_label }}</td>
                 <td class="atr-nowrap text-center">
                   <a href="{{ vote_detail.link_url }}">Link</a>
+                  {{ outside_thread_badge(vote_detail) }}
                 </td>
                 <td>{{ vote_detail.quotation }}</td>
               </tr>
             {% endfor %}
           </tbody>
         </table>
+        {{ outside_thread_notice(email_context_votes) }}
         {% if email_context_summary %}
           <h3>Mailing list summary</h3>
           <table class="table table-striped">
@@ -249,6 +266,7 @@
               </td>
               <td class="atr-nowrap text-center">
                 <a href="https://lists.apache.org/thread/{{ vote_detail.asf_eid }}">Email</a>
+                {{ outside_thread_badge(vote_detail) }}
               </td>
               <td>{{ vote_detail.quotation }}</td>
               <td class="atr-nowrap">
@@ -283,6 +301,7 @@
           {% endfor %}
         </tbody>
       </table>
+      {{ outside_thread_notice(tabulated_votes.values()) }}
       {% if unlinked_addresses %}
         <div class="border rounded bg-info-subtle p-3 mb-3">
           <i class="bi bi-info-circle me-1"></i>

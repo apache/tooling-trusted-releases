@@ -14,6 +14,7 @@
 # KIND, either express or implied.  See the License for the
 # specific language governing permissions and limitations
 # under the License.
+import datetime
 import email.policy
 import email.utils
 import re
@@ -131,6 +132,7 @@ async def vote_details(
         identifications=identifications,
         interpretations={interpretation.asf_eid: interpretation.choice for interpretation in interpretations},
         ballot_choices=await interaction.ballot_email_choices(release.key),
+        period_end=interaction.vote_period_end(await interaction.release_current_vote_task(release)),
     )
     summary = vote_summary(tabulated_votes)
     min_hours = (await interaction.release_settings(release)).policy_min_hours
@@ -238,6 +240,7 @@ async def votes(  # noqa: C901
     identifications: dict[str, str] | None = None,
     interpretations: dict[str, sql.VoteChoice] | None = None,
     ballot_choices: dict[tuple[str, str], sql.VoteChoice] | None = None,
+    period_end: datetime.datetime | None = None,
 ) -> tuple[int | None, dict[str, models.tabulate.VoteEmail]]:
     """Tabulate votes."""
     excluded_message_ids_normalized = {
@@ -255,7 +258,7 @@ async def votes(  # noqa: C901
     start_unixtime = None
     message_count = 0
     _validate_thread_id(thread_id)
-    async for _archive_doc_id, msg in util.thread_messages(thread_id, strict=True, source=True):
+    async for _archive_doc_id, msg in util.thread_messages(thread_id, strict=True, source=True, period_end=period_end):
         message_count += 1
         if message_count > MAX_THREAD_MESSAGES:
             raise ValueError(f"Thread exceeds maximum of {MAX_THREAD_MESSAGES} messages")
@@ -321,6 +324,7 @@ async def votes(  # noqa: C901
             fraction=fraction,
             quotation=quotation,
             updated=updated,
+            outside_thread=msg.get("outside_thread", False),
         )
         tabulated_votes[asf_uid_or_email] = vote_email
     end = time.perf_counter_ns()

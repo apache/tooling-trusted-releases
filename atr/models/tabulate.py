@@ -50,6 +50,7 @@ class VoteEmail(schema.Strict):
     fraction: str | None = schema.default_example(None, "+0.5")
     quotation: str = schema.example("+1 (Binding)")
     updated: bool = schema.example(True)
+    outside_thread: bool = pydantic.Field(default=False, exclude=True)
 
     @pydantic.field_validator("status", mode="before")
     @classmethod

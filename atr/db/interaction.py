@@ -1727,6 +1727,14 @@ def vote_pass_fail_allowed(latest_vote_task: sql.Task | None) -> bool:
     return datetime.datetime.now(datetime.UTC) >= vote_end
 
 
+def vote_period_end(latest_vote_task: sql.Task | None) -> datetime.datetime | None:
+    if latest_vote_task is None:
+        return None
+    if latest_vote_task.task_args.get("vote_duration") == 0:
+        return datetime.datetime.now(datetime.UTC)
+    return vote_end_get(latest_vote_task)
+
+
 def vote_resolution_bypass(release: sql.Release, asf_uid: str | None) -> bool:
     conf = config.get()
     app_host = conf.APP_HOST.split(":", 1)[0]

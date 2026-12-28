@@ -16,6 +16,7 @@
 # under the License.
 
 import contextlib
+import datetime
 import time
 import unittest.mock as mock
 from collections.abc import AsyncIterator
@@ -316,7 +317,7 @@ def test_vote_resolution_body_votes_uses_ppmc_binding_label() -> None:
 @pytest.mark.asyncio
 async def test_votes_applies_identification_to_unlinked_senders_only(monkeypatch: pytest.MonkeyPatch) -> None:
     async def _thread_messages(
-        _thread_id: str, *, strict: bool = False, source: bool = False
+        _thread_id: str, *, strict: bool = False, source: bool = False, period_end: datetime.datetime | None = None
     ) -> AsyncIterator[tuple[str, dict[str, object]]]:
         for from_raw, mid, body in (
             ("Jane Doe <jane@example.com>", "jane-1", "-1\n"),
@@ -351,7 +352,7 @@ async def test_votes_applies_identification_to_unlinked_senders_only(monkeypatch
 @pytest.mark.asyncio
 async def test_votes_applies_interpretation_to_its_email_only(monkeypatch: pytest.MonkeyPatch) -> None:
     async def _thread_messages(
-        _thread_id: str, *, strict: bool = False, source: bool = False
+        _thread_id: str, *, strict: bool = False, source: bool = False, period_end: datetime.datetime | None = None
     ) -> AsyncIterator[tuple[str, dict[str, object]]]:
         for voter in ("one", "two"):
             message = _vote_message(
@@ -383,7 +384,7 @@ async def test_votes_applies_interpretation_to_its_email_only(monkeypatch: pytes
 @pytest.mark.asyncio
 async def test_votes_counts_only_the_given_binding_voters(monkeypatch: pytest.MonkeyPatch) -> None:
     async def _thread_messages(
-        _thread_id: str, *, strict: bool = False, source: bool = False
+        _thread_id: str, *, strict: bool = False, source: bool = False, period_end: datetime.datetime | None = None
     ) -> AsyncIterator[tuple[str, dict[str, object]]]:
         for voter in ("example.member", "example.staff"):
             message = _vote_message(
@@ -415,7 +416,7 @@ async def test_votes_counts_only_the_given_binding_voters(monkeypatch: pytest.Mo
 @pytest.mark.asyncio
 async def test_votes_does_not_treat_a_fractional_pmc_vote_as_binding(monkeypatch: pytest.MonkeyPatch) -> None:
     async def _thread_messages(
-        _thread_id: str, *, strict: bool = False, source: bool = False
+        _thread_id: str, *, strict: bool = False, source: bool = False, period_end: datetime.datetime | None = None
     ) -> AsyncIterator[tuple[str, dict[str, object]]]:
         for voter in ("one", "two", "three"):
             message = _vote_message(
@@ -471,7 +472,7 @@ async def test_votes_does_not_treat_a_fractional_pmc_vote_as_binding(monkeypatch
 @pytest.mark.asyncio
 async def test_votes_excludes_receipts_by_rfc_message_id_only(monkeypatch: pytest.MonkeyPatch) -> None:
     async def _thread_messages(
-        _thread_id: str, *, strict: bool = False, source: bool = False
+        _thread_id: str, *, strict: bool = False, source: bool = False, period_end: datetime.datetime | None = None
     ) -> AsyncIterator[tuple[str, dict[str, object]]]:
         del strict
         assert source is True
@@ -526,9 +527,35 @@ async def test_votes_excludes_receipts_by_rfc_message_id_only(monkeypatch: pytes
 
 
 @pytest.mark.asyncio
+async def test_votes_marks_a_vote_outside_the_thread_for_the_page_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def _thread_messages(
+        _thread_id: str, *, strict: bool = False, source: bool = False, period_end: datetime.datetime | None = None
+    ) -> AsyncIterator[tuple[str, dict[str, object]]]:
+        for voter, extra in (("example.voter1", {}), ("example.voter2", {"outside_thread": True})):
+            message = _vote_message(
+                from_raw=f"Example Voter <{voter}@apache.org>",
+                message_id=f"<{voter}@mail>",
+                archive_mid=voter,
+                epoch="1",
+            )
+            yield voter, message | extra
+
+    monkeypatch.setattr(tabulate.config, "is_dev_environment", lambda: False)
+    monkeypatch.setattr(
+        tabulate.cache, "email_uid_view_or_live", mock.AsyncMock(return_value=tabulate.cache.EmailUidLookup({}))
+    )
+    monkeypatch.setattr(tabulate.util, "thread_messages", _thread_messages)
+
+    _start_unixtime, tabulated_votes = await tabulate.votes(None, "0123456789abcdef0123456789abcdef")
+
+    assert [voter for voter, vote in tabulated_votes.items() if vote.outside_thread] == ["example.voter2"]
+    assert "outside_thread" not in tabulated_votes["example.voter2"].model_dump()
+
+
+@pytest.mark.asyncio
 async def test_votes_takes_the_vote_from_the_ballot_of_its_sender(monkeypatch: pytest.MonkeyPatch) -> None:
     async def _thread_messages(
-        _thread_id: str, *, strict: bool = False, source: bool = False
+        _thread_id: str, *, strict: bool = False, source: bool = False, period_end: datetime.datetime | None = None
     ) -> AsyncIterator[tuple[str, dict[str, object]]]:
         for voter in ("one", "two"):
             message = _vote_message(
