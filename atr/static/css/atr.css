@@ -444,15 +444,12 @@ span.warning {
     box-shadow: inset 0 0 0 10px #dc3545;
 }
 
-.warning-banner {
-    border: 2px solid #dc3545;
-    background: #ffcccc;
+.atr-site-banner {
     padding: 0.5rem;
     margin: 0 0 1rem;
-    border-radius: 4px;
 }
 
-.warning-banner > :last-child {
+.atr-site-banner > :last-child {
     margin-bottom: 0;
 }
 
@@ -662,11 +659,6 @@ a.atr-link-plain:focus-visible {
     border-color: #f5cdb0 !important;
 }
 
-.atr-cbm-deuteranopia .warning-banner {
-    border-color: #ee7733;
-    background: #fce5d3;
-}
-
 /* Protanopia (red-green): blue/orange palette, shifted */
 .atr-cbm-protanopia {
     --bs-success: #0077bb;
@@ -767,11 +759,6 @@ a.atr-link-plain:focus-visible {
     border-color: #f0c9a0 !important;
 }
 
-.atr-cbm-protanopia .warning-banner {
-    border-color: #cc6600;
-    background: #fae0c8;
-}
-
 /* Tritanopia (blue-yellow): red/cyan palette */
 .atr-cbm-tritanopia {
     --bs-success: #009988;
@@ -870,11 +857,6 @@ a.atr-link-plain:focus-visible {
 
 .atr-cbm-tritanopia .border-danger-subtle {
     border-color: #eab3c5 !important;
-}
-
-.atr-cbm-tritanopia .warning-banner {
-    border-color: #cc3366;
-    background: #f5d3df;
 }
 
 .atr-hide {

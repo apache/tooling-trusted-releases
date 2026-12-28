@@ -96,6 +96,20 @@ class ApprovalStatus(enum.StrEnum):
     FAILED = "failed"
 
 
+class BannerLevel(enum.StrEnum):
+    # What kind of message the site banner carries, which decides its colour
+    INFO = "info"
+    NEUTRAL = "neutral"
+    SUCCESS = "success"
+    WARNING = "warning"
+    DANGER = "danger"
+
+    @property
+    def alert_class(self) -> str:
+        # Bootstrap calls its grey "secondary", and names the other alerts as we do
+        return "alert-secondary" if (self is BannerLevel.NEUTRAL) else f"alert-{self.value}"
+
+
 class CheckResultStatus(enum.StrEnum):
     BLOCKER = "blocker"
     CONCERN = "concern"
@@ -749,6 +763,9 @@ class Banner(sqlmodel.SQLModel, table=True):
     set_at: datetime.datetime = sqlmodel.Field(
         default_factory=lambda: datetime.datetime.now(datetime.UTC),
         sa_column=sqlalchemy.Column(UTCDateTime, nullable=False),
+    )
+    level: BannerLevel = sqlmodel.Field(
+        default=BannerLevel.INFO, sa_column_kwargs={"server_default": BannerLevel.INFO.name}
     )
 
 
