@@ -185,6 +185,7 @@ async def selected_path(
         member_note_count=check_results.member_note_count,
         limit=query_args.limit,
         page=page,
+        checker_name=util.checker_display_name,
         format_file_size=util.format_file_size,
     )
 

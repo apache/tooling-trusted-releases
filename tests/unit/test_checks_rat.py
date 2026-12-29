@@ -51,6 +51,33 @@ def rat_available() -> tuple[bool, bool]:
     return (java_ok, jar_ok)
 
 
+@pytest.mark.parametrize(
+    ("excludes_source", "errors", "expected"),
+    [
+        ("archive", [], [("**/*.py in root/.rat-excludes", ["root/src/a.py"])]),
+        ("policy", [], [("**/*.py in the RAT excludes in the release policy", ["other/b.py", "root/src/a.py"])]),
+        ("url", [], [("**/*.py in the RAT excludes URL in the release policy", ["other/b.py", "root/src/a.py"])]),
+        ("none", [], []),
+        ("policy", ["RAT did not run"], []),
+    ],
+)
+def test_broad_exclude_findings_use_the_excludes_rat_was_given(
+    tmp_path: pathlib.Path, excludes_source: str, errors: list[str], expected: list[tuple[str, list[str]]]
+) -> None:
+    code = "def main():\n" + ("    print('hello')\n" * 20)
+    files = {"root/.rat-excludes": "# ours\n**/*.py\n", "root/src/a.py": code, "other/b.py": code}
+    for rel_path, content in files.items():
+        (tmp_path / rel_path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel_path).write_text(content)
+    result = checkdata.Rat(excludes_source=excludes_source, directory="root", errors=errors)
+    url_excludes = rat._UrlExcludes(url="https://example.invalid/excludes", content=b"**/*.py\n")
+
+    found = rat._broad_exclude_findings(safe.StatePath(tmp_path), result, ["**/*.py"], url_excludes)
+
+    assert [(f"{each.data['pattern']} in {each.data['set_in']}", each.data["files"]) for each in found] == expected
+    assert all((each.data["excludes_source"], each.data["directory"]) == (excludes_source, "root") for each in found)
+
+
 def test_check_includes_command(rat_available: tuple[bool, bool], tmp_path: pathlib.Path):
     _skip_if_unavailable(rat_available)
     cache_dir = _extract_test_archive(tmp_path, TEST_ARCHIVE)

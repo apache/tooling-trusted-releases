@@ -29,6 +29,8 @@ for the following:
 1. Correct hashing (`sql.TaskType.HASHING_CHECK`, `hashing.check`)
 1. Compliant license (`sql.TaskType.LICENSE_FILES`, `license.files`)
 1. Compliant license headers (`sql.TaskType.LICENSE_HEADERS`, `license.headers`)
+1. Third-party licenses (`sql.TaskType.LICENSE_THIRD_PARTY`, `license.third_party`)
+1. License check exclusions (`sql.TaskType.EXCLUSIONS_CHECK`, `exclusions.check`)
 1. File paths (`sql.TaskType.PATHS_CHECK`, `paths.check`)
 1. RAT results (`sql.TaskType.RAT_CHECK`, `rat.check`)
 1. Correct signature (`sql.TaskType.SIGNATURE_CHECK`, `signature.check`)

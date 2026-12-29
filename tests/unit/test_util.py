@@ -49,6 +49,18 @@ async def test_check_propagation_requires_every_server(monkeypatch: pytest.Monke
     assert [outcome.error for outcome in summary.missing] == ["192.0.2.2: HTTP 404"]
 
 
+@pytest.mark.parametrize(
+    ("checker", "name"),
+    [
+        ("atr.tasks.checks.license.headers", "License Headers"),
+        ("atr.tasks.checks.license.third_party", "Third Party Licenses"),
+        ("atr.tasks.checks.sbom.score", "SBOM Score"),
+    ],
+)
+def test_checker_display_name(checker: str, name: str):
+    assert util.checker_display_name(checker) == name
+
+
 def test_chmod_directories_does_not_follow_symlinks(tmp_path: pathlib.Path):
     outside = tmp_path / "outside"
     outside.mkdir(mode=0o700)
@@ -128,6 +140,23 @@ def test_chmod_files_sets_default_permissions(tmp_path: pathlib.Path):
 
     file_mode = stat.S_IMODE(test_file.stat().st_mode)
     assert file_mode == 0o444
+
+
+@pytest.mark.parametrize(
+    ("lines", "matches"),
+    [
+        (["**"], True),
+        (["/**"], True),
+        (["**/"], True),
+        (["**", "!**"], False),
+        (["!"], False),
+        (["\\"], False),
+        (["!", "*.py"], True),
+    ],
+)
+def test_create_path_matcher_accepts_patterns_gitignore_parser_raises_on(lines: list[str], matches: bool):
+    matcher = util.create_path_matcher(lines, None, pathlib.Path("/"))
+    assert matcher("/src/a.py") is matches
 
 
 async def test_create_hard_link_clone_reuses_existing_destination_directory(tmp_path: pathlib.Path):

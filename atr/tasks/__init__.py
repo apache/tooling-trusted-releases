@@ -45,6 +45,7 @@ import atr.tasks.catalog_site as catalog_site
 import atr.tasks.checks as checks
 import atr.tasks.checks.compare as compare
 import atr.tasks.checks.dist as dist
+import atr.tasks.checks.exclusions as exclusions
 import atr.tasks.checks.hashing as hashing
 import atr.tasks.checks.license as license
 import atr.tasks.checks.parity as parity
@@ -500,6 +501,8 @@ def resolve(task_type: sql.TaskType) -> Callable[..., Awaitable[results.Results 
             return dist.check
         case sql.TaskType.DOWNLOADS_CHECK:
             return downloads.check
+        case sql.TaskType.EXCLUSIONS_CHECK:
+            return exclusions.check
         case sql.TaskType.GATE_DECISION:
             return gha.gate_decision
         case sql.TaskType.HAS_SBOM:
@@ -518,6 +521,8 @@ def resolve(task_type: sql.TaskType) -> Callable[..., Awaitable[results.Results 
             return license.files
         case sql.TaskType.LICENSE_HEADERS:
             return license.headers
+        case sql.TaskType.LICENSE_THIRD_PARTY:
+            return license.third_party
         case sql.TaskType.MAINTENANCE:
             return maintenance.run
         case sql.TaskType.MESSAGE_SEND:
@@ -672,6 +677,16 @@ async def tar_gz_checks(
         await source.inputs(release.safe_project_key, release.safe_version_key, revision, rel_path=path),
         file=path,
     )
+    exclusions_args = await checks.resolve_extra_args(exclusions.INPUT_EXTRA_ARGS, release)
+    exclusions_ck = await checks.resolve_cache_key(
+        resolve(sql.TaskType.EXCLUSIONS_CHECK),
+        exclusions.CHECK_VERSION,
+        exclusions.INPUT_POLICY_KEYS,
+        release,
+        revision,
+        exclusions_args,
+        file=path,
+    )
     license_h_args = await checks.resolve_extra_args(license.INPUT_EXTRA_ARGS_HEADERS, release)
     license_h_ck = await checks.resolve_cache_key(
         resolve(sql.TaskType.LICENSE_HEADERS),
@@ -689,6 +704,16 @@ async def tar_gz_checks(
         release,
         revision,
         await checks.resolve_extra_args(license.INPUT_EXTRA_ARGS, release),
+        file=path,
+    )
+    license_t_args = await checks.resolve_extra_args(license.INPUT_EXTRA_ARGS_THIRD_PARTY, release)
+    license_t_ck = await checks.resolve_cache_key(
+        resolve(sql.TaskType.LICENSE_THIRD_PARTY),
+        license.CHECK_VERSION_THIRD_PARTY,
+        license.INPUT_POLICY_KEYS_THIRD_PARTY,
+        release,
+        revision,
+        license_t_args,
         file=path,
     )
     rat_ck = await checks.resolve_cache_key(
@@ -713,6 +738,15 @@ async def tar_gz_checks(
         queued(asf_uid, sql.TaskType.COMPARE_SOURCE_TREES, release, revision, path, check_cache_key=compare_ck),
         queued(
             asf_uid,
+            sql.TaskType.EXCLUSIONS_CHECK,
+            release,
+            revision,
+            path,
+            check_cache_key=exclusions_ck,
+            extra_args=exclusions_args,
+        ),
+        queued(
+            asf_uid,
             sql.TaskType.LICENSE_FILES,
             release,
             revision,
@@ -728,6 +762,15 @@ async def tar_gz_checks(
             path,
             check_cache_key=license_h_ck,
             extra_args=license_h_args,
+        ),
+        queued(
+            asf_uid,
+            sql.TaskType.LICENSE_THIRD_PARTY,
+            release,
+            revision,
+            path,
+            check_cache_key=license_t_ck,
+            extra_args=license_t_args,
         ),
         queued(asf_uid, sql.TaskType.RAT_CHECK, release, revision, path, check_cache_key=rat_ck),
         queued(asf_uid, sql.TaskType.TARGZ_STRUCTURE, release, revision, path, check_cache_key=targz_s_ck),
@@ -782,6 +825,16 @@ async def zip_checks(
         await source.inputs(release.safe_project_key, release.safe_version_key, revision, rel_path=path),
         file=path,
     )
+    exclusions_args = await checks.resolve_extra_args(exclusions.INPUT_EXTRA_ARGS, release)
+    exclusions_ck = await checks.resolve_cache_key(
+        resolve(sql.TaskType.EXCLUSIONS_CHECK),
+        exclusions.CHECK_VERSION,
+        exclusions.INPUT_POLICY_KEYS,
+        release,
+        revision,
+        exclusions_args,
+        file=path,
+    )
     license_h_args = await checks.resolve_extra_args(license.INPUT_EXTRA_ARGS_HEADERS, release)
     license_h_ck = await checks.resolve_cache_key(
         resolve(sql.TaskType.LICENSE_HEADERS),
@@ -799,6 +852,16 @@ async def zip_checks(
         release,
         revision,
         await checks.resolve_extra_args(license.INPUT_EXTRA_ARGS, release),
+        file=path,
+    )
+    license_t_args = await checks.resolve_extra_args(license.INPUT_EXTRA_ARGS_THIRD_PARTY, release)
+    license_t_ck = await checks.resolve_cache_key(
+        resolve(sql.TaskType.LICENSE_THIRD_PARTY),
+        license.CHECK_VERSION_THIRD_PARTY,
+        license.INPUT_POLICY_KEYS_THIRD_PARTY,
+        release,
+        revision,
+        license_t_args,
         file=path,
     )
     rat_ck = await checks.resolve_cache_key(
@@ -823,6 +886,15 @@ async def zip_checks(
         queued(asf_uid, sql.TaskType.COMPARE_SOURCE_TREES, release, revision, path, check_cache_key=compare_ck),
         queued(
             asf_uid,
+            sql.TaskType.EXCLUSIONS_CHECK,
+            release,
+            revision,
+            path,
+            check_cache_key=exclusions_ck,
+            extra_args=exclusions_args,
+        ),
+        queued(
+            asf_uid,
             sql.TaskType.LICENSE_FILES,
             release,
             revision,
@@ -838,6 +910,15 @@ async def zip_checks(
             path,
             check_cache_key=license_h_ck,
             extra_args=license_h_args,
+        ),
+        queued(
+            asf_uid,
+            sql.TaskType.LICENSE_THIRD_PARTY,
+            release,
+            revision,
+            path,
+            check_cache_key=license_t_ck,
+            extra_args=license_t_args,
         ),
         queued(asf_uid, sql.TaskType.RAT_CHECK, release, revision, path, check_cache_key=rat_ck),
         queued(asf_uid, sql.TaskType.ZIPFORMAT_STRUCTURE, release, revision, path, check_cache_key=zip_s_ck),

@@ -38,6 +38,7 @@ import atr.models.sql as sql
 import atr.rat_excludes as rat_excludes
 import atr.sandbox as sandbox
 import atr.tasks.checks as checks
+import atr.tasks.checks.exclusions as exclusions
 import atr.tasks.task as task
 import atr.util as util
 
@@ -79,7 +80,7 @@ INPUT_POLICY_KEYS: Final[list[str]] = ["license_check_mode", "source_excludes_ra
 # The resolver fetches the configured .rat-excludes URL and returns a hash of its contents, so a
 # change to the fetched file busts the cached result even though the URL string is unchanged
 INPUT_EXTRA_ARGS: Final[list[str]] = ["rat_excludes_hash", "rat_jar_name"]
-CHECK_VERSION: Final[str] = "9"
+CHECK_VERSION: Final[str] = "10"
 
 
 class RatError(RuntimeError):
@@ -156,6 +157,43 @@ async def _fetch_url_excludes(url: str) -> _UrlExcludes | None:
     return _UrlExcludes(url=url, content=content)
 
 
+def _broad_exclude_findings(
+    archive_dir: safe.StatePath,
+    result: checkdata.Rat,
+    policy_excludes: list[str],
+    url_excludes: _UrlExcludes | None,
+) -> list[exclusions.Finding]:
+    """The broad excludes given to RAT that leave out files it should check."""
+    if result.errors:
+        return []
+    # RAT is only given one list of excludes, and the result says which
+    directory = ""
+    if result.excludes_source == "archive":
+        # The scan root is the directory of the archive's own excludes file
+        directory = "" if (result.directory == ".") else result.directory
+        set_in = os.path.join(directory, _RAT_EXCLUDES_FILENAME)
+        with open(os.path.join(str(archive_dir), set_in), encoding="utf-8", errors="replace") as f:
+            lines = f.read().splitlines()
+    elif (result.excludes_source == "url") and (url_excludes is not None) and (url_excludes.content is not None):
+        set_in = "the RAT excludes URL in the release policy"
+        lines = url_excludes.content.decode("utf-8", errors="replace").splitlines()
+    elif result.excludes_source == "policy":
+        set_in = "the RAT excludes in the release policy"
+        lines = policy_excludes
+    else:
+        return []
+
+    patterns = [line.strip() for line in lines if line.strip() and (not line.lstrip().startswith("#"))]
+    broad = exclusions.broad_exclusions(
+        set_in, exclusions.RAT_CHECK, directory, patterns, exclusions.files_in(archive_dir)
+    )
+    # A result's exclusions page reads these to show the excludes RAT was given
+    given = {"excludes_source": result.excludes_source, "directory": result.directory}
+    return [
+        dataclasses.replace(found, data={**found.data, **given}) for found in exclusions.findings(archive_dir, broad)
+    ]
+
+
 def _build_rat_command(
     rat_jar_path: str,
     xml_output_path: str,
@@ -219,6 +257,10 @@ async def _check_core(
     )
 
     await _record_url_excludes(args, result, url_excludes)
+    await exclusions.record(
+        recorder,
+        await asyncio.to_thread(_broad_exclude_findings, archive_dir, result, policy_excludes, url_excludes),
+    )
 
     # Record individual file failures before the overall result
     for file in result.unknown_license_files:

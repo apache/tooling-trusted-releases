@@ -213,6 +213,8 @@ EXPECTED_DEFAULT_TLS_CIPHER_NAMES: Final[tuple[str, ...]] = (
     "DHE-RSA-AES256-SHA256",
     "DHE-RSA-AES128-SHA256",
 )
+# Checkers whose display name doesn't follow from their key
+_CHECKER_DISPLAY_NAMES: Final[dict[str, str]] = {"license.third_party": "Third Party Licenses"}
 _CONCERN_LABELS_MAX_LISTED: Final[int] = 5
 _REPLY_PREFIXES_PATTERN: Final[str] = r"(?i:(?:re|aw):\s*)*"
 _DOWNLOAD_PAGE_FORBIDDEN_HOSTS: Final[tuple[str, ...]] = ("dist.apache.org", "repository.apache.org")
@@ -767,7 +769,10 @@ async def check_propagation(
 
 
 def checker_display_name(checker: str) -> str:
-    return checker.removeprefix("atr.tasks.checks.").replace("_", " ").replace(".", " ").title().replace("Sbom", "SBOM")
+    name = checker.removeprefix("atr.tasks.checks.")
+    if name in _CHECKER_DISPLAY_NAMES:
+        return _CHECKER_DISPLAY_NAMES[name]
+    return name.replace("_", " ").replace(".", " ").title().replace("Sbom", "SBOM")
 
 
 def chmod_directories(path: os.PathLike, permissions: int = DIRECTORY_PERMISSIONS) -> None:
@@ -939,7 +944,14 @@ def create_path_matcher(
     rules = []
     negation = False
     for line_no, line in enumerate(lines, start=1):
-        rule = gitignore_parser.rule_from_pattern(line.rstrip("\n"), base_path=base_dir, source=(full_path, line_no))
+        # gitignore_parser raises on a pattern of asterisks alone, such as **, which matches
+        # everything as * does
+        pattern = re.sub(r"^(!?)/?\*{2,}/?$", r"\1*", line.rstrip("\n"))
+        try:
+            rule = gitignore_parser.rule_from_pattern(pattern, base_path=base_dir, source=(full_path, line_no))
+        except IndexError:
+            # It also raises on a line with no pattern in it, such as a lone "!", which matches nothing
+            continue
         if rule:
             rules.append(rule)
             if rule.negation:

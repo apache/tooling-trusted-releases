@@ -16,6 +16,7 @@
 # under the License.
 
 import asyncio
+import dataclasses
 import difflib
 import hashlib
 import os
@@ -101,6 +102,8 @@ INCLUDED_PATTERNS: Final[list[str]] = [
     r"\.(pl|pm|t)$",  # Perl
     r"\.(bat|cmd)$",
     r"\.dtd$",
+    r"\.vue$",  # Vue
+    r"\.(less|scss)$",  # Stylesheets
 ]
 
 # Release policy fields which this check relies on - used for result caching
@@ -108,7 +111,10 @@ INPUT_POLICY_KEYS: Final[list[str]] = ["license_check_mode", "source_excludes_li
 INPUT_EXTRA_ARGS: Final[list[str]] = ["is_podling"]
 INPUT_EXTRA_ARGS_HEADERS: Final[list[str]] = ["committee_key"]
 CHECK_VERSION_FILES: Final[str] = "10"
-CHECK_VERSION_HEADERS: Final[str] = "9"
+CHECK_VERSION_HEADERS: Final[str] = "11"
+INPUT_POLICY_KEYS_THIRD_PARTY: Final[list[str]] = []
+INPUT_EXTRA_ARGS_THIRD_PARTY: Final[list[str]] = ["committee_key", "project_key"]
+CHECK_VERSION_THIRD_PARTY: Final[str] = "4"
 
 _LICENSE_FILENAMES: Final[frozenset[str]] = frozenset({"LICENSE", "LICENSE.txt"})
 _NOTICE_FILENAMES: Final[frozenset[str]] = frozenset({"NOTICE", "NOTICE.txt"})
@@ -117,6 +123,114 @@ _APACHE_LICENSE_URLS: Final[dict[str, str]] = {
     "https://www.apache.org/licenses/": "http://www.apache.org/licenses/",
     "https://www.apache.org/licenses/LICENSE-2.0": "http://www.apache.org/licenses/LICENSE-2.0",
 }
+
+# Third-party licenses check
+
+_ADDRESS: Final[re.Pattern[str]] = re.compile(r"<[^>]*>|https?://\S+")
+_ASF_HEADER_START: Final[re.Pattern[str]] = re.compile(r"Licensed to the Apache Software Foundation", re.IGNORECASE)
+# A banner that a minifier or bundler keeps, or one that names a license
+_BANNER: Final[re.Pattern[str]] = re.compile(
+    r"/\*![^0-9]|@license\b|@preserve\b|\bnormalize\.css\b|\bBootstrap v\d|\bFont Awesome\b|"
+    r"\bMIT Licen[sc]e\b|\bSIL OFL\b|\bBSD Licen[sc]e\b|\bby @\w+\b",
+    re.IGNORECASE,
+)
+# What comes before a banner on its line when it is in a comment
+_BANNER_IN_COMMENT: Final[re.Pattern[str]] = re.compile(r"/\*|//|<!--|^\s*\*")
+_BANNER_SUFFIXES: Final[tuple[str, ...]] = (
+    ".cjs",
+    ".css",
+    ".htm",
+    ".html",
+    ".js",
+    ".jsx",
+    ".less",
+    ".mjs",
+    ".scss",
+    ".svg",
+    ".ts",
+    ".tsx",
+    ".vue",
+)
+# The start of a comment line in most languages, such as "//", " * ", "  ~ ", "%%", "rem" or "dnl"
+_COMMENT_OPENING: Final[re.Pattern[str]] = re.compile(
+    r"^(?:\s*@?(?:rem|dnl)\b)?[\s*#/;!>|.~%-]*(?:<!--)?\s*", re.IGNORECASE
+)
+_COPYRIGHT_BOILERPLATE: Final[re.Pattern[str]] = re.compile(r"copyright|\(c\)|©|all rights reserved", re.IGNORECASE)
+# A notice can be for a group of people and carry no year
+_COPYRIGHT_GROUP: Final[re.Pattern[str]] = re.compile(r"\b(?:authors|contributors)\b", re.IGNORECASE)
+# "copyright =" is more likely a property than a notice
+_COPYRIGHT_OPENING: Final[re.Pattern[str]] = re.compile(
+    r"(?:\(c\)|©)?\s*copyright\b(?!\s*=)|(?:\(c\)|©)\s*[0-9]{4}", re.IGNORECASE
+)
+# The start of a line of license text, such as "COPYRIGHT HOLDERS AND CONTRIBUTORS"
+_COPYRIGHT_LICENSE_TEXT: Final[re.Pattern[str]] = re.compile(
+    r"copyright\s+(?:holders?|owners?|notices?)\b", re.IGNORECASE
+)
+_COPYRIGHT_PLACEHOLDER: Final[re.Pattern[str]] = re.compile(
+    r"example\.(?:com|org|net)|\byour name\b|\bname of author\b|\[yyyy\]|\byyyy\b|<year>|\{year\}",
+    re.IGNORECASE,
+)
+# A year, or a range of years whose end can be cut short as in "2013-14"
+_COPYRIGHT_YEAR_OR_RANGE: Final[str] = r"[0-9]{4}(?:\s*[-\u2013]\s*(?:[0-9]{1,4}|present|now|today)\b)?"
+_COPYRIGHT_YEARS: Final[re.Pattern[str]] = re.compile(
+    rf"{_COPYRIGHT_YEAR_OR_RANGE}(?:\s*,\s*{_COPYRIGHT_YEAR_OR_RANGE})*", re.IGNORECASE
+)
+# Words that don't tell one copyright holder from another. The Apache License has plenty of its
+# own, such as "limited" and "systems", and every LICENSE file contains those
+_HOLDER_COMMON_WORDS: Final[frozenset[str]] = frozenset(
+    {
+        "and",
+        "author",
+        "authors",
+        "company",
+        "contributors",
+        "corp",
+        "corporation",
+        "foundation",
+        "gmbh",
+        "inc",
+        "llc",
+        "ltd",
+        "original",
+        "project",
+        "software",
+        "team",
+        "the",
+    }
+) | frozenset(re.findall(r"[a-z0-9]+", constants.APACHE_LICENSE_2_0.lower()))
+# License text kept in the tree isn't a file carrying someone else's notice
+_LEGAL_PATH: Final[re.Pattern[str]] = re.compile(
+    r"(^|/)(licen[sc]es?|licenses-binary|legal)/"
+    r"|(^|/)(licen[sc]e|notice|copying|disclaimer|third.?party)[^/]*$"
+    r"|-(licen[sc]e|notice)[^/]*\.txt$",
+    re.IGNORECASE,
+)
+# Parts of a project key too common to show that a copyright holder is the project itself
+_PROJECT_COMMON_WORDS: Final[frozenset[str]] = frozenset(
+    {
+        "client",
+        "common",
+        "commons",
+        "connector",
+        "core",
+        "incubator",
+        "java",
+        "node",
+        "parent",
+        "plugin",
+        "project",
+        "python",
+        "rust",
+        "server",
+        "site",
+        "tools",
+    }
+)
+_THIRD_PARTY_HEAD_LINES: Final[int] = 60
+_THIRD_PARTY_HEAD_SIZE: Final[int] = 8192
+_THIRD_PARTY_MAX_HOLDER_LENGTH: Final[int] = 120
+_THIRD_PARTY_MAX_LINE_LENGTH: Final[int] = 300
+_THIRD_PARTY_MAX_NOTICES_LISTED: Final[int] = 100
 
 # Types
 
@@ -156,9 +270,44 @@ class MemberSkippedResult(schema.Strict):
     reason: str
 
 
+class ThirdPartyData(schema.Strict):
+    files_checked: int = schema.default(0)
+    notices_found: int = schema.default(0)
+    notices_not_mentioned: int = schema.default(0)
+    # Each notice by name, with how many files it is on and how many of those have no mention
+    notices: list[dict[str, Any]] = schema.factory(list)
+
+
+@dataclasses.dataclass(frozen=True)
+class _LegalText:
+    # The words of the LICENSE and NOTICE in one directory, lower case with a space around each.
+    # Also the same without words common to most holders' names, and the paths they list
+    words: str
+    uncommon_words: str
+    paths: frozenset[str]
+
+
 type Result = ArtifactResult | MemberResult | MemberSkippedResult
 
 # Tasks
+
+
+def archive_files(archive_dir: safe.StatePath) -> Iterator[tuple[pathlib.Path, str]]:
+    """Each file in an extracted archive, with its path relative to the archive directory."""
+    for dirpath, dirnames, filenames in os.walk(archive_dir):
+        dirnames.sort()
+        for filename in sorted(filenames):
+            file_path = pathlib.Path(dirpath) / filename
+            # A name starting "._" is a metadata convention
+            if filename.startswith("._") or (not file_path.is_file()):
+                continue
+            yield file_path, str(file_path.relative_to(archive_dir))
+
+
+def committee_headers(args: checks.FunctionArguments) -> tuple[bytes, ...]:
+    """The headers accepted from the committee of the release being checked, as well as the standard ones."""
+    committee_key = args.extra_args.get("committee_key")
+    return COMMITTEE_LICENSE_HEADERS.get(committee_key, ()) if isinstance(committee_key, str) else ()
 
 
 async def files(args: checks.FunctionArguments) -> results.Results | None:
@@ -231,9 +380,30 @@ async def headers(args: checks.FunctionArguments) -> results.Results | None:
         excludes_source = "none"
 
     artifact_basename = os.path.basename(str(artifact_abs_path))
-    committee_key = args.extra_args.get("committee_key")
-    extra_headers = COMMITTEE_LICENSE_HEADERS.get(committee_key, ()) if isinstance(committee_key, str) else ()
+    extra_headers = committee_headers(args)
     return await _headers_core(recorder, archive_dir, artifact_basename, ignore_lines, excludes_source, extra_headers)
+
+
+def headers_is_source_file(file_path: pathlib.Path, rel_path: str) -> bool:
+    """Whether the lightweight check looks at a file: a source file by its name, or a script by its first line."""
+    return headers_should_check(rel_path) or _headers_check_core_logic_is_script(file_path)
+
+
+def headers_should_check(filepath: str) -> bool:
+    """Whether a file is a source file by its name."""
+    if filepath.endswith(constants.GENERATED_FILE_SUFFIXES):
+        return False
+
+    ext = _get_file_extension(filepath)
+    if ext is None:
+        return False
+
+    # Then check if the file matches any of our included patterns
+    for pattern in INCLUDED_PATTERNS:
+        if re.search(pattern, filepath, re.IGNORECASE):
+            return True
+
+    return False
 
 
 def headers_validate(content: bytes, _filename: str, extra_headers: tuple[bytes, ...] = ()) -> tuple[bool, str | None]:
@@ -273,6 +443,42 @@ def headers_validate(content: bytes, _filename: str, extra_headers: tuple[bytes,
         if any((b" " + header.lower() + b" ") in words for header in extra_headers):
             return True, None
     return False, "Could not find Apache License header"
+
+
+async def third_party(args: checks.FunctionArguments) -> results.Results | None:
+    """Check that LICENSE or NOTICE mentions the other notices on files with an Apache License header."""
+    recorder = await args.recorder(CHECK_VERSION_THIRD_PARTY)
+    if not (artifact_abs_path := await recorder.abs_path()):
+        return None
+    if not await recorder.primary_path_is_source():
+        return None
+
+    archive_dir = await checks.resolve_archive_dir(args)
+    if archive_dir is None:
+        raise task.CheckRetryableError(
+            "Extracted archive tree is not available",
+            {"rel_path": str(args.primary_rel_path)},
+        )
+
+    log.info(f"Checking third-party copyright for {artifact_abs_path} (rel: {args.primary_rel_path})")
+
+    try:
+        found = await asyncio.to_thread(
+            _third_party_check_core_logic, archive_dir, str(args.project_key), committee_headers(args)
+        )
+    except OSError as e:
+        raise task.CheckRetryableError("Error reading the extracted archive tree", {"error": str(e)}) from e
+
+    for result in found:
+        match result:
+            case ArtifactResult():
+                await _record_artifact(recorder, result)
+            case MemberResult():
+                await _record_member(recorder, result)
+            case MemberSkippedResult():
+                pass
+
+    return None
 
 
 def _files_check_binary(root_path: safe.StatePath) -> Iterator[Result]:
@@ -498,6 +704,7 @@ def _headers_check_core_logic(  # noqa: C901
 
     # log.info(f"Ignore lines: {ignore_lines}")
 
+    excluded: list[str] = []
     for dirpath, dirnames, filenames in os.walk(archive_dir):
         dirnames.sort()
         for filename in sorted(filenames):
@@ -513,6 +720,7 @@ def _headers_check_core_logic(  # noqa: C901
             # log.info(f"Checking {ignore_path} with matcher {matcher}")
             if matcher(ignore_path):
                 # log.info(f"Skipping {ignore_path} because it matches the ignore list")
+                excluded.append(rel_path)
                 continue
 
             match _headers_check_core_logic_process_file(file_path, rel_path, extra_headers):
@@ -533,6 +741,7 @@ def _headers_check_core_logic(  # noqa: C901
                 case MemberSkippedResult():
                     artifact_data.files_skipped += 1
 
+    yield from _headers_excludes_results(archive_dir, artifact_basename, ignore_lines, excluded)
     yield ArtifactResult(
         status=sql.CheckResultStatus.NOTE,
         message=f"Checked {util.plural(artifact_data.files_checked, 'file')},"
@@ -563,7 +772,7 @@ def _headers_check_core_logic_process_file(
         )
 
     # Check if we should verify this file, based on extension
-    if not (_headers_check_core_logic_should_check(rel_path) or _headers_check_core_logic_is_script(file_path)):
+    if not headers_is_source_file(file_path, rel_path):
         return MemberSkippedResult(
             path=rel_path,
             reason="Not a source file",
@@ -604,23 +813,6 @@ def _headers_check_core_logic_process_file(
         )
 
 
-def _headers_check_core_logic_should_check(filepath: str) -> bool:
-    """Determine whether a file should be checked for license headers."""
-    if filepath.endswith(constants.GENERATED_FILE_SUFFIXES):
-        return False
-
-    ext = _get_file_extension(filepath)
-    if ext is None:
-        return False
-
-    # Then check if the file matches any of our included patterns
-    for pattern in INCLUDED_PATTERNS:
-        if re.search(pattern, filepath, re.IGNORECASE):
-            return True
-
-    return False
-
-
 async def _headers_core(
     recorder: checks.Recorder,
     archive_dir: safe.StatePath,
@@ -630,9 +822,13 @@ async def _headers_core(
     extra_headers: tuple[bytes, ...] = (),
 ) -> None:
     try:
-        for result in await asyncio.to_thread(
-            _headers_check_core_logic, archive_dir, artifact_basename, ignore_lines, excludes_source, extra_headers
-        ):
+        # The core logic is a generator, so the thread has to run it to its end
+        results_list = await asyncio.to_thread(
+            lambda: list(
+                _headers_check_core_logic(archive_dir, artifact_basename, ignore_lines, excludes_source, extra_headers)
+            )
+        )
+        for result in results_list:
             match result:
                 case ArtifactResult():
                     await _record_artifact(recorder, result)
@@ -651,6 +847,34 @@ async def _headers_core(
         raise task.CheckRetryableError("Error reading the extracted archive tree", {"error": str(e)}) from e
 
     return None
+
+
+def _headers_excludes_results(
+    archive_dir: safe.StatePath, artifact_basename: str, ignore_lines: list[str], excluded: list[str]
+) -> Iterator[Result]:
+    """Report each broad exclude that leaves source files out of this check."""
+    # Imported here as the exclusions module imports this one
+    import atr.tasks.checks.exclusions as exclusions
+
+    reported: set[tuple[str, ...]] = set()
+    for line in ignore_lines:
+        pattern = line.strip()
+        if not exclusions.is_broad(pattern):
+            continue
+        matcher = util.create_path_matcher([line], pathlib.Path("/"), pathlib.Path("/"))
+        # Only the files which the whole list excluded, so that a later "!" rule is respected
+        covered = [rel_path for rel_path in excluded if matcher("/" + artifact_basename + "/" + rel_path)]
+        # Two patterns can cover the same files, such as *.py and **/*.py
+        if tuple(covered) in reported:
+            continue
+        reported.add(tuple(covered))
+        exclusion = exclusions.Exclusion(
+            "the lightweight excludes in the release policy", exclusions.LIGHTWEIGHT_CHECK, pattern, covered
+        )
+        finding = exclusions.finding(archive_dir, exclusion)
+        # This check only looks at source files, so excluding documents from it leaves nothing out
+        if (finding is not None) and (finding.status == sql.CheckResultStatus.CONCERN):
+            yield ArtifactResult(status=finding.status, message=finding.message, data=finding.data)
 
 
 def _license_results(
@@ -750,3 +974,235 @@ async def _record_member(recorder: checks.Recorder, result: MemberResult) -> Non
             await recorder.blocker(result.message, result.data, member_rel_path=result.path)
         case sql.CheckResultStatus.EXCEPTION:
             await recorder.exception(result.message, result.data, member_rel_path=result.path)
+
+
+def _third_party_banner(text: str, rel_path: str) -> str | None:
+    """The first banner below the Apache License header that mentions a license."""
+    if not rel_path.lower().endswith(_BANNER_SUFFIXES):
+        return None
+    if not (header := _ASF_HEADER_START.search(text)):
+        return None
+    # A banner can open on a line of its own, such as "/*!", and say what its license is further down
+    for banner in _BANNER.finditer(text, header.end()):
+        line_start = text.rfind("\n", 0, banner.start()) + 1
+        before = text[line_start : banner.start()]
+        # "MIT License" in a string in the code isn't a banner, so we want a comment
+        if not (banner.group().startswith("/*") or _BANNER_IN_COMMENT.search(before)):
+            continue
+        # Start where the comment opens, as code can come before it on the line
+        comment_start = before.rfind("/*")
+        start = banner.start() if (comment_start == -1) else (line_start + comment_start)
+        line = text[start : start + _THIRD_PARTY_MAX_LINE_LENGTH].split("\n")[0]
+        # In a minified file the code follows the banner on the same line
+        line = line.split("*/")[0]
+        if not re.search(r"licen[sc]e", line, re.IGNORECASE):
+            continue
+        # A banner that is also a copyright notice gets counted as one
+        if _third_party_copyright_holder(line) is not None:
+            continue
+        # The words of an address, such as "https" and "github", are in most LICENSE files
+        line = _ADDRESS.sub(" ", _COMMENT_OPENING.sub("", line))
+        return " ".join(line.split()).strip(" |")
+    return None
+
+
+def _third_party_check_core_logic(
+    archive_dir: safe.StatePath,
+    project_key: str,
+    extra_headers: tuple[bytes, ...] = (),
+) -> list[Result]:
+    """Find files with the Apache License header and a notice from someone else.
+
+    A notice is a copyright line or a banner that mentions a license. Its name is the copyright
+    holder or the text of the banner.
+    """
+    if not archive_dir.path.is_dir():
+        raise task.CheckRetryableError("Cache directory is not available", {"archive_dir": str(archive_dir)})
+
+    # Short parts of a project key, such as the "c" of xerces-c, say too little to go on
+    project_words = {word for word in _third_party_words(project_key) if len(word) > 3} - _PROJECT_COMMON_WORDS
+    # The text of each LICENSE and NOTICE by directory, as a module's own documents count for
+    # the files below it
+    document_text: dict[str, str] = {}
+    # The files each notice is on, by its name
+    notices: dict[str, list[str]] = {}
+    unreadable: list[Result] = []
+    files_checked = 0
+
+    for file_path, rel_path in archive_files(archive_dir):
+        try:
+            if file_path.name in (_LICENSE_FILENAMES | _NOTICE_FILENAMES):
+                directory = str(pathlib.PurePosixPath(rel_path).parent)
+                document_text[directory] = document_text.get(directory, "") + _third_party_document(file_path)
+                continue
+            text = _third_party_header_text(file_path, rel_path, extra_headers)
+        except OSError as e:
+            unreadable.append(
+                MemberResult(
+                    status=sql.CheckResultStatus.EXCEPTION,
+                    path=rel_path,
+                    message=f"Error processing file: {e!s}",
+                    data=None,
+                )
+            )
+            continue
+        if text is None:
+            continue
+        files_checked += 1
+        for name in _third_party_notice_names(text, rel_path, project_words):
+            notices.setdefault(name, []).append(rel_path)
+
+    documents = {directory: _third_party_legal_text(text) for directory, text in document_text.items()}
+    files_not_mentioned = {
+        name: _third_party_files_not_mentioned(name, files, documents) for name, files in notices.items()
+    }
+    # One result for each file with a notice that no LICENSE or NOTICE mentions
+    not_mentioned: list[Result] = [
+        MemberResult(
+            status=sql.CheckResultStatus.SUGGESTION,
+            path=rel_path,
+            message=f"ATR could not find a mention of the notice from {name} in LICENSE or NOTICE",
+            data={"notice": name},
+        )
+        for name, files in files_not_mentioned.items()
+        for rel_path in files
+    ]
+    return [*unreadable, *not_mentioned, _third_party_summary(files_checked, notices, files_not_mentioned)]
+
+
+def _third_party_copyright_holder(line: str) -> str | None:
+    """The holder in a copyright notice at the start of a comment line, or None for any other line."""
+    # A notice further into the line is more likely a string, markup or a property
+    notice = _COMMENT_OPENING.sub("", line[:_THIRD_PARTY_MAX_LINE_LENGTH]).strip()
+    notice = notice.removesuffix("-->").removesuffix("*/")
+    if not _COPYRIGHT_OPENING.match(notice):
+        return None
+    has_year = _COPYRIGHT_YEARS.search(notice) is not None
+    if not (has_year or _COPYRIGHT_GROUP.search(notice)):
+        return None
+    # License text mentions contributors too, but a real notice starting the same way has a year
+    if (not has_year) and _COPYRIGHT_LICENSE_TEXT.match(notice):
+        return None
+    if _COPYRIGHT_PLACEHOLDER.search(notice):
+        return None
+
+    holder = _COPYRIGHT_BOILERPLATE.sub(" ", notice)
+    holder = _COPYRIGHT_YEARS.sub(" ", holder)
+    holder = _ADDRESS.sub(" ", holder)
+    # A banner can have a copyright notice and a license on one line, with | between them
+    holder = holder.split("|")[0]
+    holder = " ".join(holder.split()).strip(" ,.-*/").removeprefix("by ")
+    return holder[:_THIRD_PARTY_MAX_HOLDER_LENGTH] or None
+
+
+def _third_party_document(file_path: pathlib.Path) -> str:
+    with open(file_path, "rb") as f:
+        return f.read(_MAX_LICENSE_NOTICE_SIZE).decode("utf-8", errors="replace") + "\n"
+
+
+def _third_party_files_not_mentioned(name: str, files: list[str], documents: dict[str, _LegalText]) -> list[str]:
+    """The files with a notice that no LICENSE or NOTICE above them mentions."""
+    mentioned_in = {directory for directory, document in documents.items() if _third_party_mentions(document, name)}
+    return [rel_path for rel_path in files if not _third_party_is_mentioned(rel_path, mentioned_in, documents)]
+
+
+def _third_party_header_text(file_path: pathlib.Path, rel_path: str, extra_headers: tuple[bytes, ...]) -> str | None:
+    """The top of a file that has the Apache License header, or None for any other file."""
+    # LicenseChecker.java is named like a license document, but it's a source file
+    if _LEGAL_PATH.search(rel_path) and (not headers_should_check(rel_path)):
+        return None
+    with open(file_path, "rb") as f:
+        content = f.read(_THIRD_PARTY_HEAD_SIZE)
+    if b"\0" in content:
+        return None
+    is_valid, _error = headers_validate(content, rel_path, extra_headers)
+    if not is_valid:
+        return None
+    lines = content.decode("utf-8", errors="replace").splitlines()
+    return "\n".join(lines[:_THIRD_PARTY_HEAD_LINES])
+
+
+def _third_party_is_mentioned(rel_path: str, mentioned_in: set[str], documents: dict[str, _LegalText]) -> bool:
+    """Whether a LICENSE or NOTICE above a file mentions its notice, or lists the file by its path."""
+    path = pathlib.PurePosixPath(rel_path)
+    for parent in path.parents:
+        directory = str(parent)
+        if directory in mentioned_in:
+            return True
+        # A LICENSE often lists the files an entry applies to, relative to its own directory
+        if (directory in documents) and (str(path.relative_to(parent)).lower() in documents[directory].paths):
+            return True
+    return False
+
+
+def _third_party_legal_text(text: str) -> _LegalText:
+    words = _third_party_words(text)
+    uncommon = [word for word in words if word not in _HOLDER_COMMON_WORDS]
+    # A path can have punctuation around it, such as brackets or the full stop that ends a sentence
+    paths = {word.lstrip("([<\"'`*").rstrip(")]>\"'`*.,;:").removeprefix("./") for word in text.lower().split()}
+    return _LegalText(
+        words=" " + " ".join(words) + " ",
+        uncommon_words=" " + " ".join(uncommon) + " ",
+        paths=frozenset(path for path in paths if "." in path or "/" in path),
+    )
+
+
+def _third_party_mentions(document: _LegalText, name: str) -> bool:
+    """Whether the LICENSE and NOTICE of a directory mention a notice by its name.
+
+    The name has to be there as a phrase, leaving common words out of both. So "Red Hat, Inc"
+    is mentioned by "Copyright Red Hat", and by "Red Hat Software", but not by "red tape, top
+    hat".
+    """
+    words = _third_party_words(name)
+    uncommon = [word for word in words if word not in _HOLDER_COMMON_WORDS]
+    if uncommon:
+        return f" {' '.join(uncommon)} " in document.uncommon_words
+    # A name made only of common words, such as "the original authors", should be there in full
+    return bool(words) and (f" {' '.join(words)} " in document.words)
+
+
+def _third_party_notice_names(text: str, rel_path: str, project_words: set[str]) -> list[str]:
+    """The names of the notices at the top of a file, leaving out the ASF and the project itself."""
+    found = [_third_party_copyright_holder(line) for line in text.splitlines()]
+    found.append(_third_party_banner(text, rel_path))
+    names: list[str] = []
+    for name in found:
+        if (name is None) or (name in names):
+            continue
+        words = set(_third_party_words(name))
+        if ("apache" in words) or (words & project_words):
+            continue
+        names.append(name)
+    return names
+
+
+def _third_party_summary(
+    files_checked: int, notices: dict[str, list[str]], files_not_mentioned: dict[str, list[str]]
+) -> ArtifactResult:
+    names_not_mentioned = [name for name, files in files_not_mentioned.items() if files]
+    listed = [
+        {"name": name, "files": len(files), "files_not_mentioned": len(files_not_mentioned[name])}
+        for name, files in notices.items()
+    ]
+    artifact_data = ThirdPartyData(
+        files_checked=files_checked,
+        notices_found=len(notices),
+        notices_not_mentioned=len(names_not_mentioned),
+        notices=listed[:_THIRD_PARTY_MAX_NOTICES_LISTED],
+    )
+    mentions = ""
+    if names_not_mentioned:
+        mentions = f", and could not find a mention of {len(names_not_mentioned)} in LICENSE or NOTICE"
+    elif notices:
+        mentions = ", every one mentioned in LICENSE or NOTICE"
+    return ArtifactResult(
+        status=sql.CheckResultStatus.NOTE,
+        message=f"Checked {util.plural(files_checked, 'file')} with the Apache License header,"
+        f" found {util.plural(len(notices), 'notice')} from others{mentions}",
+        data=artifact_data.model_dump(),
+    )
+
+
+def _third_party_words(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9]+", text.lower())

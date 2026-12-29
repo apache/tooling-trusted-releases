@@ -334,6 +334,7 @@ class TaskType(enum.StrEnum):
     DISTRIBUTION_WORKFLOW = "distribution_workflow"
     DIST_CHECK = "dist_check"
     DOWNLOADS_CHECK = "downloads_check"
+    EXCLUSIONS_CHECK = "exclusions_check"
     GATE_DECISION = "gate_decision"
     HAS_SBOM = "has_sbom"
     HASHING_CHECK = "hashing_check"
@@ -343,6 +344,7 @@ class TaskType(enum.StrEnum):
     KEYS_IMPORT_FILE = "keys_import_file"
     LICENSE_FILES = "license_files"
     LICENSE_HEADERS = "license_headers"
+    LICENSE_THIRD_PARTY = "license_third_party"
     MAINTENANCE = "maintenance"
     MESSAGE_SEND = "message_send"
     METADATA_UPDATE = "metadata_update"
@@ -398,6 +400,8 @@ class TaskType(enum.StrEnum):
                 return "Dist release check"
             case TaskType.DOWNLOADS_CHECK:
                 return "Download availability"
+            case TaskType.EXCLUSIONS_CHECK:
+                return "License check exclusions"
             case TaskType.GATE_DECISION:
                 return "Gate decision"
             case TaskType.HAS_SBOM:
@@ -416,6 +420,8 @@ class TaskType(enum.StrEnum):
                 return "License files"
             case TaskType.LICENSE_HEADERS:
                 return "License headers"
+            case TaskType.LICENSE_THIRD_PARTY:
+                return "Third-party licenses"
             case TaskType.MAINTENANCE:
                 return "Maintenance"
             case TaskType.MESSAGE_SEND:
