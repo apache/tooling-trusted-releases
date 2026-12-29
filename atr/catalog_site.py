@@ -81,8 +81,9 @@ _ENVIRONMENT: Final = jinja2.Environment(
     undefined=jinja2.StrictUndefined,
 )
 # The footer states the running ATR version, the same as the main site's footer.
-_ENVIRONMENT.globals["version"] = metadata.version
 _ENVIRONMENT.globals["commit"] = metadata.commit
+_ENVIRONMENT.globals["commit_date"] = metadata.commit_date
+_ENVIRONMENT.globals["branch"] = metadata.branch
 # The footer stamps the render time, so it's evaluated per page rather than at import.
 _ENVIRONMENT.globals["last_updated"] = lambda: datetime.datetime.now(datetime.UTC).strftime("%d %b %Y %H:%M UTC")
 # The site is static, so its links back into ATR have to be absolute. They follow the

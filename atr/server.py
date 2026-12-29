@@ -310,7 +310,9 @@ def _app_setup_context(app: base.QuartApp) -> None:
             "nav_pinned": nav_pinned,
             "admin": admin,
             "as_url": util.as_url,
+            "branch": metadata.branch,
             "commit": metadata.commit,
+            "commit_date": metadata.commit_date,
             "csrf_input_fn": lambda: form.csrf_input(),
             "current_user": current_user,
             "get": get,
@@ -328,7 +330,6 @@ def _app_setup_context(app: base.QuartApp) -> None:
             "topnav_user_projects": topnav_user_projects,
             "release_as_url": mapping.release_as_url,
             "user_notifications": user_notifications,
-            "version": metadata.version,
         }
 
 
