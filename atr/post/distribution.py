@@ -353,7 +353,7 @@ async def stage_repository_record(
     _distribution_stage_repository_record: Literal["distribution/stage/repository/record"],
     project_key: safe.ProjectKey,
     version_key: safe.VersionKey,
-    repository_form: shared.distribution.StagingRepositoryForm,
+    repository_form: shared.distribution.StagingRepositoryRecordForm,
 ) -> web.WerkzeugResponse:
     """
     URL: /distribution/stage/repository/record/<project_key>/<version_key>
@@ -390,6 +390,10 @@ async def stage_repository_selected(
     await session.prevent_confusing_ui_display(project_key)
     # Only someone who can work on the release may have ATR read a repository for it
     await session.release(project_key, version_key, phase=sql.ReleasePhase.RELEASE_CANDIDATE_DRAFT)
+    if not repository_form.urls:
+        return await _stage_repository_error(
+            session, project_key, version_key, shared.distribution.STAGING_REPOSITORY_MISSING
+        )
     found: list[distribution.StagedRepository] = []
     for url in dict.fromkeys(repository_form.urls):
         try:

@@ -92,6 +92,7 @@ CHECKS_HELD_MESSAGE: Final = (
     " third-party distributions until the release is published to SVN dist, as looking them up would"
     " reveal the version to those platforms."
 )
+STAGING_REPOSITORY_MISSING: Final = "Enter the address of a staging repository"
 STAGING_REPOSITORY_OPEN: Final = "The staging repository {url} is still open. Close it before recording it."
 CHECKSUM_HELP: Final = (
     "Optional. The algorithm, a colon and the hex digest, such as sha256:9f86d081... ATR"
@@ -266,11 +267,16 @@ class StagingRepositoryForm(form.Form):
         " more than one, put each on its own line.",
         widget=form.Widget.TEXTAREA,
         required=True,
+        rows=3,
     )
 
     @property
     def urls(self) -> list[str]:
         return [line.strip() for line in self.repositories.splitlines() if line.strip()]
+
+
+class StagingRepositoryRecordForm(StagingRepositoryForm):
+    repositories: str = form.label("Staging repository", widget=form.Widget.HIDDEN)
 
 
 class UnignoreForm(form.Form):

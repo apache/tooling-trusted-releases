@@ -152,8 +152,7 @@ async def stage_repository_page(
         htm.strong[f"{project_key}-{version_key}"],
         ". After the vote, ATR looks for those packages on Maven Central before the release can be announced.",
     ]
-    async with db.session() as data:
-        rows = await data.distribution(release_key=release.key).all()
+    rows = await _list_distributions(release)
     recorded = sorted({row.staging_repository for row in rows if row.staging_repository})
     if recorded:
         block.div(".alert.alert-info")[
@@ -161,20 +160,26 @@ async def stage_repository_page(
             htm.ul(".mb-1")[*[htm.li[htm.a(href=url)[url]] for url in recorded]],
             htm.p(".mb-0")["Recording again replaces the packages recorded from these."],
         ]
-    if found is not None:
-        _stage_repository_found(block, found)
-    route = (
-        post.distribution.stage_repository_selected if (found is None) else post.distribution.stage_repository_record
-    )
-    block.append(
-        await form.render(
+    project, version = str(project_key), str(version_key)
+    if found is None:
+        await form.render_block(
+            block,
             model_cls=shared.distribution.StagingRepositoryForm,
-            action=util.as_url(route, project_key=str(project_key), version_key=str(version_key)),
-            submit_label="Find packages" if (found is None) else "Record these packages",
-            cancel_url=util.as_url(list_get, project_key=str(project_key), version_key=str(version_key)),
-            defaults={"repositories": "\n".join(repository.url for repository in found)} if found else None,
+            submit_label="Find packages",
+            cancel_url=util.as_url(list_get, project_key=project, version_key=version),
         )
-    )
+    else:
+        await form.render_block(
+            block,
+            model_cls=shared.distribution.StagingRepositoryRecordForm,
+            action=util.as_url(post.distribution.stage_repository_record, project_key=project, version_key=version),
+            form_classes=".mb-4",
+            submit_label="Record these packages",
+            cancel_url=util.as_url(stage_repository, project_key=project, version_key=version),
+            defaults={"repositories": "\n".join(repository.url for repository in found)},
+            empty=True,
+        )
+        _stage_repository_found(block, found)
     return await template.blank(title, content=block.collect())
 
 

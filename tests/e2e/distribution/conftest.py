@@ -30,6 +30,7 @@ PROJECT_KEY: Final[str] = "test"
 VERSION_KEY: Final[str] = "0.1+e2e-distribution"
 LIST_URL: Final[str] = f"/distribution/list/{PROJECT_KEY}/{VERSION_KEY}"
 RECORD_URL: Final[str] = f"/distribution/stage/record/{PROJECT_KEY}/{VERSION_KEY}"
+REPOSITORY_URL: Final[str] = f"/distribution/stage/repository/{PROJECT_KEY}/{VERSION_KEY}"
 
 
 @pytest.fixture(scope="module")

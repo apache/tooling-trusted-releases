@@ -61,6 +61,14 @@ def test_stage_refuses_a_checksum_npm_does_not_publish(page_draft: Page) -> None
     assert [entry for entry in listed["distributions"] if entry["package"] == "e2e-refused"] == []
 
 
+def test_stage_repository_needs_an_address(page_draft: Page) -> None:
+    helpers.visit(page_draft, conftest.REPOSITORY_URL)
+    page_draft.get_by_role("button", name="Find packages").click()
+
+    expect(page_draft.get_by_text("Enter the address of a staging repository")).to_be_visible()
+    expect(page_draft.get_by_role("button", name="Find packages")).to_be_visible()
+
+
 def _jwt(page: Page) -> str:
     pat = page.request.get(f"{_BASE_URL}/test/pat").text().strip()
     created = _post(page, "/api/jwt/create", {"asfuid": "test", "pat": pat})

@@ -622,7 +622,7 @@ class ReleaseManager(CommitteeParticipant):
             raise storage.AccessError("A staging repository can only be recorded during compose", status=409)
         repositories = [await _staged_repository(url) for url in dict.fromkeys(urls)]
         if not repositories:
-            raise storage.AccessError("Enter the address of a staging repository", status=400)
+            raise storage.AccessError(distribution.STAGING_REPOSITORY_MISSING, status=400)
         rows = await self.__data.distribution(release_key=release.key).all()
         kept = {}
         for row in rows:
