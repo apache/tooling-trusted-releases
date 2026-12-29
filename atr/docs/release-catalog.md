@@ -45,6 +45,9 @@ The catalog follows the same structure as the rest of ATR, described in [Project
   archived releases.
 * A release page lists the release's artifacts with their downloads, and links to the release's vote
   thread where ATR knows it.
+* A check results page, linked from the release page where ATR has checked the release, lists what
+  the checks reported about each file. For a release voted on in ATR, these are the results from the
+  time of the vote. For any other release, ATR checked the files after they had been released.
 
 Podlings are grouped together on a single Incubator page, which lists current podlings and retired
 podlings separately. Projects that have retired to the Attic are displayed on a dedicated Attic
@@ -58,11 +61,13 @@ to it, which keeps the metrics page short.
 
 ## Machine readable data
 
-Each page in the catalog has a JSON counterpart, so that tools can consume the same data:
+Most pages in the catalog have a JSON counterpart, so that tools can consume the same data:
 
 * `artifacts.json`, on each release, is the release manifest. It lists the release's artifacts, with
   their download, signature, checksum, and SBOM URLs, and gives its [Package URLs](#package-urls).
-  The release page links to it as "Metadata".
+  The release page links to it as "Metadata". Where the release has a check results page, `checks_url`
+  links to it. This replaces the counts formerly in `checks`, both here and in the
+  `/api/catalog/project` API.
 * `cle.json`, on each project and on each release that has lifecycle events, is the ***Common
   Lifecycle Enumeration*** (***CLE***) document for that project or release. See
   [Lifecycle events](archiving-and-lifecycle#lifecycle-events).
@@ -156,8 +161,9 @@ them to committees.
 Directory layouts on the distribution servers vary a great deal between committees and over time, so
 this process is not perfect. A release may be attached to the wrong project, a project may be
 missing or split in two, or a version may have been read wrongly from a file name. Until a committee
-has reviewed its catalog, each of its pages carries a notice saying that the information was
-assembled by ATR from the distribution archives and has not yet been reviewed.
+has reviewed its catalog, each of its pages other than the check results carries a notice saying
+that the information was assembled by ATR from the distribution archives and has not yet been
+reviewed.
 
 ## Keeping the catalog up to date
 

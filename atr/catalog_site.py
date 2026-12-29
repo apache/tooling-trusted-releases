@@ -101,8 +101,6 @@ _ASSETS: Final[tuple[str, ...]] = (
     "webfonts/inter-v.woff2",
     "webfonts/inter-vi.woff2",
     "webfonts/jost-v.woff2",
-    "webfonts/bootstrap-icons.woff",
-    "webfonts/bootstrap-icons.woff2",
     "svg/atr_certified_badge.svg",
     "svg/atr_logo.svg",
     "svg/apache_incubator.svg",
@@ -123,11 +121,12 @@ _ASSETS: Final[tuple[str, ...]] = (
     "js/min/bootstrap.bundle.min.js",
 )
 
-# The icon stylesheet names its fonts by the app's /static path, so the site's copy is
-# written with them pointed at the fonts beside it.
-_ICON_STYLESHEET: Final = "css/bootstrap-icons.min.css"
-_ICON_FONTS_IN_APP: Final = "/static/webfonts/"
-_ICON_FONTS_IN_SITE: Final = "../webfonts/"
+_CHECKS_FILES_LISTED: Final = 100
+_RAT_CHECKER: Final = "atr.tasks.checks.rat.check"
+_RAT_TOTALS: Final[dict[str, str]] = {
+    "Unapproved license": "unapproved_licenses",
+    "Unknown license": "unknown_licenses",
+}
 
 _LIVE_PROJECT_STATUSES: Final[frozenset[sql.ProjectStatus]] = frozenset(
     {sql.ProjectStatus.ACTIVE, sql.ProjectStatus.STANDING}
@@ -705,6 +704,39 @@ def _categories(commas: str | None) -> list[str]:
     return [token for token in _comma_list(commas) if token not in _JUNK_CATEGORIES]
 
 
+def _checks_page(
+    project: sql.Project, version: api.CatalogVersion, root: str, check_results: Sequence[sql.CheckResult]
+) -> str:
+    return _render(
+        _ENVIRONMENT.get_template("checks.html"),
+        project=project,
+        release_version=version,
+        root=root,
+        first_result=check_results[0],
+        files=(
+            (path, _checks_rows(results))
+            for path, results in itertools.groupby(check_results, key=lambda result: result.primary_rel_path)
+        ),
+        checker_name=util.checker_display_name,
+    )
+
+
+def _checks_row_key(result: sql.CheckResult) -> tuple[str, sql.CheckResultStatus, str, bool]:
+    return result.checker, result.status, result.message, result.member_rel_path is None
+
+
+def _checks_rows(check_results: Iterable[sql.CheckResult]) -> Iterator[tuple[sql.CheckResult, list[str], int]]:
+    rat_data: dict[str, Any] = {}
+    for _, group in itertools.groupby(check_results, key=_checks_row_key):
+        alike = list(group)
+        first = alike[0]
+        if (first.checker == _RAT_CHECKER) and (first.member_rel_path is None):
+            rat_data |= first.data or {}
+        paths = [result.member_rel_path for result in alike if result.member_rel_path is not None]
+        found = rat_data.get(_RAT_TOTALS.get(first.message, ""), 0)
+        yield first, paths[:_CHECKS_FILES_LISTED], found if (found > _CHECKS_FILES_LISTED) else len(paths)
+
+
 def _comma_list(commas: str | None) -> list[str]:
     # ATR stores these comma-separated, sometimes with a space and sometimes without; the
     # feed carries them as lists
@@ -1188,9 +1220,6 @@ async def _write_assets(site_dir: safe.StatePath) -> None:
             await aiofiles.os.replace(temporary, destination)
         finally:
             await asyncio.to_thread(temporary.unlink, missing_ok=True)
-    async with aiofiles.open(_STATIC_DIR / _ICON_STYLESHEET, encoding="utf-8") as f:
-        icons = await f.read()
-    await _write(site_dir / "assets" / _ICON_STYLESHEET, icons.replace(_ICON_FONTS_IN_APP, _ICON_FONTS_IN_SITE))
 
 
 async def _write_attic_index(
@@ -1409,9 +1438,12 @@ async def _write_project(
     artifacts = await data.artifact(project_key=project.key, _release=True).all()
     project_cycles = await data.project_cycle(project_key=project.key).all()
     distributions = await data.distribution(project_key=project.key).all()
-    # Counted as the page is built, so a change to the project's ignores shows at the next rebuild
+    # Loaded as the page is built, so a change to the project's ignores shows at the next rebuild
     async with storage.read_as_general_public(None) as ragp:
-        check_totals = await ragp.checks.published_totals(catalog.checked_releases(artifacts))
+        check_results = {
+            release.version: await ragp.checks.published_results(release)
+            for release in catalog.checked_releases(artifacts)
+        }
     ballots = await interaction.published_ballots(data, catalog.voted_releases(artifacts))
     assembled = catalog.assemble(
         project.version_method,
@@ -1419,7 +1451,6 @@ async def _write_project(
         project_cycles,
         now,
         distributions=distributions,
-        check_totals=check_totals,
         ballots=ballots,
     )
     current = [v for v in assembled.versions if v.status == "released"]
@@ -1485,7 +1516,8 @@ async def _write_project(
     for version in assembled.versions:
         document = release_documents.get(str(version.version))
         snapshot = applicable_heatmap(heatmaps.get(str(version.version)), version)
-        await _write_release(project_dir, committee, project, version, f"{root}../", document, snapshot)
+        checked = check_results.get(str(version.version), [])
+        await _write_release(project_dir, committee, project, version, f"{root}../", document, snapshot, checked)
     await _write_htaccess(project_dir, _project_htaccess(project.key, assembled.versions))
     await _prune_directories(project_dir, {str(version.version) for version in assembled.versions})
     return releases
@@ -1523,12 +1555,16 @@ async def _write_release(
     root: str,
     cle_document: dict[str, Any] | None,
     heatmap: results.SBOMHeatmap | None = None,
+    check_results: Sequence[sql.CheckResult] = (),
 ) -> None:
     release_dir = project_dir / str(version.version)
     if cle_document is not None:
         await _write(release_dir / "cle.json", json.dumps(cle_document, indent=2, default=str))
         # The document is a sibling of artifacts.json, so the link is relative like the page's
         version = version.model_copy(update={"cle_url": "cle.json"})
+    if check_results:
+        await _write(release_dir / "checks.html", _checks_page(project, version, root, check_results))
+        version = version.model_copy(update={"checks_url": "checks.html"})
     if heatmap is not None:
         # Read only by the heatmap pages' scripts, so it is written without indentation
         await _write(release_dir / "heatmap.json", heatmap.model_dump_json())
@@ -1562,6 +1598,8 @@ async def _write_release(
     if heatmap is None:
         for name in ("heatmap.html", "heatmap.json", "heatmap-3d.html"):
             await asyncio.to_thread((release_dir / name).path.unlink, missing_ok=True)
+    if not check_results:
+        await asyncio.to_thread((release_dir / "checks.html").path.unlink, missing_ok=True)
 
 
 async def _write_root_index(

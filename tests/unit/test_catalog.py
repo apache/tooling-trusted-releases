@@ -15,14 +15,17 @@
 # specific language governing permissions and limitations
 # under the License.
 
-import collections
 import datetime
+import pathlib
 
+import pytest
+
+import atr.config as config
 import atr.constants as constants
 import atr.models.api as api
+import atr.models.safe as safe
 import atr.models.sql as sql
 import atr.shared.catalog as catalog
-import atr.storage.datatypes as datatypes
 
 _NOW = datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC)
 
@@ -97,7 +100,12 @@ def test_checked_releases_are_the_published_ones_whoever_published_them() -> Non
     assert catalog.checked_releases(artifacts) == [managed, seeded]
 
 
-def test_checks_are_carried_only_by_versions_with_totals() -> None:
+async def test_checks_url_is_set_only_where_the_checks_page_is_built(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    monkeypatch.setattr(catalog.paths, "get_catalog_site_dir", lambda: safe.StatePath(tmp_path))
+    (tmp_path / "cassandra/2.0.0").mkdir(parents=True)
+    (tmp_path / "cassandra/2.0.0/checks.html").touch()
     project = _project()
     checked = _release(project, "2.0.0", cycle_key="cassandra-default", released=_NOW)
     unchecked = _release(project, "1.0.0", cycle_key="cassandra-default", released=_NOW)
@@ -106,20 +114,14 @@ def test_checks_are_carried_only_by_versions_with_totals() -> None:
         _artifact(project, "2.0.0", "a-2.0.0.tar.gz", release=checked, managed=True),
         _artifact(project, "1.0.0", "a-1.0.0.tar.gz", release=unchecked, managed=True),
     ]
-    totals = {
-        checked.key: datatypes.PublishedChecks(
-            collections.Counter({sql.CheckResultStatus.NOTE: 12, sql.CheckResultStatus.SUGGESTION: 3})
-        )
+
+    urls = await catalog.checks_page_urls(catalog.checked_releases(artifacts))
+    assembled = catalog.assemble(sql.VersionMethod.SIMPLE, artifacts, [], _NOW, checks_urls=urls)
+
+    assert {str(v.version): v.checks_url for v in assembled.versions} == {
+        "2.0.0": f"{config.get().RELEASE_CATALOG_URL}cassandra/2.0.0/checks.html",
+        "1.0.0": None,
     }
-
-    assembled = catalog.assemble(sql.VersionMethod.SIMPLE, artifacts, [], _NOW, check_totals=totals)
-    versions = {str(v.version): v for v in assembled.versions}
-
-    checks = versions["2.0.0"].checks
-    assert checks is not None
-    assert (checks.notes, checks.suggestions, checks.concerns) == (12, 3, 0)
-    assert (checks.blockers, checks.exceptions) == (0, 0)
-    assert versions["1.0.0"].checks is None
 
 
 def test_cle_url_is_omitted_for_versions_without_a_backing_release() -> None:

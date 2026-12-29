@@ -1,0 +1,60 @@
+{% extends "catalog_site_base.html" %}
+
+{%- block title -%}Check results ~ {{ project.display_name }} {{ release_version.version }}{%- endblock title -%}
+
+{%- block description -%}Results of ATR's automated checks on {{ project.display_name }} {{ release_version.version }}.{%- endblock description -%}
+
+{% block content %}
+  {% set release_name = project.display_name ~ " " ~ release_version.version %}
+  <p class="mb-1"><a href="index.html" class="atr-back-link">&larr; {{ release_name }}</a></p>
+  <h1 class="mb-3">Check results for {{ release_name }}</h1>
+  <div class="alert alert-secondary" role="note">
+    {% if first_result.revision_number %}
+      These were the results of ATR's automated checks when {{ release_name }} was voted on. They have no bearing on the quality of the released product.
+    {% else %}
+      ATR ran these checks on {{ first_result.created.strftime("%d %b %Y") }}, after {{ release_name }} had been released, so they played no part in the vote. They describe the release files, such as their checksums and signatures, and have no bearing on the quality of the released product.
+    {% endif %}
+  </div>
+  <p class="text-muted small">
+    Results the project has chosen to ignore are left out.
+    {% if first_result.revision_number %}Counts in the messages still include them.{% endif %}
+  </p>
+  <div class="table-responsive">
+    <table class="table table-sm mt-3">
+      <thead>
+        <tr>
+          <th scope="col">Check</th>
+          <th scope="col">Result</th>
+          <th scope="col">Message</th>
+        </tr>
+      </thead>
+      {% for path, rows in files %}
+        <tbody>
+          <tr>
+            <th scope="rowgroup" colspan="3" class="pt-4 text-break">{{ path or "Whole release" }}</th>
+          </tr>
+          {% for result, listed, total in rows %}
+            <tr>
+              <th scope="row" class="fw-normal align-top pe-3">{{ checker_name(result.checker) }}</th>
+              <td class="atr-sans text-nowrap pe-3">{{ result.status.value | capitalize }}</td>
+              <td class="atr-sans text-break">
+                {{ result.message }}
+                {% if listed %}
+                  <details>
+                    <summary>
+                      {% if total > (listed | length) %}Showing {{ listed | length }} of{% endif %}
+                      {{ "{:,}".format(total) }} file{{ "" if (total == 1) else "s" }}
+                    </summary>
+                    <ul class="list-unstyled mb-0">
+                      {% for member_path in listed %}<li class="mb-1">{{ member_path }}</li>{% endfor %}
+                    </ul>
+                  </details>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      {% endfor %}
+    </table>
+  </div>
+{% endblock content %}

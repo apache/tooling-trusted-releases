@@ -16,8 +16,11 @@
 # under the License.
 
 import datetime
+import json
+import pathlib
 import re
 import unittest.mock as mock
+from typing import Any
 
 import strictyaml
 
@@ -55,6 +58,18 @@ def _artifact(
         signature_url=signature_url,
         checksum_url=checksum_url,
         sbom_url=sbom_url,
+    )
+
+
+def _check_result(primary_rel_path: str | None, revision_number: str | None, **fields: Any) -> sql.CheckResult:
+    defaults = {"checker": "atr.tasks.checks.license.files", "message": "<LICENSE> is valid", "data": None}
+    return sql.CheckResult(
+        release_key="x-1.0.0",
+        revision_number=revision_number,
+        primary_rel_path=primary_rel_path,
+        created=datetime.datetime(2026, 1, 2, tzinfo=datetime.UTC),
+        status=sql.CheckResultStatus.NOTE,
+        **(defaults | fields),
     )
 
 
@@ -105,6 +120,15 @@ def _version(artifacts: list[api.CatalogArtifact], version: str = "1.0.0") -> ap
     )
 
 
+async def _write_checks(directory: pathlib.Path, check_results: list[sql.CheckResult]) -> str:
+    committee, project = sql.Committee(key="x", name="X"), sql.Project(key="x", name="X")
+    await catalog_site._write_release(
+        safe.StatePath(directory), committee, project, _version([]), "../../", None, check_results=check_results
+    )
+    page = directory / "1.0.0/checks.html"
+    return page.read_text() if check_results else ""
+
+
 async def test_release_page_shows_date_and_svn_revision(tmp_path) -> None:
     version = _version([])
     version.released = datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC)
@@ -122,6 +146,55 @@ async def test_release_page_shows_date_and_svn_revision(tmp_path) -> None:
     # Pages are written without the templates' indentation or blank lines
     assert all(line and (line == line.strip()) for line in html.splitlines())
     assert "svn r123" in html
+
+
+async def test_checks_page_is_linked_while_there_are_results_and_removed_after(tmp_path) -> None:
+    html = await _write_checks(tmp_path, [_check_result(None, "00002"), _check_result("a&b.zip", "00002")])
+
+    assert "when X 1.0.0 was voted on" in html
+    assert "Whole release" in html
+    assert "a&amp;b.zip" in html
+    assert html.count("License Files") == html.count("&lt;LICENSE&gt; is valid") == 2
+    assert 'href="checks.html"' in (tmp_path / "1.0.0/index.html").read_text()
+    assert json.loads((tmp_path / "1.0.0/artifacts.json").read_text())["checks_url"] == "checks.html"
+
+    await _write_checks(tmp_path, [])
+
+    assert not (tmp_path / "1.0.0/checks.html").exists()
+    assert 'href="checks.html"' not in (tmp_path / "1.0.0/index.html").read_text()
+    assert json.loads((tmp_path / "1.0.0/artifacts.json").read_text())["checks_url"] is None
+
+
+async def test_checks_page_lists_files_inside_archives_and_says_when_there_were_more(tmp_path) -> None:
+    rat, headers = "atr.tasks.checks.rat.check", "atr.tasks.checks.license.headers"
+    summary = _check_result("a.zip", "00002", checker=rat, data={"unapproved_licenses": 5, "unknown_licenses": 2386})
+    check_results = [
+        *[_check_result("a.zip", "00002", checker=headers, member_rel_path=f"h{n:03}.py") for n in range(101)],
+        summary,
+        _check_result("a.zip", "00002", checker=rat, member_rel_path="r.py", message="Unapproved license"),
+        *[
+            _check_result("a.zip", "00002", checker=rat, member_rel_path=f"r{n:03}.py", message="Unknown license")
+            for n in range(100)
+        ],
+    ]
+
+    html = await _write_checks(tmp_path, check_results)
+
+    summaries = re.findall(r"<summary>(.*?)</summary>", html, re.DOTALL)
+    assert [" ".join(text.split()) for text in summaries] == [
+        "Showing 100 of 101 files",
+        "1 file",
+        "Showing 100 of 2,386 files",
+    ]
+    assert "h099.py</li>" in html
+    assert "h100.py" not in html
+
+
+async def test_checks_page_for_a_release_checked_on_dist_gives_the_date(tmp_path) -> None:
+    html = await _write_checks(tmp_path, [_check_result("a.zip", None)])
+
+    assert "ATR ran these checks on 02 Jan 2026, after X 1.0.0 had been released" in html
+    assert "was voted on" not in html
 
 
 def test_htaccess_maps_each_downloadable_artifact_by_its_file_name_qualifier() -> None:

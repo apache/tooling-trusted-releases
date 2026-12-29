@@ -244,9 +244,6 @@ async def catalog_project(
         distributions = await data.distribution(project_key=project.key).all()
         ballots = await interaction.published_ballots(data, catalog.voted_releases(artifacts))
 
-    async with storage.read_as_general_public(None) as ragp:
-        check_totals = await ragp.checks.published_totals(catalog.checked_releases(artifacts))
-
     atr_host = config.get().APP_HOST
     assembled = catalog.assemble(
         project.version_method,
@@ -255,7 +252,7 @@ async def catalog_project(
         datetime.datetime.now(datetime.UTC),
         atr_host=atr_host,
         distributions=distributions,
-        check_totals=check_totals,
+        checks_urls=await catalog.checks_page_urls(catalog.checked_releases(artifacts)),
         ballots=ballots,
     )
     return models.api.CatalogProjectResults(
