@@ -30,6 +30,7 @@ import atr.attestable as attestable
 import atr.blueprints.get as get
 import atr.db as db
 import atr.errors as errors
+import atr.get.keys as keys
 import atr.get.result as result
 import atr.hashes as hashes
 import atr.htm as htm
@@ -330,6 +331,14 @@ async def _signature_cells(
     return cells
 
 
+def _signature_fingerprint(fingerprint: str, certificate: sql.SigningCertificate | None) -> htm.Element:
+    contents: htpy.Node = fingerprint.upper()
+    if certificate is not None:
+        url = util.as_url(keys.details, fingerprint=certificate.fingerprint)
+        contents = htm.a(href=url, target="_blank", rel="noopener")[contents]
+    return htm.code(".text-break")[contents]
+
+
 def _signature_key_rows(
     fingerprint: str,
     signing_fingerprint: str | None,
@@ -337,9 +346,9 @@ def _signature_key_rows(
     committee: sql.Committee,
     uploaders: list[str],
 ) -> list[tuple[str, htpy.Node]]:
-    rows: list[tuple[str, htpy.Node]] = [("Fingerprint", htm.code(".text-break")[fingerprint.upper()])]
+    rows: list[tuple[str, htpy.Node]] = [("Fingerprint", _signature_fingerprint(fingerprint, certificate))]
     if signing_fingerprint and (signing_fingerprint != fingerprint):
-        rows.append(("Subkey used", htm.code(".text-break")[signing_fingerprint.upper()]))
+        rows.append(("Subkey used", _signature_fingerprint(signing_fingerprint, certificate)))
     if certificate is None:
         return [*rows, ("Committee keys, for reference", _signature_keys_link(committee))]
     owner = certificate.apache_uid

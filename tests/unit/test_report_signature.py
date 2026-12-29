@@ -20,6 +20,7 @@ from typing import Any, Final
 
 import pytest
 
+import atr.get.keys as keys
 import atr.get.report as report
 import atr.models.sql as sql
 
@@ -27,6 +28,12 @@ _COMMITTEE: Final = sql.Committee(key="example", name="Example")
 _KEYS_URL: Final = "https://downloads.apache.org/example/KEYS"
 _PRIMARY: Final = "a" * 40
 _SUBKEY: Final = "b" * 40
+_KEY_LINK: Final = f'<a href="/{keys.details.endpoint}/{_PRIMARY}" target="_blank" rel="noopener">'
+
+
+@pytest.fixture(autouse=True)
+def key_urls(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(report.util, "as_url", lambda view, fingerprint: f"/{view.endpoint}/{fingerprint}")
 
 
 def test_signature_note_names_the_owner_and_uploaders() -> None:
@@ -55,8 +62,9 @@ def test_signature_table_describes_the_key_which_signed(data: dict[str, Any], ke
     assert rows["Algorithm"] == algorithm
     assert rows["Name on key"] == "Example Signer &lt;signer@example.org&gt;"
     assert rows["Key owned by ASF UID"] == "example.signer, who also uploaded the file"
-    assert _PRIMARY.upper() in rows["Fingerprint"]
-    assert ("Subkey used" in rows) is algorithm.startswith("Ed25519")
+    assert rows["Fingerprint"] == f'<code class="text-break">{_KEY_LINK}{_PRIMARY.upper()}</a></code>'
+    subkey = f'<code class="text-break">{_KEY_LINK}{_SUBKEY.upper()}</a></code>'
+    assert rows.get("Subkey used") == (subkey if algorithm.startswith("Ed25519") else None)
     assert f'href="{_KEYS_URL}#:~:text={_PRIMARY.upper()}"' in rows["Get this key"]
 
 
@@ -82,7 +90,8 @@ def test_signature_table_without_the_certificate() -> None:
     data = {"fingerprint": _SUBKEY, "certificate_fingerprint": _PRIMARY, "debug_info": debug_info}
     rows = _rows(data, None, ["example.signer"])
     assert rows["Algorithm"] == "SHA-512 (key type not known)"
-    assert _SUBKEY.upper() in rows["Subkey used"]
+    assert rows["Fingerprint"] == f'<code class="text-break">{_PRIMARY.upper()}</code>'
+    assert rows["Subkey used"] == f'<code class="text-break">{_SUBKEY.upper()}</code>'
     assert f'href="{_KEYS_URL}"' in rows["Committee keys, for reference"]
 
 
