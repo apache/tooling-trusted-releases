@@ -710,7 +710,7 @@ def test_all(page: Page, credentials: Credentials, skip_slow: bool) -> None:
     tests["checks"] = [
         test_checks_01_hashing_sha512,
         test_checks_02_license_files,
-        test_checks_03_license_headers,
+        test_checks_03_rat,
         test_checks_04_paths,
         test_checks_05_signature,
         test_checks_06_targz,
@@ -801,13 +801,13 @@ def test_checks_02_license_files(page: Page, credentials: Credentials) -> None:
     logging.info("Missing-SBOM suggestion verified for the artifact")
 
 
-def test_checks_03_license_headers(page: Page, credentials: Credentials) -> None:
+def test_checks_03_rat(page: Page, credentials: Credentials) -> None:
     project_key = TEST_PROJECT
     version_key = "0.2"
     filename_targz = f"apache-{project_key}-{version_key}.tar.gz"
     report_file_path = f"/report/{project_key}/{version_key}/{filename_targz}"
 
-    logging.info(f"Starting License Headers check test for {filename_targz}")
+    logging.info(f"Starting Rat Check test for {filename_targz}")
 
     # Don't repeat the link test, just go straight there
     logging.info(f"Navigating to report page {report_file_path}")
@@ -816,14 +816,14 @@ def test_checks_03_license_headers(page: Page, credentials: Credentials) -> None
 
     ensure_note_results_are_visible(page, "primary")
 
-    logging.info("Verifying License Headers check status")
-    check_row_locator = page.locator("tr.atr-result-primary:has(th:has-text('License Headers'))")
+    logging.info("Verifying Rat Check status")
+    check_row_locator = page.locator("tr.atr-result-primary:has(th:has-text('Rat Check'))")
     expect(check_row_locator).to_be_visible()
-    logging.info("Located License Headers check row")
+    logging.info("Located Rat Check row")
 
     note_badge_locator = check_row_locator.locator("td span.badge.bg-success:text-is('Note')")
     expect(note_badge_locator).to_be_visible()
-    logging.info("License Headers check status verified as Note")
+    logging.info("Rat Check status verified as Note")
 
 
 def test_checks_04_paths(page: Page, credentials: Credentials) -> None:

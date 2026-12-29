@@ -260,9 +260,13 @@ class KeysMode(enum.StrEnum):
 
 
 class LicenseCheckMode(enum.StrEnum):
-    BOTH = "Both"
-    LIGHTWEIGHT = "Lightweight"
     RAT = "RAT"
+    LIGHTWEIGHT = "Lightweight"
+    PRE_CHECKED = "Pre-checked"
+
+    @classmethod
+    def _missing_(cls, value: object) -> "LicenseCheckMode | None":
+        return cls.RAT if (value == "Both") else None
 
 
 class NotificationLevel(enum.StrEnum):
@@ -1571,7 +1575,7 @@ Sincerely,
     @property
     def policy_license_check_mode(self) -> LicenseCheckMode:
         if (policy := self.release_policy) is None:
-            return LicenseCheckMode.BOTH
+            return LicenseCheckMode.RAT
         return policy.license_check_mode
 
     @property
@@ -2801,7 +2805,7 @@ class ReleasePolicy(sqlmodel.SQLModel, table=True):
     source_artifact_paths: list[str] = sqlmodel.Field(
         default_factory=list, sa_column=sqlalchemy.Column(sqlalchemy.JSON, nullable=False)
     )
-    license_check_mode: LicenseCheckMode = sqlmodel.Field(default=LicenseCheckMode.BOTH)
+    license_check_mode: LicenseCheckMode = sqlmodel.Field(default=LicenseCheckMode.RAT)
     source_excludes_lightweight: list[str] = sqlmodel.Field(
         default_factory=list, sa_column=sqlalchemy.Column(sqlalchemy.JSON, nullable=False)
     )

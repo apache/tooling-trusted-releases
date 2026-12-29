@@ -42,7 +42,7 @@ async def test_render_readonly() -> None:
         action="/projects/test?tab=compose",
         defaults={
             "project_key": "test",
-            "license_check_mode": "both",
+            "license_check_mode": "RAT",
             "source_excludes_lightweight": "vendored/**",
             "source_excludes_rat": "",
         },

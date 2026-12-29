@@ -15,6 +15,7 @@
 # specific language governing permissions and limitations
 # under the License.
 
+import json
 import pathlib
 
 import alembic.command as command
@@ -191,6 +192,25 @@ _DISTRIBUTION_STATUS_ROWS = (
         for package, pending in (("confirmed", 0), ("waiting", 1))
     ],
 )
+_LICENSE_CHECK_MODE_ROWS = (
+    _AUTOMATIC_RESOLUTION_ROWS[0],
+    _INSERT_PROJECT.format(key="example", committee="default", status="ACTIVE"),
+    *[
+        "INSERT INTO releasepolicy (id, license_check_mode, release_checklist, start_vote_template,"
+        " announce_release_template, binary_artifact_paths, source_artifact_paths, github_vote_workflow_path,"
+        f" github_finish_workflow_path) VALUES ({policy_id}, '{mode}', '', '', '', '[]', '[]', '[]', '[]')"
+        for policy_id, mode in ((1, "BOTH"), (2, "LIGHTWEIGHT"), (3, "RAT"))
+    ],
+    *[
+        "INSERT INTO cycleoverrides (project_key, cycle, settings, update_type)"
+        f" VALUES ('example', '{cycle}', '{settings}', 'MANUAL')"
+        for cycle, settings in (
+            ("1", '{"license_check_mode": "Both", "min_hours": 72}'),
+            ("2", '{"license_check_mode": "Lightweight"}'),
+            ("3", '{"min_hours": 72}'),
+        )
+    ],
+)
 _SECURITY_OPTIONS_ROWS = (
     "INSERT INTO committee (key, is_podling, committee_members, committers, release_managers, keys_mode)"
     " VALUES ('committee', 0, '[]', '[]', '[]', 'AUTOMATIC')",
@@ -330,6 +350,28 @@ def test_full_sync_projects_return_to_email_votes(tmp_path: pathlib.Path, monkey
             "SELECT p.key, rp.vote_mode FROM project AS p JOIN releasepolicy AS rp ON rp.id = p.release_policy_id"
         ).all()
     assert dict(tuple(row) for row in policies) == {"full": "EMAIL", "manual": "TRUSTED", "merge": "TRUSTED"}
+
+
+def test_license_check_mode_both_becomes_rat(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    alembic_config, engine = _alembic_setup(tmp_path, monkeypatch)
+    command.upgrade(alembic_config, "0165_2026.12.20_7babc859")
+    with engine.begin() as connection:
+        for statement in _LICENSE_CHECK_MODE_ROWS:
+            connection.exec_driver_sql(statement)
+
+    command.upgrade(alembic_config, "head")
+
+    with engine.connect() as connection:
+        modes = connection.exec_driver_sql("SELECT id, license_check_mode FROM releasepolicy").all()
+        settings = connection.exec_driver_sql("SELECT cycle, settings FROM cycleoverrides").all()
+        columns = {row[1]: row[4] for row in connection.exec_driver_sql("PRAGMA table_info(releasepolicy)")}
+    assert dict(tuple(row) for row in modes) == {1: "RAT", 2: "LIGHTWEIGHT", 3: "RAT"}
+    assert {cycle: json.loads(value) for cycle, value in settings} == {
+        "1": {"license_check_mode": "RAT", "min_hours": 72},
+        "2": {"license_check_mode": "Lightweight"},
+        "3": {"min_hours": 72},
+    }
+    assert columns["license_check_mode"] == "'RAT'"
 
 
 def test_security_options_take_the_compose_workflow_paths(

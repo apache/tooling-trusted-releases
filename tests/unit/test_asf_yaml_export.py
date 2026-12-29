@@ -62,7 +62,7 @@ class _FakeProject:
 class _FakePolicy:
     def __init__(self, **fields):
         defaults = {
-            "license_check_mode": sql.LicenseCheckMode.BOTH,
+            "license_check_mode": sql.LicenseCheckMode.RAT,
             "binary_artifact_paths": [],
             "source_artifact_paths": [],
             "source_excludes_lightweight": [],
@@ -240,7 +240,7 @@ def test_export_includes_set_policy_fields() -> None:
             sql.RecipientAction.ANNOUNCE: {"to": "announce@example.apache.org"},
         },
         release_policy=_FakePolicy(
-            license_check_mode=sql.LicenseCheckMode.RAT,
+            license_check_mode=sql.LicenseCheckMode.PRE_CHECKED,
             source_excludes_rat=["*.md"],
             file_tag_mappings={"docs": ["*.md"]},
             min_hours=48,
@@ -253,7 +253,7 @@ def test_export_includes_set_policy_fields() -> None:
 
     # strictyaml reads scalars back as strings, so ints and bools round-trip as text
     assert policy == {
-        "license_check_mode": "RAT",
+        "license_check_mode": "Pre-checked",
         "source_excludes_rat": ["*.md"],
         "file_tag_mappings": {"docs": ["*.md"]},
         "vote_recipients": {"to": "private@example.apache.org"},

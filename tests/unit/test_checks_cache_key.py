@@ -16,14 +16,19 @@
 # under the License.
 
 import pathlib
+import unittest.mock as mock
 
 import pytest
 
+import atr.attestable as attestable
+import atr.models.attestable
 import atr.models.safe as safe
 import atr.models.sql as sql
 import atr.paths as paths
+import atr.rat_excludes as rat_excludes
 import atr.tasks.checks as checks
 import atr.tasks.checks.paths
+import atr.tasks.checks.rat as rat
 
 
 async def test_embargoed_releases_do_not_share_check_results(
@@ -37,6 +42,38 @@ async def test_embargoed_releases_do_not_share_check_results(
     assert public_keys[0] == public_keys[1]
     assert public_keys[0] not in embargoed_keys
     assert embargoed_keys[0] != embargoed_keys[1]
+
+
+async def test_rat_excludes_url_is_fetched_only_in_rat_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    fetch = mock.AsyncMock(return_value=b"*.txt")
+    monkeypatch.setattr(rat_excludes, "fetch", fetch)
+
+    fetched = {}
+    for mode in sql.LicenseCheckMode:
+        policy = sql.ReleasePolicy(license_check_mode=mode, rat_excludes_url="https://www.apache.org/.rat-excludes")
+        release = sql.Release(key="one-1.0", project_key="one", version="1.0", release_policy=policy)
+        extra_args = await checks.resolve_extra_args(["rat_excludes_hash"], release)
+        fetched[mode.value] = bool(extra_args["rat_excludes_hash"])
+
+    assert fetched == {"RAT": True, "Lightweight": False, "Pre-checked": False}
+    assert fetch.await_count == 1
+
+
+async def test_snapshot_with_the_former_both_mode_reads_as_rat(monkeypatch: pytest.MonkeyPatch) -> None:
+    snapshot = atr.models.attestable.AttestableV2(policy={"license_check_mode": "Both"})
+    monkeypatch.setattr(attestable, "load", mock.AsyncMock(return_value=snapshot))
+
+    cache_key = await checks.resolve_cache_key(
+        rat.check,
+        rat.CHECK_VERSION,
+        rat.INPUT_POLICY_KEYS,
+        sql.Release(key="one-1.0", project_key="one", version="1.0"),
+        safe.RevisionNumber("00001"),
+        ignore_path=True,
+    )
+
+    assert cache_key is not None
+    assert cache_key["license_check_mode"] == sql.LicenseCheckMode.RAT
 
 
 async def _cache_key(project_key: str, *, expedited: bool) -> dict[str, object] | None:

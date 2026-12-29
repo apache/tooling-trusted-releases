@@ -801,7 +801,7 @@ def _asf_yaml_policy_extras(release_policy: sql.ReleasePolicy) -> dict[str, obje
         extras["auto_archive_prior_release"] = "true"
     if release_policy.file_tag_mappings:
         extras["file_tag_mappings"] = {tag: list(paths) for tag, paths in release_policy.file_tag_mappings.items()}
-    if release_policy.license_check_mode != sql.LicenseCheckMode.BOTH:
+    if release_policy.license_check_mode != sql.LicenseCheckMode.RAT:
         extras["license_check_mode"] = release_policy.license_check_mode.value
     if release_policy.min_hours is not None:
         extras["min_hours"] = str(release_policy.min_hours)

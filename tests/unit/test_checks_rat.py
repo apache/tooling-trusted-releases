@@ -82,7 +82,7 @@ def test_check_includes_excludes_source_policy(rat_available: tuple[bool, bool],
 async def test_check_raises_retryable_for_tooling_errors(tmp_path: pathlib.Path) -> None:
     recorder, args = await _rat_check_args(tmp_path, "apache-example-1.2.3-source.tar.gz")
     project = types.SimpleNamespace(
-        policy_license_check_mode=sql.LicenseCheckMode.BOTH,
+        policy_license_check_mode=sql.LicenseCheckMode.RAT,
         policy_source_excludes_rat=[],
         policy_rat_excludes_url="",
     )
@@ -106,7 +106,7 @@ async def test_check_raises_retryable_for_tooling_errors(tmp_path: pathlib.Path)
 async def test_check_records_concern_for_structural_errors(tmp_path: pathlib.Path) -> None:
     recorder, args = await _rat_check_args(tmp_path, "apache-example-1.2.3-source.tar.gz")
     project = types.SimpleNamespace(
-        policy_license_check_mode=sql.LicenseCheckMode.BOTH,
+        policy_license_check_mode=sql.LicenseCheckMode.RAT,
         policy_source_excludes_rat=[],
         policy_rat_excludes_url="",
     )
@@ -134,7 +134,7 @@ async def test_check_records_concern_for_structural_errors(tmp_path: pathlib.Pat
 async def test_check_routes_member_failures_to_concern_and_rollup_to_note(tmp_path: pathlib.Path) -> None:
     recorder, args = await _rat_check_args(tmp_path, "apache-example-1.2.3-source.tar.gz")
     project = types.SimpleNamespace(
-        policy_license_check_mode=sql.LicenseCheckMode.BOTH,
+        policy_license_check_mode=sql.LicenseCheckMode.RAT,
         policy_source_excludes_rat=[],
         policy_rat_excludes_url="",
     )
@@ -164,7 +164,7 @@ async def test_check_routes_member_failures_to_concern_and_rollup_to_note(tmp_pa
 async def test_check_uses_revision_policy_snapshot(tmp_path: pathlib.Path) -> None:
     recorder, args = await _rat_check_args(tmp_path, "apache-example-1.2.3-source.tar.gz")
     project = types.SimpleNamespace(
-        policy_license_check_mode=sql.LicenseCheckMode.BOTH, policy_source_excludes_rat=["*.py"]
+        policy_license_check_mode=sql.LicenseCheckMode.RAT, policy_source_excludes_rat=["*.py"]
     )
     snapshot = types.SimpleNamespace(policy={"source_excludes_rat": ["*.txt"]})
     synchronous = mock.Mock(return_value=checkdata.Rat(valid=True, message="All files have approved licenses"))

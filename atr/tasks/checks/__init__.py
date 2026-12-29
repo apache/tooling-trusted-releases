@@ -568,7 +568,9 @@ async def _resolve_project_key(release: sql.Release, rel_path: str | None = None
 
 async def _resolve_rat_excludes_hash(release: sql.Release, rel_path: str | None = None) -> str:
     policy = release.release_policy or (await interaction.release_settings(release)).release_policy
-    url = (policy.rat_excludes_url if (policy is not None) else "").strip()
+    if (policy is None) or (policy.license_check_mode != sql.LicenseCheckMode.RAT):
+        return ""
+    url = policy.rat_excludes_url.strip()
     if not url:
         return ""
     try:

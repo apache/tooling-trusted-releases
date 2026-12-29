@@ -107,7 +107,7 @@ INCLUDED_PATTERNS: Final[list[str]] = [
 INPUT_POLICY_KEYS: Final[list[str]] = ["license_check_mode", "source_excludes_lightweight"]
 INPUT_EXTRA_ARGS: Final[list[str]] = ["is_podling"]
 INPUT_EXTRA_ARGS_HEADERS: Final[list[str]] = ["committee_key"]
-CHECK_VERSION_FILES: Final[str] = "9"
+CHECK_VERSION_FILES: Final[str] = "10"
 CHECK_VERSION_HEADERS: Final[str] = "9"
 
 _LICENSE_FILENAMES: Final[frozenset[str]] = frozenset({"LICENSE", "LICENSE.txt"})
@@ -168,11 +168,6 @@ async def files(args: checks.FunctionArguments) -> results.Results | None:
         return None
 
     is_source = await recorder.primary_path_is_source()
-    if is_source:
-        settings = await recorder.settings()
-        if settings.policy_license_check_mode == sql.LicenseCheckMode.RAT:
-            return None
-
     is_podling = args.extra_args.get("is_podling", False)
 
     archive_dir = await checks.resolve_archive_dir(args)
@@ -209,7 +204,7 @@ async def headers(args: checks.FunctionArguments) -> results.Results | None:
     is_source = await recorder.primary_path_is_source()
     if is_source:
         settings = await recorder.settings()
-        if settings.policy_license_check_mode == sql.LicenseCheckMode.RAT:
+        if settings.policy_license_check_mode != sql.LicenseCheckMode.LIGHTWEIGHT:
             return None
 
     # if await recorder.check_cache(artifact_abs_path):

@@ -126,8 +126,7 @@ which are published in the [Release catalog](release-catalog#machine-readable-da
 
 The Compose tab controls how ATR checks the files in a candidate:
 
-* **Source artifact license checker.** Whether source artifacts are checked with the lightweight
-  license checks, with Apache RAT, or with both. Binary artifacts always get the lightweight checks.
+* **Source artifact license checker.** Whether license headers in source artifacts are checked with Apache RAT, which is the default, with the lightweight check, or not at all because your project has pre-checked them. The `LICENSE` and `NOTICE` files are always checked, and binary artifacts always get the lightweight checks.
 * **Lightweight source excludes** and **RAT source excludes.** Files to leave out of each license
   check.
 * **RAT excludes URL.** The URL of a `.rat-excludes` file that your project already maintains, which

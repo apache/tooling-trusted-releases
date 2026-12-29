@@ -16,11 +16,13 @@
 
 ## Check selection
 
-When you configure a release, you can choose which checks run on **source artifacts**:
+In your project's release policy, you can choose how license headers are checked in **source artifacts**:
 
-* **Lightweight only**: Run just the lightweight check.
-* **RAT only**: Run just the Apache RAT check.
-* **Both**: Run both (the default).
+* **RAT**: Run the Apache RAT check (the default).
+* **Lightweight**: Run the lightweight check.
+* **Pre-checked**: Run neither, because you check license headers before uploading.
+
+Whichever you choose, ATR checks the [`LICENSE` and `NOTICE` files](checks#license-files-in-archives), and the `DISCLAIMER` of a podling.
 
 **Binary artifacts** are always checked with the lightweight check. You can't turn this off.
 

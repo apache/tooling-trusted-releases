@@ -135,7 +135,7 @@ def verify_license_check_mode(browser: Browser) -> None:
     context.close()
 
     mode = policy.get("policy_license_check_mode", "").upper()
-    if mode == "RAT":
+    if mode == "PRE-CHECKED":
         pytest.fail(f"Test project has policy_license_check_mode={mode}. Member results will not be produced.")
 
 

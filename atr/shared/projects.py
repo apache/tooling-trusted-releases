@@ -173,7 +173,9 @@ class ComposePolicyForm(form.Form):
     cycle: str = form.label("Cycle", widget=form.Widget.HIDDEN, default="")
     license_check_mode: form.Enum[sql.LicenseCheckMode] = form.label(
         "Source artifact license checker",
-        "Only affects source artifacts. Lightweight checks ALWAYS RUN on binary artifacts.",
+        "RAT (the default) and Lightweight scan source artifacts for license headers. Pre-checked skips that scan,"
+        " for projects that check headers before uploading. LICENSE and NOTICE are always checked, and so is"
+        " DISCLAIMER for podlings. Binary artifacts always get the lightweight checks.",
         widget=form.Widget.RADIO,
     )
     source_excludes_lightweight: str = form.label(

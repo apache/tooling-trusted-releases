@@ -106,8 +106,8 @@ async def check(args: checks.FunctionArguments) -> results.Results | None:
         return None
 
     settings = await recorder.settings()
-    if settings.policy_license_check_mode == sql.LicenseCheckMode.LIGHTWEIGHT:
-        log.info(f"Skipping RAT check for {artifact_abs_path} (mode is LIGHTWEIGHT)")
+    if settings.policy_license_check_mode != sql.LicenseCheckMode.RAT:
+        log.info(f"Skipping RAT check for {artifact_abs_path} (mode is {settings.policy_license_check_mode.name})")
         return None
 
     archive_dir = await checks.resolve_archive_dir(args)
