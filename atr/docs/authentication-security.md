@@ -210,22 +210,28 @@ with PKCE ([RFC 7636](https://datatracker.ietf.org/doc/html/rfc7636)):
 1. The client makes a random `state` and a random PKCE verifier, and listens on a port of the
    loopback address `127.0.0.1` that the operating system chooses
 2. The client opens `/tokens/client` in the browser, with the port, the `state`, and the S256
-   challenge of the verifier in the query string. None of these is a secret
+   challenge of the verifier in the query string, and the ASF UID that it expects if it has one
+   configured. None of these is a secret
 3. The page requires a web session, so a user who is not signed in goes through ASF OAuth first. It
-   names the account and the port, and asks the user to approve
+   names the account and the port, and asks the user to approve. It refuses if the client expects
+   another account than the one that is signed in, or if the session is an administrator browsing
+   as the user
 4. When the user approves, ATR stores the hash of a new one-time code with the user's ASF UID and
    the challenge, and sends the browser to `http://127.0.0.1:<port>/callback` with the code and the
    `state`
-5. The client checks the `state`, and POSTs the code and the verifier to `/api/client/login`
+5. The client checks the `state`, and POSTs the code and the verifier to `/api/client/login`, with
+   the PAT that it was using before if it had one
 6. ATR deletes the stored code, checks its expiry and that the verifier matches the challenge, checks
    that the account is still active in LDAP, and then creates a PAT and issues a JWT from it. The
    response has both
+7. The client checks that the account in the response is the one that it expected, and stores
+   nothing if it is not
 
 ```text
 POST /api/client/login
 Content-Type: application/json
 
-{"code": "one_time_code", "verifier": "pkce_verifier"}
+{"code": "one_time_code", "verifier": "pkce_verifier", "replaces": "previous_pat_token_value"}
 ```
 
 ```json
@@ -246,22 +252,50 @@ The flow has the following properties:
   from the fixed host `127.0.0.1` and the fixed path `/callback`. Only the port comes from the
   request, and it must be a number from 1024 to 65535
 * **The code is useless without the verifier**: the code passes through the browser and its history,
-  but the exchange also needs the verifier, which never leaves the client process. A program that
-  sees the code, or a link that was made to trick the user into approving, gets nothing from it
+  but the exchange also needs the verifier, which never leaves the client process. Somebody who sees
+  the code of a sign in that the client started cannot exchange it. This says nothing about a link
+  that somebody else made: whoever makes the link chooses the challenge, and has its verifier. What
+  limits such a link is that the code only goes to the user's own computer, and that the user has
+  to approve
+* **Own session only**: the approval has to come from the user's own session. A session in which an
+  administrator is browsing as the user is refused, by the page and again by the storage layer
+* **The expected account**: a client that has an ASF UID configured sends it, and the page does not
+  offer approval to any other account. The link can be changed before it reaches ATR, so the client
+  also compares the account in the response with the one it expected, and stores nothing if they
+  differ. A client that is signing in for the first time has no account to expect, and says which
+  account it has been signed in as
 * **One attempt, briefly**: a code is valid for two minutes. The exchange deletes it before checking
   anything else, so it gets one attempt whether or not that attempt succeeds, and of two concurrent
   attempts at most one can find it
 * **Stored as a hash**: ATR stores only the SHA3-256 of the code, as it does for a PAT. Codes that
   were never exchanged are pruned by the maintenance task
 * **Nothing is created before the exchange**: approving creates only the code. The PAT is made when
-  the client redeems it, so an approval that is never completed leaves no credential behind
+  the client redeems it, so an approval that is never completed leaves no credential behind. If
+  anything fails after the PAT is stored and before the response is made, the PAT is deleted, as the
+  client would never receive it
+* **Revocation ends pending sign ins**: when a user revokes a PAT, an administrator revokes a user's
+  or everybody's PATs, or the account is banned or deleted, the user's approved sign ins that have
+  not been exchanged yet are deleted too
+* **Signing in again replaces the PAT**: the client sends the PAT that it was using, and ATR revokes
+  it once the new one is issued, if it belongs to the same user and an earlier client sign in made
+  it. A PAT that the user created on the `/tokens` page is never revoked this way, as it may be in
+  use elsewhere
 * **Rate limited**: approvals are limited to `10` per hour for one user, and exchanges to `20` per
   hour for one client address
 
-The page cannot tell whether the program listening on the port is the client. A user who approves a
-sign in that they did not start gives that program a PAT, in the same way as a user who pastes a
-PAT into the wrong program. The page therefore tells the user to approve only if they have just run
+The page cannot tell whether the program listening on the port is the client, or who made the link
+that brought the user to it. A user who approves a sign in that they did not start gives a PAT to
+whatever is listening on that port of their computer, in the same way as a user who pastes a PAT
+into the wrong program. The page therefore tells the user to approve only if they have just run
 `atr login` themselves.
+
+The address that the browser is sent to after approval has the code in it, and is a credential until
+the client has used it or two minutes have passed. Both pages tell the user not to share it. The
+link to the approval page is also visible to other users of a shared computer, in the arguments of
+the browser process. One of them could open it in their own browser and approve as themselves, so
+that the client is given a PAT for their account and not the user's. The check of the expected
+account stops this for a client that has one, and the client's statement of which account it is
+signed in as is what a first sign in has.
 
 ### JSON Web Tokens (JWTs)
 

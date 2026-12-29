@@ -190,8 +190,20 @@ class ChecksOngoingResults(schema.Strict):
 
 
 class ClientLoginArgs(schema.Strict):
-    code: str = schema.description("The one-time code that ATR sent to the client through the browser.")
-    verifier: str = schema.description("The PKCE verifier whose S256 challenge the client sent when it began.")
+    code: str = pydantic.Field(
+        pattern=r"^[A-Za-z0-9_-]{43}$",
+        description="The one-time code that ATR sent to the client through the browser.",
+    )
+    # The characters and the length that RFC 7636, section 4.1 gives a verifier
+    verifier: str = pydantic.Field(
+        pattern=r"^[A-Za-z0-9._~-]{43,128}$",
+        description="The PKCE verifier whose S256 challenge the client sent when it began.",
+    )
+    replaces: str | None = pydantic.Field(
+        default=None,
+        max_length=256,
+        description="The PAT that the client was using before. ATR revokes it if an earlier sign in made it.",
+    )
 
 
 class ClientLoginResults(schema.Strict):

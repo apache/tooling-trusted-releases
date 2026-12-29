@@ -37,6 +37,7 @@ class ClientLoginQuery:
     port: int = 0
     state: str = ""
     challenge: str = ""
+    uid: str = ""
 
 
 @get.typed
@@ -51,8 +52,16 @@ async def client(session: web.Committer, _tokens_client: Literal["tokens/client"
         port = shared.tokens.client_login_port(query_args.port)
         state = shared.tokens.client_login_state(query_args.state)
         challenge = shared.tokens.client_login_challenge(query_args.challenge)
+        requested_uid = shared.tokens.client_login_uid(query_args.uid)
     except ValueError as e:
         raise errors.ASFQuartException(f"This is not a sign in link from the atr client: {e}", errorcode=400)
+    # The approval makes a credential for the account, so an administrator who is browsing as its
+    # owner cannot give it. The writer refuses this too
+    if session.admin_uid:
+        raise errors.ASFQuartException("A client sign in cannot be approved while browsing as a user", errorcode=403)
+    # The client checks the account that it is given as well, as a link can be changed on its way here
+    if refusal := shared.tokens.client_login_uid_refusal(requested_uid, session.uid):
+        raise errors.ASFQuartException(refusal, errorcode=403)
 
     page = htm.Block()
     page.h1["Sign in to the command line client"]
@@ -82,13 +91,18 @@ async def client(session: web.Committer, _tokens_client: Literal["tokens/client"
             ],
         ],
     ]
+    page.p[
+        "Your browser then goes to an address on this computer that begins ",
+        htm.code[f"http://{shared.tokens.CLIENT_LOGIN_CALLBACK_HOST}:{port}/"],
+        ". Treat that address like a password: do not share it, and do not paste it anywhere.",
+    ]
     approve_form = await form.render(
         model_cls=shared.tokens.ClientLoginForm,
         action=util.as_url(post.tokens.client_post),
         form_classes=".mb-0",
         submit_label="Approve sign in",
         cancel_url=util.as_url(tokens),
-        defaults={"port": port, "state": state, "challenge": challenge},
+        defaults={"port": port, "state": state, "challenge": challenge, "uid": requested_uid},
         empty=True,
     )
     page.append(approve_form)

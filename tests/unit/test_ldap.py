@@ -531,14 +531,16 @@ def _mock_db_session(token_items: list | None = None, ssh_key_items: list | None
     mock_data.delete = mock.AsyncMock()
     mock_data.commit = mock.AsyncMock()
 
-    # execute() is called twice: first for tokens, then for SSH keys
+    # execute() is called first for tokens, then for SSH keys
     # Each result needs .scalars().all() to return the items
     pat_result = mock.MagicMock()
     pat_result.scalars.return_value.all.return_value = token_items or []
 
     ssh_result = mock.MagicMock()
     ssh_result.scalars.return_value.all.return_value = ssh_key_items or []
-    mock_data.execute = mock.AsyncMock(side_effect=[pat_result, ssh_result])
+    # Then a third time, to delete the user's client sign ins that are waiting to be exchanged
+    login_result = mock.MagicMock(rowcount=0)
+    mock_data.execute = mock.AsyncMock(side_effect=[pat_result, ssh_result, login_result])
 
     mock_session_ctx = mock.AsyncMock()
     mock_session_ctx.__aenter__ = mock.AsyncMock(return_value=mock_data)

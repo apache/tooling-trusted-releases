@@ -356,8 +356,11 @@ async def client_login(
     to the client, which exchanges it here, together with the PKCE verifier
     whose challenge it sent at the start. The response has a new PAT and a JWT
     issued from it. The code is valid for two minutes and for one attempt.
+
+    A client that was already signed in sends the PAT it was using as
+    "replaces". ATR revokes that PAT if an earlier sign in of this kind made it.
     """
-    # Expects {"code": "one-time-code", "verifier": "pkce-verifier"}
+    # Expects {"code": "one-time-code", "verifier": "pkce-verifier", "replaces": "old-pat-token" or absent}
     # Returns {"asfuid": "uid", "pat": "pat-token", "jwt": "jwt-token", "expires": 1713547200}
     client_ip = quart.request.remote_addr
     # audit_guidance the caller has no session and no token: the code proves that the user approved this
@@ -373,7 +376,7 @@ async def client_login(
     label = shared.tokens.client_login_pat_label(created)
     async with storage.write(asf_uid) as write:
         wafc = write.as_foundation_committer()
-        token = await wafc.tokens.client_login_issue(plaintext, created, expires, label, client_ip)
+        token = await wafc.tokens.client_login_issue(plaintext, created, expires, label, client_ip, data.replaces)
 
     return models.api.ClientLoginResults(
         endpoint="/client/login",

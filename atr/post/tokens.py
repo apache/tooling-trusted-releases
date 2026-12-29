@@ -26,6 +26,7 @@ import quart_rate_limiter as rate_limiter
 
 import atr.blueprints.post as post
 import atr.config as config
+import atr.errors as errors
 import atr.get as get
 import atr.htm as htm
 import atr.sessions as sessions
@@ -44,8 +45,12 @@ async def client_post(
     URL: /tokens/client
     Approve a sign in by the command line client, and send the browser to it with a one-time code.
     """
+    # The page does not offer the form when the client asked for another account than the one signed in
+    if refusal := shared.tokens.client_login_uid_refusal(login_form.uid, session.uid):
+        raise errors.ASFQuartException(refusal, errorcode=403)
     async with storage.write(session) as write:
         wafc = write.as_foundation_committer()
+        # Refused there for a session that is not the user's own, such as one browsing as them
         code = await wafc.tokens.client_login_approve(login_form.challenge)
     callback_url = shared.tokens.client_login_callback_url(login_form.port, code, login_form.state)
 
@@ -57,6 +62,10 @@ async def client_post(
         " client on this computer. If nothing happens within a few seconds, ",
         htm.a(href=callback_url)["continue to the client"],
         ".",
+    ]
+    page.p[
+        "The address that your browser goes to is a credential until the client has used it. ",
+        "Do not share it, and do not paste it anywhere.",
     ]
     content = await template.blank(
         title="Returning to the command line client",

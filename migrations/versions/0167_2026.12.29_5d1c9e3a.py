@@ -17,9 +17,9 @@
 
 """Add pending sign ins by the command line client
 
-Revision ID: 0166_2026.12.28_5d1c9e3a
-Revises: 0165_2026.12.20_7babc859
-Create Date: 2026-12-28 23:00:00.000000+00:00
+Revision ID: 0167_2026.12.29_5d1c9e3a
+Revises: 0166_2026.12.29_4cf41ee7
+Create Date: 2026-12-29 20:00:00.000000+00:00
 """
 
 from collections.abc import Sequence
@@ -28,8 +28,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # Revision identifiers, used by Alembic
-revision: str = "0166_2026.12.28_5d1c9e3a"
-down_revision: str | None = "0165_2026.12.20_7babc859"
+revision: str = "0167_2026.12.29_5d1c9e3a"
+down_revision: str | None = "0166_2026.12.29_4cf41ee7"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

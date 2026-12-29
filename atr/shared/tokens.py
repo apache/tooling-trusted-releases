@@ -23,6 +23,7 @@ from typing import Annotated, Final, Literal
 import pydantic
 
 import atr.form as form
+import atr.models.safe as safe
 
 PAT_EXPIRY_DAYS: Final[int] = 180
 PAT_NOISY_SECRET_DOMAIN: Final[bytes] = b"releases.apache.org"
@@ -31,6 +32,7 @@ PAT_NOISY_SECRET_DOMAIN: Final[bytes] = b"releases.apache.org"
 # The redirect goes to the IP literal and not to "localhost", as RFC 8252 section 8.3 recommends
 CLIENT_LOGIN_CALLBACK_HOST: Final[str] = "127.0.0.1"
 CLIENT_LOGIN_CALLBACK_PATH: Final[str] = "/callback"
+CLIENT_LOGIN_PAT_LABEL: Final[str] = "atr client login"
 # A PKCE S256 challenge is the base64url of a SHA-256 digest without padding, which is always 43 characters
 _CLIENT_LOGIN_CHALLENGE: Final = re.compile(r"[A-Za-z0-9_-]{43}")
 _CLIENT_LOGIN_STATE: Final = re.compile(r"[A-Za-z0-9_-]{16,128}")
@@ -58,6 +60,8 @@ class ClientLoginForm(form.Form):
     port: form.Int = form.label("Port", widget=form.Widget.HIDDEN)
     state: str = form.label("State", widget=form.Widget.HIDDEN)
     challenge: str = form.label("Challenge", widget=form.Widget.HIDDEN)
+    # The account that the client expects, which is empty when it has none configured
+    uid: str = form.label("ASF UID", default="", widget=form.Widget.HIDDEN)
 
     @pydantic.field_validator("port", mode="after")
     @classmethod
@@ -73,6 +77,11 @@ class ClientLoginForm(form.Form):
     @classmethod
     def validate_challenge(cls, value: str) -> str:
         return client_login_challenge(value)
+
+    @pydantic.field_validator("uid", mode="after")
+    @classmethod
+    def validate_uid(cls, value: str) -> str:
+        return client_login_uid(value)
 
 
 class DeleteTokenForm(form.Form):
@@ -104,7 +113,8 @@ def client_login_challenge(value: str) -> str:
 
 
 def client_login_pat_label(created: datetime.datetime) -> str:
-    return f"atr client login {created:%Y-%m-%d %H:%M} UTC"
+    # ATR revokes the PAT of an earlier client sign in by what its label begins with
+    return f"{CLIENT_LOGIN_PAT_LABEL} {created:%Y-%m-%d %H:%M} UTC"
 
 
 def client_login_port(value: int) -> int:
@@ -112,6 +122,21 @@ def client_login_port(value: int) -> int:
     if not (1024 <= value <= 65535):
         raise ValueError("Port must be between 1024 and 65535")
     return value
+
+
+def client_login_uid(value: str) -> str:
+    """The account that the client expects to be signed in as, or an empty string if it did not say."""
+    return str(safe.AsfUid(value)) if value else ""
+
+
+def client_login_uid_refusal(requested: str, signed_in: str) -> str | None:
+    """Why a sign in that the client asked for as one account cannot be approved as another, if it cannot."""
+    if (not requested) or (requested == signed_in):
+        return None
+    return (
+        f"The atr client asked to sign in as {requested}, but this browser is signed in to ATR as {signed_in}."
+        f" Sign in to ATR as {requested} and run atr login again, or run atr login {signed_in}."
+    )
 
 
 def client_login_state(value: str) -> str:
