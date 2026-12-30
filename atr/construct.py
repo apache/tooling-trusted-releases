@@ -59,7 +59,8 @@ _TEMPLATE_LABELS: Final[dict[TemplateKind, str]] = {
 # Still substituted in templates that use them, and no longer offered to people writing a template
 _UNLISTED_VARIABLE_NAMES: Final[frozenset[str]] = frozenset({"COMMIT_PARAGRAPH"})
 # A template that uses one of these needs the release to have a value for it
-_VALUE_REQUIRED: Final[frozenset[str]] = frozenset({"COMMIT", "STAGING_REPOSITORIES", "TAG"})
+_VALUE_REQUIRED: Final[frozenset[str]] = frozenset({"COMMIT", "RELEASE_NOTES", "STAGING_REPOSITORIES", "TAG"})
+RELEASE_NOTES_VARIABLE: Final[str] = "{{RELEASE_NOTES}}"
 _AUTOMATIC_VOTE_INSTRUCTIONS: Final[str] = (
     "Please vote on ATR at the URL above. Binding votes must be cast in ATR. Cast a non-binding vote in ATR"
     " if you want it included in the automatic decision."
@@ -160,6 +161,7 @@ class _VoteValues(TypedDict):
     PROJECT_NAME: str
     PROJECT_KEY: str
     RELEASE_CHECKLIST: str
+    RELEASE_NOTES: str
     REPOSITORY: str
     REVIEW_URL: str
     REVISION: str
@@ -202,6 +204,7 @@ TEMPLATE_DESCRIPTIONS: Final[dict[str, str]] = {
     "PROJECT_NAME": "Project name",
     "PROJECT_KEY": "ATR key for the project",
     "RELEASE_CHECKLIST": "Release checklist content",
+    "RELEASE_NOTES": "Text about this release, which must be given when starting the vote if the template uses this",
     "REPOSITORY": "Source repository URLs",
     "RESOLUTION": "Vote result in capitals - 'PASSED', 'FAILED' or 'CANCELLED'",
     "REVIEW_URL": "URL to review the release",
@@ -276,6 +279,8 @@ class StartVoteOptions:
     revision_number: safe.RevisionNumber
     vote_duration: int
     first_round_thread_id: str | None = None
+    # RELEASE_NOTES_VARIABLE itself keeps the variable in the email, for a form to fill in later
+    release_notes: str = ""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -684,6 +689,7 @@ async def start_vote_subject_and_body(
         "PROJECT_NAME": project_display_name,
         "PROJECT_KEY": project.key,
         "RELEASE_CHECKLIST": checklist_content,
+        "RELEASE_NOTES": _release_notes_text(options.release_notes),
         "REPOSITORY": "\n".join(project.repositories),
         "REVIEW_URL": review_url,
         "REVISION": revision_number,
@@ -1042,6 +1048,21 @@ def validate_template_variables(value: str, names: frozenset[str]) -> str:
     return value
 
 
+def vote_body_with_release_notes(body: str, release_notes: str) -> str:
+    """The body of a vote email from the start vote form, with the release notes in place of their variable.
+
+    Raises ValueError if only one of the variable and the notes is there.
+    """
+    text = _release_notes_text(release_notes)
+    if RELEASE_NOTES_VARIABLE in body:
+        if not text:
+            raise ValueError(f"Enter the release notes, or remove {RELEASE_NOTES_VARIABLE} from the email")
+        return body.replace(RELEASE_NOTES_VARIABLE, text)
+    if text:
+        raise ValueError(f"The email has no {RELEASE_NOTES_VARIABLE} to replace with the release notes")
+    return body
+
+
 def vote_subject_template_variables() -> list[tuple[str, str]]:
     return [(name, TEMPLATE_DESCRIPTIONS[name]) for name in sorted(VOTE_SUBJECT_VARIABLE_NAMES)]
 
@@ -1066,6 +1087,11 @@ def _podling_disclaimer(project: sql.Project, committee: sql.Committee) -> str:
         "does indicate that the project has yet to be fully endorsed "
         "by the ASF.\n"
     )
+
+
+def _release_notes_text(release_notes: str) -> str:
+    # A browser sends CRLF, and a file usually ends with a newline that the template has already
+    return release_notes.replace("\r\n", "\n").rstrip()
 
 
 def _require_values(templates: list[tuple[str, Mapping[str, object]]], missing: list[str] | None) -> None:

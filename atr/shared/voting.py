@@ -46,6 +46,15 @@ class StartVotingForm(form.Form):
     )
     subject: str = form.label("Subject", widget=form.Widget.CUSTOM, required=True)
     subject_template_hash: str = form.label("Subject template hash", widget=form.Widget.HIDDEN)
+    release_notes: str = form.label(
+        "Release notes",
+        "Text about this release, such as what changed or links to follow."
+        " It replaces {{RELEASE_NOTES}} in the body below when the email is sent.",
+        widget=form.Widget.TEXTAREA,
+        rows=6,
+        max_length=100_000,
+        default="",
+    )
     body: str = form.label("Body", widget=form.Widget.CUSTOM, max_length=100_000, required=True)
     notify_when_finished: form.Bool = form.label(
         "Email reminder",

@@ -2392,7 +2392,9 @@ async def vote_start(
 
     If the subject or body is omitted, it is rendered from the project vote
     email templates. The request is refused if a template uses `{{COMMIT}}`,
-    `{{TAG}}` or `{{STAGING_REPOSITORIES}}` and the release has no value for it.
+    `{{TAG}}` or `{{STAGING_REPOSITORIES}}` and the release has no value for it,
+    or if it uses `{{RELEASE_NOTES}}` and the request has no `release_notes`.
+    It is also refused if `release_notes` is given and no email would have it.
     """
     asf_uid = _jwt_asf_uid()
 
@@ -2463,6 +2465,7 @@ async def vote_start(
                 automatic_publish_when_resolved=data.automatic_publish_when_resolved,
                 download_path_suffix=await construct.effective_download_path_suffix(release),
                 acknowledged_concerns=frozenset(data.concerns_noted),
+                release_notes=data.release_notes or "",
             )
     # except Exception as e:
     #     import traceback
@@ -3016,6 +3019,21 @@ async def _vote_start_implicit_revision(
         )
 
 
+async def _vote_start_ensure_release_notes_used(data: models.api.VoteStartArgs, release: sql.Release) -> None:
+    """Refuse release notes that would be dropped, as neither this email nor a second round one has them."""
+    has_second_round = (
+        (release.committee is not None) and release.committee.is_podling and (release.podling_thread_id is None)
+    )
+    if (data.body is not None) and (not has_second_round):
+        raise exceptions.BadRequest("Release notes replace {{RELEASE_NOTES}} in the template, not in your own body")
+    if release.expedited:
+        template = construct.START_VOTE_EXPEDITED_DEFAULT
+    else:
+        template = (await construct.resolve_template(release, "start_vote")).body
+    if construct.RELEASE_NOTES_VARIABLE not in template:
+        raise exceptions.BadRequest("Release notes were given, but the template does not use {{RELEASE_NOTES}}")
+
+
 async def _vote_start_subject_and_body(
     data: models.api.VoteStartArgs,
     release: sql.Release,
@@ -3024,6 +3042,9 @@ async def _vote_start_subject_and_body(
     vote_duration: int,
 ) -> tuple[str, str, str]:
     fullname = await _ldap_fullname(asf_uid)
+    release_notes = data.release_notes or ""
+    if release_notes.strip():
+        await _vote_start_ensure_release_notes_used(data, release)
     if (data.subject is not None) and (data.body is not None):
         return data.subject, data.body, fullname
     subject_template = ""
@@ -3042,6 +3063,7 @@ async def _vote_start_subject_and_body(
         version_key=data.version,
         revision_number=revision_number,
         vote_duration=(0 if release.expedited else vote_duration),
+        release_notes=release_notes,
     )
     subject, body = await construct.start_vote_subject_and_body(subject_template, body_template, options)
     if data.subject is not None:

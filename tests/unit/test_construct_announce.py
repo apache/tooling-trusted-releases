@@ -16,6 +16,7 @@
 # under the License.
 
 import contextlib
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -351,6 +352,60 @@ async def test_start_vote_reports_variables_with_no_value_when_asked(monkeypatch
 
 
 @pytest.mark.asyncio
+async def test_start_vote_inserts_release_notes_without_substituting_variables_in_them(monkeypatch) -> None:
+    _subject, body = await _second_round_start_vote_subject_and_body(
+        monkeypatch, "", "{{VERSION}}:\n\n{{RELEASE_NOTES}}\n\nThanks", release_notes="Wave 7\r\n  uses {{VERSION}}\r\n"
+    )
+
+    assert body == "1.0.0:\n\nWave 7\n  uses {{VERSION}}\n\nThanks"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("release_notes", ["", " \n"])
+async def test_start_vote_is_refused_without_the_release_notes_its_template_uses(
+    monkeypatch, release_notes: str
+) -> None:
+    with pytest.raises(construct.NoValueError, match="no value to substitute: RELEASE_NOTES"):
+        await _second_round_start_vote_subject_and_body(
+            monkeypatch, "", "{{RELEASE_NOTES}}", release_notes=release_notes
+        )
+
+
+@pytest.mark.asyncio
+async def test_start_vote_keeps_the_release_notes_variable_for_the_form(monkeypatch) -> None:
+    missing: list[str] = []
+
+    _subject, body = await _second_round_start_vote_subject_and_body(
+        monkeypatch, "", "{{VERSION}} {{RELEASE_NOTES}}", missing, release_notes=construct.RELEASE_NOTES_VARIABLE
+    )
+
+    assert body == "1.0.0 {{RELEASE_NOTES}}"
+    assert missing == []
+
+
+def test_release_notes_fill_in_a_vote_email_from_the_form() -> None:
+    body = construct.vote_body_with_release_notes("Hello,\r\n\r\n{{RELEASE_NOTES}}\r\n\r\nThanks", "Wave 7\r\n")
+
+    assert body == "Hello,\r\n\r\nWave 7\r\n\r\nThanks"
+
+
+def test_a_vote_email_that_uses_no_release_notes_is_left_as_it_is() -> None:
+    assert construct.vote_body_with_release_notes("Hello {{VERSION}}\r\n", "") == "Hello {{VERSION}}\r\n"
+
+
+@pytest.mark.parametrize(
+    ("body", "release_notes", "error"),
+    [
+        ("Hello {{RELEASE_NOTES}}", " \r\n", "Enter the release notes, or remove"),
+        ("Hello", "Wave 7", "The email has no {{RELEASE_NOTES}}"),
+    ],
+)
+def test_release_notes_and_the_vote_email_have_to_match(body: str, release_notes: str, error: str) -> None:
+    with pytest.raises(ValueError, match=re.escape(error)):
+        construct.vote_body_with_release_notes(body, release_notes)
+
+
+@pytest.mark.asyncio
 async def test_start_vote_needs_no_value_for_a_variable_the_templates_leave_out(monkeypatch) -> None:
     subject, body = await _second_round_start_vote_subject_and_body(
         monkeypatch, "Vote {{VERSION}}", "Commit:{{COMMIT_PARAGRAPH}}"
@@ -519,6 +574,7 @@ async def _second_round_start_vote_subject_and_body(
     missing: list[str] | None = None,
     vote_mode: sql.VoteMode = sql.VoteMode.TRUSTED,
     automatic: bool = False,
+    release_notes: str = "",
 ) -> tuple[str, str]:
     committee = SimpleNamespace(
         key="myproject", is_podling=True, display_name="Apache MyProject", effective_automatic_vote_resolution=automatic
@@ -554,6 +610,7 @@ async def _second_round_start_vote_subject_and_body(
             revision_number=safe.RevisionNumber("1"),
             vote_duration=72,
             first_round_thread_id="thread-abc",
+            release_notes=release_notes,
         ),
         missing,
     )

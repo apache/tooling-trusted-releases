@@ -466,6 +466,7 @@ class ReleaseManager(CommitteeParticipant):
         automatic_publish_asf_uid: str | None = None,
         download_path_suffix: safe.RelPath | None = None,
         acknowledged_concerns: frozenset[str] = frozenset(),
+        release_notes: str = "",
     ) -> sql.Task:
         release = await self.__data.release(
             project_key=str(project_key),
@@ -479,7 +480,7 @@ class ReleaseManager(CommitteeParticipant):
         if promote:
             # Read before the write lock is taken, as it asks the staging repository what it holds
             await self.__write_as.distributions.staging_repositories_ensure_unchanged(safe.ReleaseKey(release.key))
-            await self.__ensure_second_round_values(release, asf_fullname, vote_duration_choice)
+            await self.__ensure_second_round_values(release, asf_fullname, vote_duration_choice, release_notes)
             await self.__data.begin_immediate()
         try:
             release_key = safe.ReleaseKey(release.key)
@@ -604,6 +605,7 @@ class ReleaseManager(CommitteeParticipant):
                     automatic_publish_when_resolved=automatic_publish_when_resolved,
                     automatic_publish_asf_uid=automatic_publish_asf_uid,
                     download_path_suffix=download_path_suffix,
+                    release_notes=release_notes,
                 ).model_dump(),
                 asf_uid=self.__asf_uid,
                 project_key=str(project_key),
@@ -1599,7 +1601,9 @@ class ReleaseManager(CommitteeParticipant):
         if release.effective_vote_mode != sql.VoteMode.EMAIL:
             raise storage.AccessError(f"Votes can only be {verb} in Email mode", status=409)
 
-    async def __ensure_second_round_values(self, release: sql.Release, asf_fullname: str, vote_duration: int) -> None:
+    async def __ensure_second_round_values(
+        self, release: sql.Release, asf_fullname: str, vote_duration: int, release_notes: str
+    ) -> None:
         """Refuse a podling's first round if its second round email couldn't be built.
 
         The second round email comes from the template, and nobody sees it before it is sent.
@@ -1618,6 +1622,7 @@ class ReleaseManager(CommitteeParticipant):
             version_key=release.safe_version_key,
             revision_number=release.safe_latest_revision_number,
             vote_duration=vote_duration,
+            release_notes=release_notes,
         )
         try:
             await construct.start_vote_subject_and_body(subject_template, body_template, options)
@@ -1713,6 +1718,7 @@ class ReleaseManager(CommitteeParticipant):
             revision_number=release.safe_latest_revision_number,
             vote_duration=vote_duration,
             first_round_thread_id=thread_id,
+            release_notes=latest_vote_task.task_args.get("release_notes", ""),
         )
         # A first round that has passed isn't held up by a variable with no value
         missing: list[str] = []

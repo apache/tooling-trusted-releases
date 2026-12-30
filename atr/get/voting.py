@@ -102,6 +102,7 @@ async def selected(
             version_key=release.safe_version_key,
             revision_number=release.safe_latest_revision_number,
             vote_duration=(0 if release.expedited else min_hours),
+            release_notes=construct.RELEASE_NOTES_VARIABLE,
         )
         # Someone reads this email before it is sent, so the page says which variables have no value
         missing: list[str] = []
@@ -390,6 +391,9 @@ async def _render_page(  # noqa: C901
         else:
             skip.append("notify_when_finished")
             _add_automatic_publish_fields(custom, skip, publish_eligible)
+
+    if construct.RELEASE_NOTES_VARIABLE not in default_body:
+        skip.append("release_notes")
 
     download_suffix_default = str(default_download_path_suffix) if (default_download_path_suffix is not None) else ""
     publish_location, publish_mismatch = await construct.publish_location_for_release(

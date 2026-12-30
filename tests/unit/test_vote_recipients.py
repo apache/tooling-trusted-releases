@@ -78,6 +78,7 @@ def test_initiate_args_backward_compatible_without_second_round_field() -> None:
 
     assert task_args.second_round_email_to is None
     assert task_args.vote_seq is None
+    assert task_args.release_notes == ""
 
 
 def test_permitted_podling_second_round_recipients_includes_incubator_address(
@@ -191,9 +192,11 @@ async def test_start_email_vote_sets_vote_seq_on_task() -> None:
         "Please vote",
         "Project Chair",
         permitted_recipients=["dev@project.apache.org"],
+        release_notes="Wave 7",
     )
 
     assert task.task_args["vote_seq"] == 7
+    assert task.task_args["release_notes"] == "Wave 7"
     data.add.assert_called_once_with(task)
     data.begin_immediate.assert_awaited_once()
     data.commit.assert_awaited_once()
@@ -231,10 +234,11 @@ async def test_start_checks_the_second_round_email_for_a_podling_first_round(
         with pytest.raises(
             vote.storage.AccessError, match=r"second round vote email .* no value to substitute: STAGING_REPOSITORIES"
         ) as error:
-            await writer._ReleaseManager__ensure_second_round_values(release, "Chair", 72)
+            await writer._ReleaseManager__ensure_second_round_values(release, "Chair", 72, "Wave 7")
         assert error.value.status == 409
+        assert build.await_args.args[2].release_notes == "Wave 7"
     else:
-        await writer._ReleaseManager__ensure_second_round_values(release, "Chair", 72)
+        await writer._ReleaseManager__ensure_second_round_values(release, "Chair", 72, "Wave 7")
         build.assert_not_awaited()
 
 

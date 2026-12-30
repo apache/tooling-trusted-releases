@@ -186,6 +186,13 @@ project with several GitHub repositories, where each source archive is declared 
 the commit they share. If they differ, it is the repository and commit of each, one per line, so
 put the variable on a line of its own.
 
+`{{RELEASE_NOTES}}` is text about one release, for the start vote template only. Use it for what
+differs each time, such as a description of the changes or a link to the issue that tracks testing,
+and the release checklist for how to test any release. You give the text when you start the vote: in
+the **Release notes** box on the start vote page, or as `release_notes` in the API. ATR inserts it as
+it is, without replacing any variables in it. A podling's second round email has the same text as the
+first. If the template uses `{{RELEASE_NOTES}}` and you give no text, ATR refuses to start the vote.
+
 Three variables need the release to have a value: `{{COMMIT}}`, `{{TAG}}`, and
 `{{STAGING_REPOSITORIES}}`. If a template uses one and the release has no source commit, tag, or
 staging repository, then:

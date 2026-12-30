@@ -15,6 +15,8 @@
 # specific language governing permissions and limitations
 # under the License.
 
+import contextlib
+import types
 import unittest.mock as mock
 from types import SimpleNamespace
 
@@ -101,6 +103,88 @@ async def test_vote_start_omitted_subject_and_body_render_policy_templates(monke
 
 
 @pytest.mark.asyncio
+async def test_vote_start_renders_the_template_with_the_release_notes(monkeypatch) -> None:
+    calls = _patch_rendering(monkeypatch)
+
+    await api._vote_start_subject_and_body(
+        _args(release_notes="Wave 7"),
+        _release(template="{{RELEASE_NOTES}}"),
+        "user",
+        safe.RevisionNumber("00001"),
+        72,
+    )
+
+    assert calls["options"].release_notes == "Wave 7"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("body", "template", "podling_first_round", "expedited", "refused"),
+    [
+        pytest.param(None, "Hello", False, False, True, id="template-without-variable"),
+        pytest.param(None, "{{RELEASE_NOTES}}", False, True, True, id="expedited-template"),
+        pytest.param("Custom", "{{RELEASE_NOTES}}", False, False, True, id="own-body"),
+        pytest.param("Custom", "{{RELEASE_NOTES}}", True, False, False, id="own-body-podling-second-round"),
+        pytest.param("Custom", "Hello", True, False, True, id="own-body-podling-second-round-without-variable"),
+    ],
+)
+async def test_vote_start_refuses_release_notes_that_no_email_would_have(
+    monkeypatch, body: str | None, template: str, podling_first_round: bool, expedited: bool, refused: bool
+) -> None:
+    _patch_rendering(monkeypatch)
+    release = _release(expedited=expedited, template=template, is_podling=podling_first_round)
+    start = api._vote_start_subject_and_body(
+        _args(subject="Vote", body=body, release_notes="Wave 7"), release, "user", safe.RevisionNumber("00001"), 72
+    )
+
+    if refused:
+        with pytest.raises(exceptions.BadRequest, match="RELEASE_NOTES"):
+            await start
+    else:
+        assert (await start)[1] == body
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("release_notes", "passed_on"), [("Wave 7", "Wave 7"), (None, "")])
+async def test_vote_start_passes_the_release_notes_on_to_the_vote(
+    monkeypatch, release_notes: str | None, passed_on: str
+) -> None:
+    release = mock.MagicMock(expedited=False)
+    release.committee.is_podling = False
+    release.safe_latest_revision_number = safe.RevisionNumber("00001")
+    db_data = mock.MagicMock()
+    db_data.release.return_value.get = mock.AsyncMock(return_value=release)
+    monkeypatch.setattr(api.user, "embargo_denies", lambda *_args, **_kwargs: False)
+    start = mock.AsyncMock(side_effect=api.storage.AccessError("Stop here", status=409))
+
+    @contextlib.asynccontextmanager
+    async def session():
+        yield db_data
+
+    @contextlib.asynccontextmanager
+    async def write(*_args):
+        yield SimpleNamespace(vote=SimpleNamespace(start=start))
+
+    monkeypatch.setattr(api, "_jwt_asf_uid", lambda: "user")
+    monkeypatch.setattr(api, "_vote_start_subject_and_body", mock.AsyncMock(return_value=("Vote", "Body", "User")))
+    monkeypatch.setattr(api.db, "session", session)
+    monkeypatch.setattr(api.storage, "write_as_project_release_manager", write)
+    monkeypatch.setattr(api.interaction, "committee_dev_lists", mock.AsyncMock(return_value=[]))
+    monkeypatch.setattr(api.interaction, "release_settings", mock.AsyncMock())
+    monkeypatch.setattr(construct, "effective_download_path_suffix", mock.AsyncMock(return_value=None))
+    monkeypatch.setattr(
+        api.util, "permitted_podling_first_round_recipients", lambda *_args, **_kwargs: ["dev@example.apache.org"]
+    )
+    args = _args(vote_duration=72, release_notes=release_notes)
+    args.revision = safe.RevisionNumber("00001")
+
+    with pytest.raises(exceptions.Conflict):
+        await _handler(api.vote_start)("vote/start", args)
+
+    assert start.await_args.kwargs["release_notes"] == passed_on
+
+
+@pytest.mark.asyncio
 async def test_vote_start_supplied_subject_and_body_pass_through(monkeypatch) -> None:
     calls = _patch_rendering(monkeypatch)
 
@@ -113,7 +197,10 @@ async def test_vote_start_supplied_subject_and_body_pass_through(monkeypatch) ->
 
 
 def _args(
-    subject: str | None = None, body: str | None = None, vote_duration: int | None = None
+    subject: str | None = None,
+    body: str | None = None,
+    vote_duration: int | None = None,
+    release_notes: str | None = None,
 ) -> models.api.VoteStartArgs:
     return models.api.VoteStartArgs(
         project=safe.ProjectKey("example"),
@@ -122,7 +209,20 @@ def _args(
         vote_duration=vote_duration,
         subject=subject,
         body=body,
+        release_notes=release_notes,
     )
+
+
+def _handler(route):
+    """The function that the route decorators were applied to, which the layers around it hold in closures."""
+    pending = [route]
+    while pending:
+        layer = pending.pop()
+        if isinstance(layer, types.FunctionType):
+            if layer.__module__ == api.__name__:
+                return layer
+            pending.extend(cell.cell_contents for cell in layer.__closure__ or ())
+    raise AssertionError("Could not find the wrapped handler")
 
 
 def _patch_rendering(monkeypatch: pytest.MonkeyPatch) -> dict:
@@ -142,12 +242,14 @@ def _patch_rendering(monkeypatch: pytest.MonkeyPatch) -> dict:
     return calls
 
 
-def _release(expedited: bool = False) -> SimpleNamespace:
+def _release(expedited: bool = False, template: str = "Body {{VERSION}}", is_podling: bool = False) -> SimpleNamespace:
     return SimpleNamespace(
         expedited=expedited,
+        committee=SimpleNamespace(is_podling=is_podling),
+        podling_thread_id=None,
         project=SimpleNamespace(
             policy_start_vote_subject="[VOTE] {{PROJECT_NAME}} {{VERSION}}",
-            policy_start_vote_template="Body {{VERSION}}",
+            policy_start_vote_template=template,
             policy_start_vote_template_url="",
         ),
     )
