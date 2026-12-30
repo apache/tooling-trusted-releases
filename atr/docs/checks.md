@@ -168,18 +168,27 @@ A file can declare more than one origin: an Apache License header, and a notice 
 than the ASF or the project itself. The notice can be a copyright line, or in web files such as
 `.js` and `.css` a banner below the header which mentions a license, such as
 `/*! normalize.css | MIT License */`. ATR looks at the top of each file in a source archive for
-these, including files with a header agreed for one committee, such as Apache Pekko's.
+these, including files with a header agreed for one committee, such as Apache Pekko's. A notice
+with "Apache" or your committee's name in it is taken as the project's own.
 
 For each notice, ATR looks for its name in the `LICENSE` and `NOTICE` files at the top level and in
-the directories above the file. The name is the copyright holder, or the text of the banner.
-Common words such as "Inc" and "Foundation" are left out of the comparison, so "Red Hat, Inc." is
-mentioned by "Copyright Red Hat". Listing the file by its path in a `LICENSE` or `NOTICE` above it
-counts as a mention too.
+the directories above the file. A `LICENSE` or `NOTICE` in a Maven module's
+`src/main/resources/META-INF` counts for that module. The name is the copyright holder, or the text
+of the banner. Common words such as "Inc" and "Foundation" are left out of the comparison, so
+"Red Hat, Inc." is mentioned by "Copyright Red Hat". Listing the file by its path in a `LICENSE` or
+`NOTICE` above it counts as a mention too.
 
 The check records a suggestion for each file with a notice it can't find a mention of. The
 comparison is by name only, so it can raise one for a notice which your `LICENSE` or `NOTICE`
 mentions in other words, and you can ignore such a result. The check also records one note for the
 archive, which lists each notice found with the number of files it is on.
+
+Where ATR has access to a model at [llm.apache.org](https://llm.apache.org/), it asks the model
+about each notice it can't find a mention of, giving it the notice and the `LICENSE` and `NOTICE`
+files which apply. The model has to quote the text which mentions the notice. ATR drops the
+suggestion only when that quote is in your `LICENSE` or `NOTICE` word for word, and lists each
+mention found this way in the note for the archive. The model runs on ASF infrastructure, and it
+can't add a result or change any other.
 
 This check runs on source archives in every license check mode, and doesn't run on binary archives.
 
@@ -210,10 +219,11 @@ when it covers files in the archive: a concern if any are source files, and othe
 if any are documents.
 
 An exclusion which starts with `/`, such as `/*` or `/*.md`, is reported for the files in the
-directory it is set in. An exclusion for one named directory, such as `docs/*.md`, is not
-reported, and nor is one for everything in a named directory, such as `src/**`. Source files are
-the same types of file which the lightweight license check looks at, and generated files are not
-counted. Each result gives the pattern, where it is set, and up to ten of the files.
+directory it is set in. An exclusion for one named directory, such as `docs/*.md`, is not reported,
+and nor is one for everything in a named directory, such as `src/**`, or for some of the files of a
+type, such as `Test*.java`. Source files are the same types of file which the lightweight license
+check looks at, and generated files are not counted. Each result gives the pattern, where it is set,
+and up to ten of the files.
 
 Each license checker reports on the exclusions which it applied itself. The lightweight check
 reports on the lightweight excludes in your release policy. The Apache RAT check reports on

@@ -39,7 +39,7 @@ import atr.util as util
 
 INPUT_POLICY_KEYS: Final[list[str]] = ["license_check_mode"]
 INPUT_EXTRA_ARGS: Final[list[str]] = []
-CHECK_VERSION: Final[str] = "4"
+CHECK_VERSION: Final[str] = "5"
 
 # How a result's message names each license check
 LIGHTWEIGHT_CHECK: Final[str] = "ATR's lightweight license check"
@@ -60,7 +60,7 @@ _FILE_TYPE_NAME: Final[re.Pattern[str]] = re.compile(r"^\*(\.\w+)$")
 _GLOB_CHARACTERS: Final[frozenset[str]] = frozenset("*?[]{}")
 # The patterns come from files in the archive, so we limit how many broad ones we look at in
 # one list of excludes, and how many directories one can have
-_BROAD_PATTERNS_MAX: Final[int] = 100
+_BROAD_PATTERNS_MAX: Final[int] = 1000
 _BROAD_PATTERN_MAX_DIRECTORIES: Final[int] = 10
 # strictyaml gets much slower as a list grows, and these files are a few kilobytes at most
 _LICENSERC_MAX_SIZE: Final[int] = 20_000
@@ -173,7 +173,9 @@ def findings(archive_dir: safe.StatePath, exclusions: list[Exclusion]) -> list[F
 
 
 def is_broad(pattern: str) -> bool:
-    """Whether a pattern excludes every file, or every source file or document of one type.
+    """Whether a pattern excludes every file, or every file of one type.
+
+    Whether to report one depends on the files it covers, which finding decides.
 
     *.md, **/*.md and webui/**/*.js are broad. So are /* and /*.md, which cover the directory
     they are set in and nothing below it. docs/*.md is not, as it is for one named directory,
@@ -219,11 +221,7 @@ def _broad_pattern(pattern: str) -> _BroadPattern | None:
     if any(_GLOB_CHARACTERS.intersection(directory) for directory in directories if directory != "**"):
         return None
 
-    suffix = file_type.group(1).lower()
-    # We only care about types of file that should have a header
-    if not (license.headers_should_check(f"file{suffix}") or (suffix in _DOCUMENT_SUFFIXES)):
-        return None
-    return _BroadPattern(directories=tuple(directories), suffix=suffix)
+    return _BroadPattern(directories=tuple(directories), suffix=file_type.group(1).lower())
 
 
 def _check_core_logic(archive_dir: safe.StatePath, mode: sql.LicenseCheckMode) -> list[Finding]:

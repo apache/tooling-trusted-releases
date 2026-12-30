@@ -149,6 +149,10 @@ class AppConfig:
     GITHUB_APP_WEBHOOK_SECRET = _config_secrets("GITHUB_APP_WEBHOOK_SECRET", STATE_DIR, default=None, cast=str)
     CAP_API_BASE_URL = _ENVIRONMENT_CONFIG("CAP_API_BASE_URL", default="https://cap-test.apache.org")
     CAP_ROLE_ACCOUNT_TOKEN = _config_secrets("CAP_ROLE_ACCOUNT_TOKEN", STATE_DIR, default=None, cast=str)
+    # ATR asks a model at this service to help with some checks, when it has a token for it
+    LLM_API_URL = _ENVIRONMENT_CONFIG("LLM_API_URL", default="https://llm.apache.org/v1")
+    LLM_API_TOKEN = _config_secrets("LLM_API_TOKEN", STATE_DIR, default=None, cast=str)
+    LLM_MODEL = _ENVIRONMENT_CONFIG("LLM_MODEL", default="qwen3.8-27b")
     RELEASE_CATALOG_URL = _config_secrets(
         "RELEASE_CATALOG_URL", STATE_DIR, default="https://release-catalog.apache.org/"
     )

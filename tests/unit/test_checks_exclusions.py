@@ -82,8 +82,9 @@ def test_broad_exclusions_anchored_to_their_directory(pattern: str, covered: lis
 
 
 def test_broad_exclusions_are_limited_in_number() -> None:
-    patterns = [f"module{number}/**/*.js" for number in range(150)]
-    assert len(exclusions.broad_exclusions(_POLICY, exclusions.RAT_CHECK, "", patterns, ["module7/app.js"])) == 100
+    patterns = [f"module{number}/**/*.js" for number in range(exclusions._BROAD_PATTERNS_MAX + 50)]
+    found = exclusions.broad_exclusions(_POLICY, exclusions.RAT_CHECK, "", patterns, ["module7/app.js"])
+    assert len(found) == exclusions._BROAD_PATTERNS_MAX
 
 
 def test_broad_exclusions_covering_the_same_files_are_listed_once() -> None:
@@ -191,8 +192,13 @@ def test_generated_files_are_not_source_code(tmp_path: pathlib.Path) -> None:
         ("/*.py", True),
         ("docs/*.py", False),
         ("web*/**/*.js", False),
-        ("**/*.json", False),
+        # Broad whatever the type of file, though nothing is reported for files no check reads
+        ("**/*.json", True),
+        ("*.html", True),
         ("docs/guide.md", False),
+        # Some of the files of a type, which is a choice about those files
+        ("Test*.java", False),
+        ("**/IT*.java", False),
         ("src/**/*.min.js", False),
         ("a/b/c/d/e/f/g/h/i/**/*.js", True),
         ("a/b/c/d/e/f/g/h/i/j/**/*.js", False),

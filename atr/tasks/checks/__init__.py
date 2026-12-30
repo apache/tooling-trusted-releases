@@ -41,6 +41,7 @@ import atr.db as db
 import atr.db.interaction as interaction
 import atr.errors as errors
 import atr.hashes as hashes
+import atr.llm as llm
 import atr.log as log
 import atr.models.safe as safe
 import atr.models.sql as sql
@@ -562,6 +563,10 @@ async def _resolve_is_podling(release: sql.Release, rel_path: str | None = None)
     return (release.committee is not None) and release.committee.is_podling
 
 
+async def _resolve_llm_model(release: sql.Release, rel_path: str | None = None) -> str | None:
+    return llm.model()
+
+
 async def _resolve_project_key(release: sql.Release, rel_path: str | None = None) -> str:
     return str(release.project_key)
 
@@ -644,6 +649,7 @@ _EXTRA_ARG_RESOLVERS: Final[dict[str, Callable[[sql.Release, str | None], Any]]]
     "cross_format_sibling_swhids": _resolve_cross_format_sibling_swhids,
     "github_tp_sha": _resolve_github_tp_sha,
     "is_podling": _resolve_is_podling,
+    "llm_model": _resolve_llm_model,
     "project_key": _resolve_project_key,
     "rat_excludes_hash": _resolve_rat_excludes_hash,
     "rat_jar_name": _resolve_rat_jar_name,

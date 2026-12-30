@@ -15,6 +15,7 @@
 # specific language governing permissions and limitations
 # under the License.
 
+import asyncio
 import pathlib
 import tarfile
 from typing import Final
@@ -488,12 +489,32 @@ def test_headers_validate_standard_header_still_passes_with_committee_headers():
     assert license.headers_validate(content, "example.py", pekko) == (True, None)
 
 
+@pytest.mark.parametrize(
+    ("name", "checked"),
+    [
+        ("Main.java", True),
+        ("service.proto", True),
+        ("service.thrift", True),
+        ("build.gradle", True),
+        ("FindThing.cmake", True),
+        ("page.ftl", True),
+        ("mail.vm", True),
+        ("index.html", False),
+        ("site.css", False),
+        ("pom.xml", False),
+        ("config.yaml", False),
+    ],
+)
+def test_headers_should_check_by_file_type(name: str, checked: bool) -> None:
+    assert license.headers_should_check(f"src/{name}") is checked
+
+
 def test_third_party_banner_and_copyright_on_one_line_are_one_notice(tmp_path):
     cache_dir = _cache_with_root(tmp_path)
     root = cache_dir / "apache-test-0.2"
     (root / "LICENSE").path.write_text(constants.APACHE_LICENSE_2_0)
     (root / "site.js").path.write_text(ASF_HEADER + "\n/*! Copyright 2019 Widgetworks | MIT License */\n")
-    results = license._third_party_check_core_logic(cache_dir, "test")
+    results = _third_party_check(cache_dir, "test")
     suggestions = _third_party_with_status(results, sql.CheckResultStatus.SUGGESTION)
     assert [r.data["notice"] for r in suggestions] == ["Widgetworks"]
 
@@ -504,7 +525,7 @@ def test_third_party_banner_beside_a_copyright_holder(tmp_path):
     (root / "LICENSE").path.write_text(constants.APACHE_LICENSE_2_0)
     content = ASF_HEADER + "\n// Copyright 2019 Widgetworks GmbH\n/*! widgetkit v3 | MIT License */\n"
     (root / "site.js").path.write_text(content)
-    results = license._third_party_check_core_logic(cache_dir, "test")
+    results = _third_party_check(cache_dir, "test")
     suggestions = _third_party_with_status(results, sql.CheckResultStatus.SUGGESTION)
     assert [r.data["notice"] for r in suggestions] == ["Widgetworks GmbH", "widgetkit v3 | MIT License"]
 
@@ -515,7 +536,7 @@ def test_third_party_banner_after_code_on_its_line(tmp_path):
     (root / "LICENSE").path.write_text(constants.APACHE_LICENSE_2_0)
     code = "var a=1;" * 60
     (root / "site.js").path.write_text(ASF_HEADER + f"\n{code} /*! widgetkit v3 | MIT License */\n")
-    results = license._third_party_check_core_logic(cache_dir, "test")
+    results = _third_party_check(cache_dir, "test")
     suggestions = _third_party_with_status(results, sql.CheckResultStatus.SUGGESTION)
     assert [r.data["notice"] for r in suggestions] == ["widgetkit v3 | MIT License"]
 
@@ -525,7 +546,7 @@ def test_third_party_banner_below_header(tmp_path):
     root = cache_dir / "apache-test-0.2"
     (root / "LICENSE").path.write_text(constants.APACHE_LICENSE_2_0)
     (root / "site.css").path.write_text(ASF_HEADER + "\n/*! widgetkit v3 | MIT License */\nbody {}\n")
-    results = license._third_party_check_core_logic(cache_dir, "test")
+    results = _third_party_check(cache_dir, "test")
     members = [r for r in results if isinstance(r, license.MemberResult)]
     assert [(r.path, r.status) for r in members] == [("apache-test-0.2/site.css", sql.CheckResultStatus.SUGGESTION)]
 
@@ -536,7 +557,7 @@ def test_third_party_banner_can_name_its_license_on_a_later_line(tmp_path):
     (root / "LICENSE").path.write_text(constants.APACHE_LICENSE_2_0)
     banner = "/*!\n * widgetkit v3\n * @license MIT\n */"
     (root / "site.css").path.write_text(ASF_HEADER + "\n" + banner + "\nbody {}\n")
-    results = license._third_party_check_core_logic(cache_dir, "test")
+    results = _third_party_check(cache_dir, "test")
     members = [r for r in results if isinstance(r, license.MemberResult)]
     assert [(r.status, r.data["notice"]) for r in members] == [(sql.CheckResultStatus.SUGGESTION, "@license MIT")]
 
@@ -547,7 +568,7 @@ def test_third_party_banner_ends_where_its_comment_does(tmp_path):
     (root / "LICENSE").path.write_text("This product has a font family and a margin.\n")
     minified = "/*! widgetkit v3 | MIT License */html{font-family:sans-serif}body{margin:0}\n"
     (root / "site.css").path.write_text(ASF_HEADER + "\n" + minified)
-    results = license._third_party_check_core_logic(cache_dir, "test")
+    results = _third_party_check(cache_dir, "test")
     members = [r for r in results if isinstance(r, license.MemberResult)]
     assert [(r.status, r.data["notice"]) for r in members] == [
         (sql.CheckResultStatus.SUGGESTION, "widgetkit v3 | MIT License")
@@ -559,7 +580,7 @@ def test_third_party_banner_is_not_in_a_code_string(tmp_path):
     root = cache_dir / "apache-test-0.2"
     (root / "LICENSE").path.write_text(constants.APACHE_LICENSE_2_0)
     (root / "site.js").path.write_text(ASF_HEADER + "\nvar x = 'MIT License';\n")
-    results = license._third_party_check_core_logic(cache_dir, "test")
+    results = _third_party_check(cache_dir, "test")
     assert results[-1].data["notices_found"] == 0
 
 
@@ -569,7 +590,7 @@ def test_third_party_banner_is_not_mentioned_by_the_words_of_an_address(tmp_path
     (root / "LICENSE").path.write_text("See https://www.apache.org/licenses/ for the terms.\n")
     banner = "/*! widgetkit v3 | MIT License | https://example.org/widgetkit */"
     (root / "site.css").path.write_text(ASF_HEADER + "\n" + banner + "\nbody {}\n")
-    results = license._third_party_check_core_logic(cache_dir, "test")
+    results = _third_party_check(cache_dir, "test")
     members = [r for r in results if isinstance(r, license.MemberResult)]
     assert [r.status for r in members] == [sql.CheckResultStatus.SUGGESTION]
 
@@ -597,7 +618,7 @@ def test_third_party_copyright_in_one_line_xml_comment(tmp_path):
     cache_dir = _cache_with_root(tmp_path)
     root = cache_dir / "apache-test-0.2"
     (root / "a.py").path.write_text(ASF_HEADER + "\n<!-- Copyright 2019 Widgetworks Ltd -->\n")
-    results = license._third_party_check_core_logic(cache_dir, "test")
+    results = _third_party_check(cache_dir, "test")
     suggestions = _third_party_with_status(results, sql.CheckResultStatus.SUGGESTION)
     assert [r.data["notice"] for r in suggestions] == ["Widgetworks Ltd"]
 
@@ -606,7 +627,7 @@ def test_third_party_copyright_line_of_spaces_is_quick(tmp_path):
     cache_dir = _cache_with_root(tmp_path)
     root = cache_dir / "apache-test-0.2"
     (root / "a.py").path.write_text(ASF_HEADER + "\n# Copyright" + (" " * 7000) + "\n")
-    results = license._third_party_check_core_logic(cache_dir, "test")
+    results = _third_party_check(cache_dir, "test")
     assert results[-1].data["notices_found"] == 0
 
 
@@ -616,7 +637,7 @@ def test_third_party_holder_on_several_files_has_a_result_for_each(tmp_path):
     (root / "LICENSE").path.write_text(constants.APACHE_LICENSE_2_0)
     for name in ("a.py", "b.py"):
         (root / name).path.write_text(ASF_HEADER + "\n# Copyright 2019 Widgetworks Ltd <dev@widgetworks.test>\n")
-    results = license._third_party_check_core_logic(cache_dir, "test")
+    results = _third_party_check(cache_dir, "test")
     suggestions = _third_party_with_status(results, sql.CheckResultStatus.SUGGESTION)
     assert [r.path for r in suggestions] == ["apache-test-0.2/a.py", "apache-test-0.2/b.py"]
     assert results[-1].data == {
@@ -624,7 +645,21 @@ def test_third_party_holder_on_several_files_has_a_result_for_each(tmp_path):
         "notices_found": 1,
         "notices_not_mentioned": 1,
         "notices": [{"name": "Widgetworks Ltd", "files": 2, "files_not_mentioned": 2}],
+        "mentions_found_by_model": [],
     }
+
+
+def test_third_party_holder_mentioned_in_a_maven_module_notice(tmp_path):
+    cache_dir = _cache_with_root(tmp_path)
+    module = cache_dir / "apache-test-0.2" / "core"
+    (module / "src/main/resources/META-INF").path.mkdir(parents=True)
+    (module / "src/main/resources/META-INF/NOTICE.txt").path.write_text("Includes software from Widgetworks.\n")
+    (module / "src/main/java").path.mkdir(parents=True)
+    source = ASF_HEADER.replace("# ", "// ") + "\n// Copyright 2019 Widgetworks\n"
+    (module / "src/main/java/A.java").path.write_text(source)
+    results = _third_party_check(cache_dir, "test")
+    assert _third_party_with_status(results, sql.CheckResultStatus.SUGGESTION) == []
+    assert results[-1].data["notices_found"] == 1
 
 
 def test_third_party_holder_mentioned_in_license(tmp_path):
@@ -632,7 +667,7 @@ def test_third_party_holder_mentioned_in_license(tmp_path):
     root = cache_dir / "apache-test-0.2"
     (root / "LICENSE").path.write_text(constants.APACHE_LICENSE_2_0 + "\nThis product bundles code from Widgetworks.\n")
     (root / "a.py").path.write_text(ASF_HEADER + "\n# Copyright 2019 Widgetworks Ltd\n")
-    results = license._third_party_check_core_logic(cache_dir, "test")
+    results = _third_party_check(cache_dir, "test")
     assert _third_party_with_status(results, sql.CheckResultStatus.SUGGESTION) == []
     assert results[-1].data["notices_found"] == 1
 
@@ -655,7 +690,7 @@ def test_third_party_file_listed_by_path_in_license(tmp_path, listed, suggestion
     (root / "src" / "json" / "FloatingDecimal.java").path.write_text(
         ASF_HEADER + "\n// Copyright 2025 Victor Zverovich\n"
     )
-    results = license._third_party_check_core_logic(cache_dir, "test")
+    results = _third_party_check(cache_dir, "test")
     assert len(_third_party_with_status(results, sql.CheckResultStatus.SUGGESTION)) == suggestions
 
 
@@ -664,7 +699,7 @@ def test_third_party_holder_mentioned_by_hyphenated_file_name(tmp_path):
     root = cache_dir / "apache-test-0.2"
     (root / "LICENSE").path.write_text(constants.APACHE_LICENSE_2_0 + "\nSee licenses/LICENSE-widgetworks.txt\n")
     (root / "a.py").path.write_text(ASF_HEADER + "\n# Copyright 2019 Widgetworks Ltd\n")
-    results = license._third_party_check_core_logic(cache_dir, "test")
+    results = _third_party_check(cache_dir, "test")
     assert _third_party_with_status(results, sql.CheckResultStatus.SUGGESTION) == []
 
 
@@ -676,7 +711,7 @@ def test_third_party_holder_mentioned_in_module_notice(tmp_path):
         (root / module).path.mkdir()
         (root / module / "a.py").path.write_text(ASF_HEADER + "\n# Copyright 2019 Widgetworks Ltd\n")
     (root / "one" / "NOTICE").path.write_text("Includes code developed by Widgetworks Ltd.\n")
-    results = license._third_party_check_core_logic(cache_dir, "test")
+    results = _third_party_check(cache_dir, "test")
     suggestions = _third_party_with_status(results, sql.CheckResultStatus.SUGGESTION)
     assert [r.path for r in suggestions] == ["apache-test-0.2/two/a.py"]
 
@@ -686,7 +721,7 @@ def test_third_party_holder_not_mentioned_by_apache_license_words(tmp_path):
     root = cache_dir / "apache-test-0.2"
     (root / "LICENSE").path.write_text(constants.APACHE_LICENSE_2_0)
     (root / "a.py").path.write_text(ASF_HEADER + "\n# Copyright 2020 Acme Systems Limited\n")
-    results = license._third_party_check_core_logic(cache_dir, "test")
+    results = _third_party_check(cache_dir, "test")
     assert len(_third_party_with_status(results, sql.CheckResultStatus.SUGGESTION)) == 1
 
 
@@ -700,6 +735,7 @@ def test_third_party_holder_not_mentioned_by_apache_license_words(tmp_path):
         ("International Business Machines Corporation", "(c) International Business Machines Corp.", 0),
         ("the original author or authors.", "Copyright 2002-2023 the original author or authors.", 0),
         ("the original author or authors.", "Written by the authors of the original.", 1),
+        ("the Widgetkit developers", "Widgetkit\nCopyright 2019 Example Org", 0),
     ],
 )
 def test_third_party_holder_is_mentioned_by_its_name_as_a_phrase(tmp_path, holder, notice, suggestions):
@@ -707,8 +743,119 @@ def test_third_party_holder_is_mentioned_by_its_name_as_a_phrase(tmp_path, holde
     root = cache_dir / "apache-test-0.2"
     (root / "NOTICE").path.write_text(notice + "\n")
     (root / "a.py").path.write_text(ASF_HEADER + "\n# Copyright 2019 " + holder + "\n")
-    results = license._third_party_check_core_logic(cache_dir, "test")
+    results = _third_party_check(cache_dir, "test")
     assert len(_third_party_with_status(results, sql.CheckResultStatus.SUGGESTION)) == suggestions
+
+
+@pytest.mark.asyncio
+async def test_third_party_model_is_asked_once_for_files_under_the_same_documents(tmp_path, monkeypatch):
+    answer = {"mentioned": "yes", "quote": "software from the Widget Works project"}
+    mentions, questions = await _third_party_ask_about_one_notice(tmp_path, monkeypatch, answer)
+    assert len(questions) == 1
+    assert "Notice: Widgetworks Ltd" in questions[0]
+    # The terms of the Apache License are left out of the question
+    assert "Grant of Copyright License" not in questions[0]
+    assert mentions == [
+        {
+            "notice": "Widgetworks Ltd",
+            "files": ["apache-test-0.2/a.py", "apache-test-0.2/b.py"],
+            "model": "test-model",
+            "quote": "software from the Widget Works project",
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_third_party_model_keeps_what_it_found_when_time_runs_out(tmp_path, monkeypatch):
+    cache_dir = _cache_with_root(tmp_path)
+    root = cache_dir / "apache-test-0.2"
+    (root / "NOTICE").path.write_text("Includes software from the Widget Works project.\n")
+    (root / "a.py").path.write_text(ASF_HEADER + "\n# Copyright 2019 Widgetworks Ltd\n")
+    (root / "b.py").path.write_text(ASF_HEADER + "\n# Copyright 2019 Gadgetworks Ltd\n")
+    asked: list[str] = []
+
+    async def ask(_instructions: str, question: str) -> dict[str, str]:
+        asked.append(question)
+        if len(asked) > 1:
+            await asyncio.sleep(60)
+        return {"mentioned": "yes", "quote": "software from the Widget Works project"}
+
+    monkeypatch.setattr(license.llm, "ask", ask)
+    monkeypatch.setattr(license, "_THIRD_PARTY_MODEL_SECONDS", 0.05)
+    found = license._third_party_find(cache_dir, "test")
+    mentions = await license._third_party_model_mentions(found, "test-model")
+    assert [mention["notice"] for mention in mentions] == ["Widgetworks Ltd"]
+    assert len(asked) == 2
+
+
+def test_third_party_model_mention_removes_the_suggestions_for_its_files(tmp_path):
+    cache_dir = _cache_with_root(tmp_path)
+    root = cache_dir / "apache-test-0.2"
+    for name in ("a.py", "b.py"):
+        (root / name).path.write_text(ASF_HEADER + "\n# Copyright 2019 Widgetworks Ltd\n")
+    found = license._third_party_find(cache_dir, "test")
+    mention = {"notice": "Widgetworks Ltd", "files": ["apache-test-0.2/a.py"], "model": "test-model", "quote": "q"}
+    results = license._third_party_results(found, [mention])
+    suggestions = _third_party_with_status(results, sql.CheckResultStatus.SUGGESTION)
+    assert [r.path for r in suggestions] == ["apache-test-0.2/b.py"]
+    assert results[-1].data["notices"] == [{"name": "Widgetworks Ltd", "files": 2, "files_not_mentioned": 1}]
+    assert results[-1].data["mentions_found_by_model"] == [mention]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "answer",
+    [
+        None,
+        {},
+        {"mentioned": "no", "quote": ""},
+        {"mentioned": "unsure", "quote": "software from the Widget Works project"},
+        # A quote which isn't in LICENSE or NOTICE, such as the notice from the source file
+        {"mentioned": "yes", "quote": "Copyright 2019 Widgetworks Ltd"},
+        {"mentioned": "yes", "quote": ""},
+        {"mentioned": "yes", "quote": "the"},
+    ],
+)
+async def test_third_party_model_needs_a_yes_with_a_quote_from_the_documents(tmp_path, monkeypatch, answer):
+    mentions, _questions = await _third_party_ask_about_one_notice(tmp_path, monkeypatch, answer)
+    assert mentions == []
+
+
+def test_third_party_model_questions_are_one_for_each_set_of_documents(tmp_path):
+    cache_dir = _cache_with_root(tmp_path)
+    root = cache_dir / "apache-test-0.2"
+    (root / "NOTICE").path.write_text("Apache Test\n")
+    for module in ("one", "two", "three"):
+        (root / module).path.mkdir()
+        (root / module / "a.py").path.write_text(ASF_HEADER + "\n# Copyright 2019 Widgetworks Ltd\n")
+    (root / "two" / "b.py").path.write_text(ASF_HEADER + "\n# Copyright 2019 Widgetworks Ltd\n")
+    (root / "two" / "NOTICE").path.write_text("Module two\n")
+    questions = license._third_party_model_questions(license._third_party_find(cache_dir, "test"))
+    assert [(name, files, documents.split()) for name, files, documents in questions] == [
+        ("Widgetworks Ltd", ["apache-test-0.2/one/a.py", "apache-test-0.2/three/a.py"], ["Apache", "Test"]),
+        (
+            "Widgetworks Ltd",
+            ["apache-test-0.2/two/a.py", "apache-test-0.2/two/b.py"],
+            ["Module", "two", "Apache", "Test"],
+        ),
+    ]
+
+
+def test_third_party_model_questions_have_a_limit(tmp_path):
+    cache_dir = _cache_with_root(tmp_path)
+    root = cache_dir / "apache-test-0.2"
+    (root / "NOTICE").path.write_text("Apache Test\n")
+    for number in range(license._THIRD_PARTY_MAX_QUESTIONS + 5):
+        (root / f"file{number}.py").path.write_text(ASF_HEADER + f"\n# Copyright 2019 Widgetworks{number} Ltd\n")
+    questions = license._third_party_model_questions(license._third_party_find(cache_dir, "test"))
+    assert len(questions) == license._THIRD_PARTY_MAX_QUESTIONS
+
+
+def test_third_party_model_questions_leave_out_notices_with_no_documents(tmp_path):
+    cache_dir = _cache_with_root(tmp_path)
+    root = cache_dir / "apache-test-0.2"
+    (root / "a.py").path.write_text(ASF_HEADER + "\n# Copyright 2019 Widgetworks Ltd\n")
+    assert license._third_party_model_questions(license._third_party_find(cache_dir, "test")) == []
 
 
 def test_third_party_source_file_with_a_legal_name_is_checked(tmp_path):
@@ -717,7 +864,7 @@ def test_third_party_source_file_with_a_legal_name_is_checked(tmp_path):
     (root / "LICENSE").path.write_text(constants.APACHE_LICENSE_2_0)
     (root / "LicenseChecker.java").path.write_text(ASF_HEADER + "\n// Copyright 2019 Widgetworks Ltd\n")
     (root / "LICENSE-widget.txt").path.write_text(ASF_HEADER + "\n# Copyright 2019 Gridline Ltd\n")
-    results = license._third_party_check_core_logic(cache_dir, "test")
+    results = _third_party_check(cache_dir, "test")
     suggestions = _third_party_with_status(results, sql.CheckResultStatus.SUGGESTION)
     assert [r.path for r in suggestions] == ["apache-test-0.2/LicenseChecker.java"]
 
@@ -728,7 +875,7 @@ def test_third_party_unreadable_file_is_recorded(tmp_path):
     (root / "a.py").path.write_text(ASF_HEADER + "\n# Copyright 2019 Widgetworks Ltd\n")
     (root / "b.py").path.write_text(ASF_HEADER)
     (root / "b.py").path.chmod(0)
-    results = license._third_party_check_core_logic(cache_dir, "test")
+    results = _third_party_check(cache_dir, "test")
     exceptions = _third_party_with_status(results, sql.CheckResultStatus.EXCEPTION)
     assert [r.path for r in exceptions] == ["apache-test-0.2/b.py"]
     assert results[-1].data["notices_found"] == 1
@@ -739,7 +886,7 @@ def test_third_party_ignores_own_license_tag(tmp_path):
     root = cache_dir / "apache-test-0.2"
     (root / "LICENSE").path.write_text(constants.APACHE_LICENSE_2_0)
     (root / "own.js").path.write_text(ASF_HEADER + "\n/** @license Apache-2.0 */\n")
-    results = license._third_party_check_core_logic(cache_dir, "test")
+    results = _third_party_check(cache_dir, "test")
     assert results[-1].data["notices_found"] == 0
 
 
@@ -759,7 +906,7 @@ def test_third_party_ignores_own_and_placeholder_copyright(tmp_path, line):
     cache_dir = _cache_with_root(tmp_path)
     root = cache_dir / "apache-test-0.2"
     (root / "a.py").path.write_text(ASF_HEADER + "\n" + line + "\n")
-    results = license._third_party_check_core_logic(cache_dir, "widgetkit")
+    results = _third_party_check(cache_dir, "widgetkit")
     assert results[-1].data["notices_found"] == 0
 
 
@@ -769,7 +916,7 @@ def test_third_party_skips_files_without_apache_header(tmp_path):
     (root / "a.py").path.write_text("# Copyright 2019 Widgetworks Ltd\n")
     (root / "licenses").path.mkdir()
     (root / "licenses" / "widget.txt").path.write_text(ASF_HEADER + "\n# Copyright 2019 Widgetworks Ltd\n")
-    results = license._third_party_check_core_logic(cache_dir, "test")
+    results = _third_party_check(cache_dir, "test")
     assert results[-1].data["files_checked"] == 0
     assert results[-1].data["notices_found"] == 0
 
@@ -797,6 +944,31 @@ def _files_checked(results: list[object]) -> int:
         if isinstance(r, license.ArtifactResult) and (r.data is not None) and ("files_checked" in r.data):
             return r.data["files_checked"]
     return 0
+
+
+def _third_party_check(cache_dir: safe.StatePath, committee_key: str, *extra_headers: bytes) -> list[license.Result]:
+    return license._third_party_results(license._third_party_find(cache_dir, committee_key, extra_headers), [])
+
+
+async def _third_party_ask_about_one_notice(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, answer: dict[str, str] | None
+) -> tuple[list[dict], list[str]]:
+    """The mentions found in a release with a notice on two files, given the model's answer."""
+    cache_dir = _cache_with_root(tmp_path)
+    root = cache_dir / "apache-test-0.2"
+    (root / "LICENSE").path.write_text(constants.APACHE_LICENSE_2_0)
+    (root / "NOTICE").path.write_text("Apache Test\nIncludes software from the\nWidget Works project.\n")
+    for name in ("a.py", "b.py"):
+        (root / name).path.write_text(ASF_HEADER + "\n# Copyright 2019 Widgetworks Ltd\n")
+    questions: list[str] = []
+
+    async def ask(_instructions: str, question: str) -> dict[str, str] | None:
+        questions.append(question)
+        return answer
+
+    monkeypatch.setattr(license.llm, "ask", ask)
+    found = license._third_party_find(cache_dir, "test")
+    return await license._third_party_model_mentions(found, "test-model"), questions
 
 
 def _third_party_with_status(
