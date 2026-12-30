@@ -120,7 +120,8 @@ given in [The earlier dist/dev workflow](staging-and-voting#the-earlier-distdev-
 The `atr` command line client, the
 [Trusted Releases Client](https://github.com/apache/tooling-releases-client), can take a release
 from start to announcement, including starting the release and uploading files to it. It
-authenticates with a [personal access token](release-manager-setup#personal-access-tokens), and it
+authenticates with a [personal access token](release-manager-setup#personal-access-tokens), which
+it gets for you when you run `atr login` and approve in your browser, and it
 can also drive rsync for you once you have registered an [SSH key](release-manager-setup#ssh-keys).
 
 Our [client guide](client-guide) covers installation and follows a release from start to announcement. The client's [command reference](https://github.com/apache/tooling-releases-client/blob/main/COMMANDS.md) lists every command.

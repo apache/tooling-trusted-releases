@@ -76,7 +76,8 @@ page that covers it in full.
 * **Signing key** - an OpenPGP key used to sign release artifacts. A committee's signing keys are
   its members' public keys. See [Signing artifacts](signing-artifacts).
 * **PAT** - Personal Access Token, a credential that identifies you to ATR's API and command line
-  tooling. See [Access credentials](release-manager-setup#access-credentials).
+  tooling. You create one on the tokens page, or get one by running `atr login` in the client. See
+  [Access credentials](release-manager-setup#access-credentials).
 * **JWT** - JSON Web Token, a short-lived credential issued in exchange for a PAT.
 * **Uploads from GitHub Actions** - building and signing release artifacts in a GitHub Actions
   workflow that uploads them to ATR, available to projects with reproducible builds. See
