@@ -77,10 +77,10 @@ RUN set -eux; \
     rm -rf /tmp/apache-rat
 
 # WORKDIR /var/run
-ENV SYFT_VERSION=1.57.2
+ENV SYFT_VERSION=1.58.0
 ENV SYFT_INSTALL_SHA256=2ed88b163a4576521598f9e573bd3d64f39c7b5912a21fb9571a9d604ca64b3b
-ENV SYFT_SHA256_amd64=17cc40c1e40dbfdeb8c84b6d9928909bceb793f22e8a8023ef408625f1d96ec5
-ENV SYFT_SHA256_arm64=2bbe674996bbe831dcc68fa50b0c5e68acd728c5d9da7cc68d88713a9ef6b748
+ENV SYFT_SHA256_amd64=13015b73402eaea5fb8eb3d681b8f7e687a1eb430d9a29e98cdb53c5d47affbc
+ENV SYFT_SHA256_arm64=de4c5f625db5a4f4a0a097aab15cedcafa8924a3fdeff8594411d6f31f304161
 # RUN GOPATH=/usr/local go install github.com/anchore/syft/cmd/syft@v${SYFT_VERSION}
 # Faster than a go-install; the resulting binary is pinned by SHA after install
 RUN case "$TARGETARCH" in \
