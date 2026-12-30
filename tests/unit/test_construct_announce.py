@@ -405,6 +405,25 @@ def test_release_notes_and_the_vote_email_have_to_match(body: str, release_notes
         construct.vote_body_with_release_notes(body, release_notes)
 
 
+def test_release_notes_can_be_for_the_second_round_vote_email_only() -> None:
+    body = construct.vote_body_with_release_notes("My own email", "Wave 7", "Notes: {{RELEASE_NOTES}}")
+
+    assert body == "My own email"
+
+
+@pytest.mark.parametrize("body", ["My own email", "{{RELEASE_NOTES}}"])
+def test_the_form_asks_for_the_release_notes_that_the_second_round_vote_email_uses(body: str) -> None:
+    with pytest.raises(ValueError, match="Enter the release notes, as the second round vote email uses them"):
+        construct.vote_body_with_release_notes(body, "", "Notes: {{RELEASE_NOTES}}")
+
+
+def test_the_form_limits_the_release_notes_in_the_second_round_vote_email() -> None:
+    release_notes = "x" * construct.RELEASE_NOTES_MAX_LENGTH
+
+    with pytest.raises(ValueError, match="more than 100,000 characters"):
+        construct.vote_body_with_release_notes("{{RELEASE_NOTES}}", release_notes, "{{RELEASE_NOTES}}" * 2)
+
+
 @pytest.mark.parametrize(("uses", "refused"), [(1, False), (2, True)])
 def test_the_form_limits_the_release_notes_in_a_vote_email_in_all(uses: int, refused: bool) -> None:
     body = construct.RELEASE_NOTES_VARIABLE * uses
@@ -431,6 +450,22 @@ async def test_start_vote_limits_the_release_notes_in_the_email_in_all(monkeypat
         assert error.value.errorcode == 400
     else:
         assert (await build)[1] == release_notes
+
+
+@pytest.mark.asyncio
+async def test_a_second_round_vote_email_leaves_out_release_notes_that_are_too_long(monkeypatch) -> None:
+    missing: list[str] = []
+
+    _subject, body = await _second_round_start_vote_subject_and_body(
+        monkeypatch,
+        "",
+        "{{VERSION}} {{RELEASE_NOTES}}{{RELEASE_NOTES}}",
+        missing,
+        release_notes="x" * construct.RELEASE_NOTES_MAX_LENGTH,
+    )
+
+    assert body == "1.0.0 "
+    assert missing == ["RELEASE_NOTES"]
 
 
 @pytest.mark.asyncio

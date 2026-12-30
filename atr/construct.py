@@ -610,8 +610,9 @@ async def start_vote_subject_and_body(
 ) -> tuple[str, str]:
     """The subject and body of a vote email, from templates.
 
-    Raises NoValueError if a variable that must have a value has none. If a list is given as missing,
-    the names of those variables are added to it and nothing is raised.
+    Raises NoValueError if a variable that must have a value has none, and ReleaseNotesTooLongError if the
+    release notes are too long. If a list is given as missing, the names of those variables are added to it
+    and nothing is raised. Release notes that are too long are then left out.
     """
     import atr.get.checklist as checklist
     import atr.get.manifest as manifest
@@ -712,7 +713,11 @@ async def start_vote_subject_and_body(
         "YOUR_FULL_NAME": options.fullname,
     }
     _require_values([(subject, subject_values), (body, body_values)], missing)
-    _ensure_release_notes_fit(body, body_values["RELEASE_NOTES"])
+    if not _release_notes_fit(body, body_values["RELEASE_NOTES"]):
+        if missing is None:
+            raise ReleaseNotesTooLongError()
+        missing.append("RELEASE_NOTES")
+        body_values["RELEASE_NOTES"] = ""
     subject = _substitute(subject, subject_values, "vote_subject")
     body = _substitute(body, body_values, "vote")
     return subject, body
@@ -1060,23 +1065,24 @@ def validate_template_variables(value: str, names: frozenset[str]) -> str:
     return value
 
 
-def vote_body_with_release_notes(body: str, release_notes: str) -> str:
+def vote_body_with_release_notes(body: str, release_notes: str, second_round_template: str = "") -> str:
     """The body of a vote email from the start vote form, with the release notes in place of their variable.
 
-    Raises ValueError if only one of the variable and the notes is there, or if the notes are too long.
+    A podling's second round email is built from its template later, with the same release notes.
+    Raises ValueError if the notes are missing, too long, or not used by either email.
     """
     text = _release_notes_text(release_notes)
-    if RELEASE_NOTES_VARIABLE in body:
-        if not text:
-            raise ValueError(f"Enter the release notes, or remove {RELEASE_NOTES_VARIABLE} from the email")
-        try:
-            _ensure_release_notes_fit(body, text)
-        except ReleaseNotesTooLongError as e:
-            raise ValueError(str(e)) from e
-        return body.replace(RELEASE_NOTES_VARIABLE, text)
-    if text:
+    in_body = RELEASE_NOTES_VARIABLE in body
+    in_second_round = RELEASE_NOTES_VARIABLE in second_round_template
+    if text and (not in_body) and (not in_second_round):
         raise ValueError(f"The email has no {RELEASE_NOTES_VARIABLE} to replace with the release notes")
-    return body
+    if (not text) and in_second_round:
+        raise ValueError("Enter the release notes, as the second round vote email uses them")
+    if (not text) and in_body:
+        raise ValueError(f"Enter the release notes, or remove {RELEASE_NOTES_VARIABLE} from the email")
+    if not (_release_notes_fit(body, text) and _release_notes_fit(second_round_template, text)):
+        raise ValueError(str(ReleaseNotesTooLongError()))
+    return body.replace(RELEASE_NOTES_VARIABLE, text)
 
 
 def vote_subject_template_variables() -> list[tuple[str, str]]:
@@ -1085,11 +1091,6 @@ def vote_subject_template_variables() -> list[tuple[str, str]]:
 
 def vote_template_variables() -> list[tuple[str, str]]:
     return [(name, TEMPLATE_DESCRIPTIONS[name]) for name in sorted(VOTE_VARIABLE_NAMES - _UNLISTED_VARIABLE_NAMES)]
-
-
-def _ensure_release_notes_fit(body: str, text: str) -> None:
-    if (body.count(RELEASE_NOTES_VARIABLE) * len(text)) > RELEASE_NOTES_MAX_LENGTH:
-        raise ReleaseNotesTooLongError()
 
 
 def _podling_disclaimer(project: sql.Project, committee: sql.Committee) -> str:
@@ -1108,6 +1109,10 @@ def _podling_disclaimer(project: sql.Project, committee: sql.Committee) -> str:
         "does indicate that the project has yet to be fully endorsed "
         "by the ASF.\n"
     )
+
+
+def _release_notes_fit(body: str, text: str) -> bool:
+    return (body.count(RELEASE_NOTES_VARIABLE) * len(text)) <= RELEASE_NOTES_MAX_LENGTH
 
 
 def _release_notes_text(release_notes: str) -> str:

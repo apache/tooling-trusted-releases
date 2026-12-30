@@ -183,13 +183,13 @@ def _podling_vote_round(release: sql.Release, committee: sql.Committee) -> int |
     return 2 if (release.podling_thread_id is not None) else 1
 
 
-def _render_body_field(default_body: str, project_key: str) -> htm.Element:
+def _render_body_field(body: str, project_key: str) -> htm.Element:
     """Render the body textarea with a link to edit the template."""
     textarea = htpy.textarea(
         "#body.form-control.font-monospace",
         name="body",
         rows="12",
-    )[default_body]
+    )[body]
 
     settings_url = util.as_url(projects.view, project_key=project_key) + "?tab=vote#start_vote_template"
     link = htm.div(".form-text.text-muted.mt-2")[
@@ -279,6 +279,7 @@ async def _render_page(  # noqa: C901
 
     custom_subject_widget = _render_subject_field(default_subject, release.project.key)
     custom: dict[str, htm.Element | htm.VoidElement] = {"subject": custom_subject_widget}
+    body = _submitted_body(flash_data, default_body)
 
     if expedited:
         private_address = f"private@{release.committee.list_domain}"
@@ -294,7 +295,7 @@ async def _render_page(  # noqa: C901
                 "#body.form-control.font-monospace",
                 name="body",
                 rows="12",
-            )[default_body],
+            )[body],
             htm.div(".form-text.text-muted.mt-2")[
                 "This is the default expedited vote message. Edit it if needed before sending.",
             ],
@@ -323,7 +324,7 @@ async def _render_page(  # noqa: C901
                 "If the option you pick is not a mailing list, "
                 "you will not be able to use vote tabulation."
             )
-        custom["body"] = _render_body_field(default_body, release.project.key)
+        custom["body"] = _render_body_field(body, release.project.key)
         settings = await interaction.release_settings(release)
         policy_to, policy_cc, policy_bcc = settings.policy_recipients(sql.RecipientAction.VOTE)
         permitted_set = set(permitted_recipients)
@@ -392,6 +393,7 @@ async def _render_page(  # noqa: C901
             skip.append("notify_when_finished")
             _add_automatic_publish_fields(custom, skip, publish_eligible)
 
+    # Not the submitted body, as the box would go if the variable was removed from it
     if construct.RELEASE_NOTES_VARIABLE not in default_body:
         skip.append("release_notes")
 
@@ -429,7 +431,7 @@ async def _render_page(  # noqa: C901
         project_key=release.project.key,
         version_key=release.version,
     )
-    page.append(htpy.div("#vote-body-config.d-none", data_preview_url=preview_url))
+    page.append(htpy.div("#vote-body-config.d-none", data_preview_url=preview_url, data_pristine_body=default_body))
 
     return page.collect()
 
@@ -452,3 +454,10 @@ def _render_subject_field(default_subject: str, project_key: str) -> htm.Element
             ".",
         ],
     ]
+
+
+def _submitted_body(flash_data: dict, default_body: str) -> str:
+    """The email as it was when the form was refused, or the default if it wasn't."""
+    entry = flash_data.get("body") or flash_data.get("!body") or {}
+    original = entry.get("original")
+    return original if isinstance(original, str) else default_body

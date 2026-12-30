@@ -111,6 +111,8 @@ function attachEventListeners(
 	discardButton.addEventListener("click", () => {
 		bodyTextarea.value = state.pristineBody;
 		updateModifiedState();
+		// The duration may have been kept from a refused form, unlike the body
+		fetchNewBody(durationInput.value);
 	});
 }
 
@@ -129,7 +131,11 @@ function initVoteBodyDuration() {
 		return;
 	}
 
+	// The body may be an edited one, kept from a refused form
+	const submittedBody = bodyTextarea.value;
+	bodyTextarea.value = config.dataset.pristineBody ?? submittedBody;
 	const state = { pristineBody: bodyTextarea.value, isModified: false };
+	bodyTextarea.value = submittedBody;
 
 	const warningDiv = createWarningDiv();
 	bodyTextarea.parentNode.append(warningDiv);
@@ -156,6 +162,7 @@ function initVoteBodyDuration() {
 		updateModifiedState,
 		fetchNewBody,
 	);
+	updateModifiedState();
 }
 
 document.addEventListener("DOMContentLoaded", initVoteBodyDuration);
