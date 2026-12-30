@@ -409,6 +409,7 @@ artifacts.
 ```mermaid
 flowchart LR
     subgraph both ["Both ORM and DB cascade"]
+        direction TB
         CR["Release → CheckResult"]
         DI["Release → Distribution"]
         BP["Release → BallotPaper"]
@@ -416,11 +417,13 @@ flowchart LR
         PC["Project → ProjectCycle"]
     end
     subgraph orm_only ["ORM cascade only"]
+        direction TB
         RV["Release → Revision"]
         RP["Release → ReleasePolicy"]
         PP["Project → ReleasePolicy"]
     end
     subgraph db_only ["DB cascade only"]
+        direction TB
         QR["Release → Quarantined"]
         PA["Project → Artifact"]
         CK["Committee → KeyLink"]
