@@ -109,6 +109,7 @@ The System POST handler also handles a presentations vote bypass form.
 | Tab | `tab=` | Purpose |
 | --- | --- | --- |
 | Update | `update-committees` | Update PMC and podling information from Whimsy and LDAP. It runs daily on its own, so use it to bring the next run forward. It covers PMC member lists, release manager assignments, podling status, committee and podling retirements, and mailing list addresses. (Previously `update-projects`, “Update projects”.) |
+| Committee changes | `committee-changes` | Podlings and PMCs established, graduated, renamed, retired or restored in the last 365 days, newest first. Read from the audit log. |
 | Current releases | `releases` | Releases that have at least one workflow revision. Paginated, and filterable with `?q=`. Individual releases can be deleted from here. |
 | Catalog admin | `admin` | Lists committees, with an A–Z letter bar to jump to a letter. Each committee links to `/admin/catalog/<committee_key>` to review and correct its catalogued projects. |
 | Dist watcher rules | `dist-rules` | List, add, enable or disable, and delete distribution watcher rules. |

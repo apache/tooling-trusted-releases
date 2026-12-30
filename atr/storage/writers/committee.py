@@ -327,6 +327,9 @@ class FoundationAdmin(CommitteeMember):
             committee = await self.__data.committee(key=self.__committee_key).demand(
                 storage.AccessError(f"Committee not found: {self.__committee_key}", status=404)
             )
+            if committee.is_archived:
+                await self.__data.rollback()
+                return
             committee.is_archived = True
             committee.archived = archived
             committee.mark_updated(by=self.__asf_uid, update_type=sql.UpdateType.MANUAL)
@@ -337,6 +340,8 @@ class FoundationAdmin(CommitteeMember):
         self.__write_as.append_to_audit_log(
             asf_uid=self.__asf_uid,
             committee_key=self.__committee_key,
+            is_podling=committee.is_podling,
+            committee_change="retired",
             archived=archived.isoformat() if (archived is not None) else None,
         )
 
@@ -381,6 +386,8 @@ class FoundationAdmin(CommitteeMember):
         self.__write_as.append_to_audit_log(
             asf_uid=self.__asf_uid,
             committee_key=self.__committee_key,
+            is_podling=committee.is_podling,
+            committee_change="restored",
         )
 
     async def roster_person_remove(self, asf_uid: str) -> None:

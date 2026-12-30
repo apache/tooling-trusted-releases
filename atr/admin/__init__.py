@@ -93,6 +93,7 @@ import atr.web as web
 ROUTES_MODULE: Final[Literal[True]] = True
 
 _CATALOG_OVERWRITE_CONFIRMATION: Final = "OVERWRITE PMC CATALOG DATA"
+_COMMITTEE_CHANGE_DAYS: Final = 365
 # The most paths a rule change lists before it gives a count of the rest
 _DIST_RULE_CHANGES_SHOWN: Final = 500
 _EMBARGO_DENIAL_DAYS: Final = 30
@@ -3148,6 +3149,25 @@ async def validate_jwt_post(
     return await _validate_jwt_page(rendered_form, result=result)
 
 
+def _audit_cutoff(days: int) -> str:
+    since = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=days)
+    return since.isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+def _audit_records(cutoff: str, logger: str, marker: bytes) -> Iterator[dict[str, Any]]:
+    directory = paths.get_audit_log_dir().path
+    for path in sorted(directory.glob("????-??-??.jsonl")):
+        if path.stem < cutoff[:10]:
+            continue
+        with path.open("rb") as handle:
+            for line in handle:
+                if (marker not in line) or (not line.endswith(b"\n")):
+                    continue
+                record = json.loads(line)
+                if (record["logger"] == logger) and (record["timestamp"] >= cutoff):
+                    yield record
+
+
 def _blank_to_none(value: str) -> str | None:
     value = value.strip()
     return value or None
@@ -3156,6 +3176,7 @@ def _blank_to_none(value: str) -> str | None:
 async def _catalog_page(active_tab: str, query_args: web.PageQuery, release_filter: str) -> str:
     tab_items = [
         htm.Tab("update-committees", "Update", _catalog_committees_update_tab),
+        htm.Tab("committee-changes", "Committee changes", _catalog_committee_changes_tab),
         htm.Tab("releases", "Current releases", lambda: _catalog_releases_tab(query_args, release_filter)),
         htm.Tab("admin", "Catalog admin", _catalog_admin_tab),
         htm.Tab("dist-rules", "Dist watcher rules", _catalog_dist_rules_tab),
@@ -3172,6 +3193,34 @@ async def _catalog_page(active_tab: str, query_args: web.PageQuery, release_filt
         content=page.collect(),
         javascripts=[util.static_url("js/src/uncatalogued-new-project.js")],
     )
+
+
+async def _catalog_committee_changes_tab() -> htm.Element:
+    changes = await asyncio.to_thread(_committee_changes, _audit_cutoff(_COMMITTEE_CHANGE_DAYS))
+    block = htm.Block()
+    block.h2["Committee changes"]
+    block.p[
+        "Podlings and PMCs that were established, graduated, renamed, retired or restored in the last"
+        f" {_COMMITTEE_CHANGE_DAYS} days, newest first."
+    ]
+    if not changes:
+        block.div(".alert.alert-info")["No committee changes were recorded in this period."]
+        return block.collect()
+    tbody = htm.Block(htm.tbody)
+    for change in changes:
+        event = change["event"]
+        tbody.tr[
+            htm.td[util.format_datetime(datetime.datetime.fromisoformat(change["timestamp"]))],
+            htm.td[htm.code[event["committee_key"]]],
+            _committee_change_cell(event),
+            htm.td[event.get("admin_user_id", event["asf_uid"])],
+        ]
+    labels = ["Recorded (UTC)", "Committee", "Change", "By"]
+    table = htm.table(".table.table-sm.table-striped.table-bordered.text-nowrap")[
+        htm.thead[htm.tr[[htm.th[label] for label in labels]]], tbody.collect()
+    ]
+    block.append(htm.div(".table-responsive.atr-committee-changes-scroll")[table])
+    return block.collect()
 
 
 async def _catalog_committees_update(session: web.Committer) -> web.WerkzeugResponse:
@@ -3207,7 +3256,10 @@ async def _catalog_committees_update_tab() -> htm.Element:
                 htm.li["Committee and podling retirements"],
                 htm.li["Mailing list addresses"],
             ],
-            htm.p(".mb-0.mt-2")["Projects are not touched. They are created and edited in ATR."],
+            htm.p(".mb-0.mt-2")[
+                "Existing projects are not touched, except that a podling's projects move with it when it is renamed "
+                "or joins another PMC."
+            ],
         ]
     )
     block.append(rendered_form)
@@ -3658,6 +3710,21 @@ def _check_keys_finding_kind(
     if detected is None:
         return "unnamed"
     return "different"
+
+
+def _committee_change_cell(event: dict[str, Any]) -> htm.Element:
+    change = f"{'Podling' if event['is_podling'] else 'PMC'} {event['committee_change']}"
+    if event["committee_change"] == "renamed":
+        return htm.td[f"{change} to ", htm.code[event["destination"]]]
+    if event["committee_change"] != "graduated":
+        return htm.td[change]
+    if event["destination"] is None:
+        return htm.td[f"{change} as a PMC"]
+    return htm.td[f"{change} and joined the ", htm.code[event["destination"]], " PMC"]
+
+
+def _committee_changes(cutoff: str) -> list[dict[str, Any]]:
+    return list(_audit_records(cutoff, "atr.storage.audit", b'"committee_change":'))[::-1]
 
 
 async def _database_consistency_tab() -> htm.Element:
@@ -4154,27 +4221,11 @@ def _distribution_import_split(
     return new_purls, already, unrecordable
 
 
-def _embargo_denial_records(path: pathlib.Path, cutoff: str) -> Iterator[dict[str, Any]]:
-    with path.open("rb") as handle:
-        for line in handle:
-            if not line.endswith(b"\n"):
-                return
-            if b'"event":"embargo_denied"' not in line:
-                continue
-            record = json.loads(line)
-            if (record["logger"] != "atr.auth") or (record["event"].get("event") != "embargo_denied"):
-                continue
-            if record["timestamp"] >= cutoff:
-                yield record
-
-
 def _embargo_denials(cutoff: str) -> tuple[list[dict[str, Any]], int]:
-    directory = paths.get_audit_log_dir().path
-    days = [path for path in sorted(directory.glob("????-??-??.jsonl")) if path.stem >= cutoff[:10]]
     denials: collections.deque[dict[str, Any]] = collections.deque(maxlen=_EMBARGO_DENIAL_LIMIT)
     total = 0
-    for day in days:
-        for record in _embargo_denial_records(day, cutoff):
+    for record in _audit_records(cutoff, "atr.auth", b'"event":"embargo_denied"'):
+        if record["event"].get("event") == "embargo_denied":
             denials.append(record)
             total += 1
     return list(reversed(denials)), total
@@ -4882,9 +4933,7 @@ async def _users_browse_as_tab() -> htm.Element:
 
 
 async def _users_embargo_denials_tab() -> htm.Element:
-    since = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=_EMBARGO_DENIAL_DAYS)
-    cutoff = since.isoformat(timespec="microseconds").replace("+00:00", "Z")
-    denials, total = await asyncio.to_thread(_embargo_denials, cutoff)
+    denials, total = await asyncio.to_thread(_embargo_denials, _audit_cutoff(_EMBARGO_DENIAL_DAYS))
     tbody = htm.Block(htm.tbody)
     for denial in denials:
         event = denial["event"]

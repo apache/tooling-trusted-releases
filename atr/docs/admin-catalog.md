@@ -10,6 +10,7 @@
 
 * [Introduction](#introduction)
 * [Update](#update)
+* [Committee changes](#committee-changes)
 * [Current releases](#current-releases)
 * [Catalog admin](#catalog-admin)
 * [Dist watcher rules](#dist-watcher-rules)
@@ -23,7 +24,15 @@ The Catalog dashboard lets you keep committee data up to date, correct the [rele
 
 ## Update
 
-ATR refreshes PMC and podling information from Whimsy and LDAP once a day: member lists, release manager assignments, podling status, retirements and mailing list addresses. **Update committees** queues a refresh straight away, for when a change such as a new release manager needs to show up sooner. Projects aren't touched, as they're created and edited in ATR.
+ATR refreshes PMC and podling information from Whimsy and LDAP once a day: member lists, release manager assignments, podling status, retirements and mailing list addresses. **Update committees** queues a refresh straight away, for when a change such as a new release manager needs to show up sooner. Existing projects aren't touched, except that a podling's projects move with it when it's renamed or joins another PMC.
+
+## Committee changes
+
+Lists the podlings and PMCs that were established, graduated, renamed, retired or restored in the last 365 days, newest first. It's read from the audit log, so each time is when ATR recorded the change, which can be days after the change was made.
+
+**Change** says what the committee was beforehand, and what happened to it. A podling either graduates as a PMC of its own, or graduates and joins a PMC that already exists. One that's renamed as it graduates usually has a row for each change. **By** is `system` when the change came from an update, or the admin who retired or restored the committee.
+
+ATR can't tell when a PMC has been renamed. The new key is listed as a newly established PMC, and the old one as retired once the ASF retirement records include it or an admin retires it.
 
 ## Current releases
 

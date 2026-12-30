@@ -240,6 +240,30 @@ async def test_release_manager_remove_removes_designation() -> None:
     write_as.append_to_audit_log.assert_called_once()
 
 
+@pytest.mark.asyncio
+async def test_retire_and_restore_are_audited_as_committee_changes() -> None:
+    row = _committee_row()
+    row.is_podling = True
+    _, data, write_as = _writer_with_mocks(row)
+    writer = object.__new__(committee.FoundationAdmin)
+    writer._FoundationAdmin__data = data
+    writer._FoundationAdmin__write_as = write_as
+    writer._FoundationAdmin__asf_uid = "admin"
+    writer._FoundationAdmin__committee_key = "alpha"
+
+    await writer.archive(None)
+    await writer.archive(None)
+    await writer.restore()
+
+    assert row.is_archived is False
+    assert data.commit.await_count == 2
+    who = {"asf_uid": "admin", "committee_key": "alpha", "is_podling": True}
+    assert write_as.append_to_audit_log.call_args_list == [
+        mock.call(**who, committee_change="retired", archived=None),
+        mock.call(**who, committee_change="restored"),
+    ]
+
+
 def _committee_row(
     committers: list[str] | None = None,
     release_managers: list[str] | None = None,

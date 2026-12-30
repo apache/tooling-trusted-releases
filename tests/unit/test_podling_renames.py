@@ -142,7 +142,79 @@ async def _committee(data: db.Session, key: str) -> sql.Committee:
 
 
 @pytest.mark.asyncio
-async def test_update_renames_renames_the_old_project_into_place(data) -> None:
+async def test_update_metadata_audits_each_committee_change(data, monkeypatch) -> None:
+    for key in ["adffaces", "amoro", "dlab", "fesod", "horaedb", "hunter", "omid", "senssoft"]:
+        data.add(sql.Committee(key=key, is_podling=True))
+    data.add_all([sql.Committee(key="phoenix"), sql.Committee(key="rya"), sql.Committee(key="tooling")])
+    data.add(sql.Committee(key="sedona", is_archived=True))
+    await data.commit()
+    entry = {"createTimestamp": "", "modifyTimestamp": "", "member_count": 0, "owner_count": 0, "members": []}
+    entry |= {"owners": []}
+    ldap = {key: entry | {"pmc": True} for key in ["datalab", "fesod", "flagon", "magpie", "phoenix", "sedona"]}
+    ldap |= {"otava": entry, "tooling": entry, "trinidad": entry}
+    rya = {"display_name": "Rya", "retired": "2026-12", "retired_date": "2026-12-16", "description": None}
+    feeds = {
+        "get_ldap_projects_data": apache.LDAPProjectsData.model_validate(
+            {"lastTimestamp": "", "project_count": 0, "roster_counts": {}, "projects": ldap}
+        ),
+        "get_people_data": apache.LDAPPeopleData(people_count=0, people={}),
+        "get_podlings_data": _podlings(
+            '<podling name="Amoro" status="current" resource="amoro" />',
+            '<podling name="DataLab" status="current" resource="datalab" resourceAliases="dlab" />',
+            '<podling name="Flagon" status="graduated" resource="flagon" resourceAliases="senssoft"'
+            ' enddate="2023-04-22" />',
+            '<podling name="HoraeDB" status="retired" resource="horaedb" enddate="2026-03-03" />',
+            '<podling name="Luovell" status="current" resource="luovell" />',
+            '<podling name="Omid" status="graduated" resource="omid" enddate="2019-11-15">'
+            '<resolution url="https://phoenix.apache.org/omid.html" /></podling>',
+            '<podling name="Otava" status="current" resource="otava" resourceAliases="hunter" />',
+            '<podling name="Trinidad" status="graduated" resource="trinidad" resourceAliases="adffaces"'
+            ' enddate="2007-04-22" />',
+        ),
+        "get_whimsy_committee_data": types.SimpleNamespace(committees=[]),
+        "get_committee_data": {},
+        "get_retired_committee_data": apache.RetiredCommitteeData.model_validate(
+            {"last_updated": "", "retired_count": 1, "retired": {"rya": rya}}
+        ),
+        "get_mailing_lists_data": None,
+        "_notify_admins": None,
+        "_queue_reflect_sync": None,
+    }
+    for name, result in feeds.items():
+        monkeypatch.setattr(apache, name, mock.AsyncMock(return_value=result))
+    monkeypatch.setattr(apache.config, "get", lambda: types.SimpleNamespace(TOOLING_USERS_ADDITIONAL=""))
+    audit = mock.MagicMock()
+    monkeypatch.setattr(storage, "audit", audit)
+
+    await apache.update_metadata()
+
+    assert {(call.kwargs["action"], call.kwargs["asf_uid"]) for call in audit.call_args_list} == {
+        ("committee_lifecycle", "system")
+    }
+    fields = ("committee_key", "is_podling", "committee_change", "destination")
+    assert [tuple(call.kwargs[field] for field in fields) for call in audit.call_args_list] == [
+        ("datalab", True, "graduated", None),
+        ("fesod", True, "graduated", None),
+        ("flagon", True, "graduated", None),
+        ("horaedb", True, "retired", None),
+        ("luovell", True, "established", None),
+        ("magpie", False, "established", None),
+        ("omid", True, "graduated", "phoenix"),
+        ("rya", False, "retired", None),
+        ("sedona", False, "restored", None),
+        ("dlab", True, "renamed", "datalab"),
+        ("hunter", True, "renamed", "otava"),
+        ("senssoft", True, "renamed", "flagon"),
+    ]
+    audit.reset_mock()
+    await apache.update_metadata()
+    audit.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_update_renames_renames_the_old_project_into_place(data, monkeypatch) -> None:
+    audit = mock.MagicMock()
+    monkeypatch.setattr(apache, "_audit_committee_change", audit)
     await _seed_rename(data)
 
     renames = await apache._update_renames({"hunter": OTAVA}, LDAP)
@@ -157,6 +229,7 @@ async def test_update_renames_renames_the_old_project_into_place(data) -> None:
     hunter = await _committee(data, "hunter")
     assert hunter.is_archived is True
     assert hunter.archived is not None
+    audit.assert_called_once_with("hunter", True, "renamed", "otava")
 
 
 @pytest.mark.asyncio
@@ -184,7 +257,9 @@ async def test_update_renames_waits_for_ldap(data) -> None:
 
 
 @pytest.mark.asyncio
-async def test_update_renames_leaves_a_release_under_way(data) -> None:
+async def test_update_renames_leaves_a_release_under_way(data, monkeypatch) -> None:
+    audit = mock.MagicMock()
+    monkeypatch.setattr(apache, "_audit_committee_change", audit)
     await _seed_rename(data)
     data.add(sql.Project(key="hunter-site", name="Apache Hunter Site", committee_key="hunter"))
     await data.commit()
@@ -198,6 +273,7 @@ async def test_update_renames_leaves_a_release_under_way(data) -> None:
     assert rename.refused[0].startswith("hunter (Project 'hunter' has live release-workflow data")
     assert not rename.refused[0].endswith(".)")
     assert (await _committee(data, "hunter")).is_archived is False
+    audit.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -240,7 +316,7 @@ async def test_renamed_podlings_skips_an_old_name_claimed_twice(data) -> None:
         (
             apache._Rename(old="hunter", new="otava", refused=("hunter (no)",)),
             "warning",
-            "couldn't move these projects to otava: hunter (no). Move them by hand",
+            "couldn't move these projects to otava: hunter (no). It will try again at each update",
         ),
     ],
 )

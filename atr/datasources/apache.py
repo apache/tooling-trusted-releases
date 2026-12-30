@@ -23,7 +23,7 @@ import dataclasses
 import datetime
 import re
 import urllib.parse
-from typing import TYPE_CHECKING, Annotated, Any, Final
+from typing import TYPE_CHECKING, Annotated, Any, Final, NamedTuple
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -201,6 +201,11 @@ class Podling(pydantic_xml.BaseXmlModel, tag="podling", search_mode="unordered")
     @property
     def key(self) -> str:
         return self.resource.strip().lower()
+
+
+class CommitteeState(NamedTuple):
+    is_podling: bool
+    is_archived: bool
 
 
 @dataclasses.dataclass(frozen=True)
@@ -385,6 +390,7 @@ async def update_metadata() -> tuple[int, int]:
     async with db.session() as data:
         async with data.begin():
             await _update_people(data, people)
+            before = await _committee_states(data)
 
             added, updated = await _update_committees(
                 data, ldap_projects, whimsy_committees_by_name, committees, mailing_lists
@@ -392,7 +398,10 @@ async def update_metadata() -> tuple[int, int]:
             added_count += added
             updated_count += updated
 
-            renamed = await _renamed_podlings(data, current_podlings, podling_keys)
+            graduated_pmcs = [
+                podling for podling in graduated_podlings if _is_ldap_pmc(podling.key, ldap_projects_by_name)
+            ]
+            renamed = await _renamed_podlings(data, [*current_podlings, *graduated_pmcs], podling_keys)
             added, updated = await _update_podlings(
                 data,
                 current_podlings,
@@ -416,6 +425,9 @@ async def update_metadata() -> tuple[int, int]:
             current_keys.update(podling.key for podling in current_podlings)
             current_keys.add("tooling")
             updated_count += await _update_retirements(data, current_keys, retired_committees, retired_podlings)
+            after = await _committee_states(data)
+
+    _audit_committee_changes(before, after, graduations, renamed)
 
     # Notifications are written in their own sessions, so only once the update has committed, and
     # graduations go first so a rename that fails can't lose them
@@ -438,6 +450,49 @@ async def _archive_renamed_committee(key: str) -> None:
             committee.is_archived = True
             committee.archived = datetime.datetime.now(datetime.UTC)
             committee.mark_updated(by=constants.SYSTEM_SERVICE_UID, update_type=sql.UpdateType.BOOTSTRAP)
+
+
+def _audit_committee_change(key: str, is_podling: bool, change: str, destination: str | None) -> None:
+    storage.audit(
+        action="committee_lifecycle",
+        asf_uid=constants.SYSTEM_SERVICE_UID,
+        committee_key=key,
+        is_podling=is_podling,
+        committee_change=change,
+        destination=destination,
+    )
+
+
+def _audit_committee_changes(
+    before: Mapping[str, CommitteeState],
+    after: Mapping[str, CommitteeState],
+    graduations: Sequence[_Graduation],
+    renamed: Mapping[str, Podling],
+) -> None:
+    destinations = {graduation.key: graduation.destination for graduation in graduations if graduation.destination}
+    previous = {podling.key: before[old] for old, podling in renamed.items()} | dict(before)
+    for key, now in sorted(after.items()):
+        was = previous.get(key)
+        change = "graduated" if key in destinations else _committee_change(was, now)
+        if change is not None:
+            _audit_committee_change(key, (was or now).is_podling, change, destinations.get(key))
+
+
+def _committee_change(was: CommitteeState | None, now: CommitteeState) -> str | None:
+    if was is None:
+        return "established"
+    if was.is_podling and (not now.is_podling):
+        return "graduated"
+    if was.is_archived == now.is_archived:
+        return None
+    return "retired" if now.is_archived else "restored"
+
+
+async def _committee_states(data: db.Session) -> dict[str, CommitteeState]:
+    return {
+        committee.key: CommitteeState(committee.is_podling, committee.is_archived)
+        for committee in await data.committee().all()
+    }
 
 
 async def _fold_renamed_podling(old: str, podling: Podling) -> _Rename:
@@ -463,6 +518,7 @@ async def _fold_renamed_podling(old: str, podling: Podling) -> _Rename:
             moved.append(key)
     if not refused:
         await _archive_renamed_committee(old)
+        _audit_committee_change(old, True, "renamed", new)
     log.info(f"podling {old} was renamed {new}, so moved {', '.join(moved) or 'nothing'} into it")
     return _Rename(old=old, new=new, moved=tuple(moved), refused=tuple(refused))
 
@@ -528,8 +584,8 @@ async def _notify_rename(rename: _Rename) -> None:
     else:
         message = (
             f"Podling {rename.old} is now {rename.new}, but ATR couldn't move these projects to "
-            f"{rename.new}: {'; '.join(rename.refused)}. Move them by hand, then archive the "
-            f"{rename.old} committee."
+            f"{rename.new}: {'; '.join(rename.refused)}. It will try again at each update, and archive "
+            f"the {rename.old} committee once they have all moved."
         )
         level = sql.NotificationLevel.WARNING
     await _notify_admins(message, level)
@@ -543,13 +599,13 @@ def _remove_member_release_managers(committee: sql.Committee) -> None:
 
 
 async def _renamed_podlings(
-    data: db.Session, current_podlings: Sequence[Podling], podling_keys: set[str]
+    data: db.Session, podlings: Sequence[Podling], podling_keys: set[str]
 ) -> dict[str, Podling]:
     # A podling renamed by changing its resource lists the old one as an alias. Only an alias that
     # is a live podling committee in ATR, and not a podling of its own in podlings.xml, is an old
     # name: the others are PMCs a podling graduated as, or projects a retired one was folded into
     claims: dict[str, list[Podling]] = {}
-    for podling in current_podlings:
+    for podling in podlings:
         for alias in podling.aliases:
             if alias in podling_keys:
                 continue

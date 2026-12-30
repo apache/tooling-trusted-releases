@@ -891,6 +891,7 @@ a.atr-link-plain:focus-visible {
     word-break: break-all;
 }
 
+.atr-committee-changes-scroll,
 .atr-embargo-denials-scroll,
 .atr-manifest-scroll {
     contain: inline-size;
