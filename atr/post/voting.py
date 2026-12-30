@@ -124,8 +124,13 @@ async def selected(  # noqa: C901
                 "The vote mode has changed since you loaded the form. Please reload and try again.",
             )
 
+        second_round_template = ""
+        if committee.is_podling and (release.podling_thread_id is None):
+            second_round_template = (await construct.resolve_template(release, "start_vote")).body
         try:
-            body = construct.vote_body_with_release_notes(start_voting_form.body, start_voting_form.release_notes)
+            body = construct.vote_body_with_release_notes(
+                start_voting_form.body, start_voting_form.release_notes, second_round_template
+            )
         except ValueError as e:
             return await session.form_error("release_notes", str(e))
 
