@@ -61,6 +61,8 @@ _UNLISTED_VARIABLE_NAMES: Final[frozenset[str]] = frozenset({"COMMIT_PARAGRAPH"}
 # A template that uses one of these needs the release to have a value for it
 _VALUE_REQUIRED: Final[frozenset[str]] = frozenset({"COMMIT", "RELEASE_NOTES", "STAGING_REPOSITORIES", "TAG"})
 RELEASE_NOTES_VARIABLE: Final[str] = "{{RELEASE_NOTES}}"
+# For all the places in one email that have the notes, as an email can use the variable many times
+RELEASE_NOTES_MAX_LENGTH: Final[int] = 100_000
 _AUTOMATIC_VOTE_INSTRUCTIONS: Final[str] = (
     "Please vote on ATR at the URL above. Binding votes must be cast in ATR. Cast a non-binding vote in ATR"
     " if you want it included in the automatic decision."
@@ -259,6 +261,15 @@ class NoValueError(errors.ASFQuartException):
 
     def __init__(self, names: list[str]) -> None:
         super().__init__(no_value_message(names), errorcode=409)
+
+
+class ReleaseNotesTooLongError(errors.ASFQuartException):
+    """Release notes that would take up too much of a vote email, counting each place that has them."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            f"The release notes would add more than {RELEASE_NOTES_MAX_LENGTH:,} characters to the email", errorcode=400
+        )
 
 
 @dataclasses.dataclass
@@ -701,6 +712,7 @@ async def start_vote_subject_and_body(
         "YOUR_FULL_NAME": options.fullname,
     }
     _require_values([(subject, subject_values), (body, body_values)], missing)
+    _ensure_release_notes_fit(body, body_values["RELEASE_NOTES"])
     subject = _substitute(subject, subject_values, "vote_subject")
     body = _substitute(body, body_values, "vote")
     return subject, body
@@ -1051,12 +1063,16 @@ def validate_template_variables(value: str, names: frozenset[str]) -> str:
 def vote_body_with_release_notes(body: str, release_notes: str) -> str:
     """The body of a vote email from the start vote form, with the release notes in place of their variable.
 
-    Raises ValueError if only one of the variable and the notes is there.
+    Raises ValueError if only one of the variable and the notes is there, or if the notes are too long.
     """
     text = _release_notes_text(release_notes)
     if RELEASE_NOTES_VARIABLE in body:
         if not text:
             raise ValueError(f"Enter the release notes, or remove {RELEASE_NOTES_VARIABLE} from the email")
+        try:
+            _ensure_release_notes_fit(body, text)
+        except ReleaseNotesTooLongError as e:
+            raise ValueError(str(e)) from e
         return body.replace(RELEASE_NOTES_VARIABLE, text)
     if text:
         raise ValueError(f"The email has no {RELEASE_NOTES_VARIABLE} to replace with the release notes")
@@ -1069,6 +1085,11 @@ def vote_subject_template_variables() -> list[tuple[str, str]]:
 
 def vote_template_variables() -> list[tuple[str, str]]:
     return [(name, TEMPLATE_DESCRIPTIONS[name]) for name in sorted(VOTE_VARIABLE_NAMES - _UNLISTED_VARIABLE_NAMES)]
+
+
+def _ensure_release_notes_fit(body: str, text: str) -> None:
+    if (body.count(RELEASE_NOTES_VARIABLE) * len(text)) > RELEASE_NOTES_MAX_LENGTH:
+        raise ReleaseNotesTooLongError()
 
 
 def _podling_disclaimer(project: sql.Project, committee: sql.Committee) -> str:

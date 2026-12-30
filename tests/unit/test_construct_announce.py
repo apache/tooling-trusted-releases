@@ -405,6 +405,34 @@ def test_release_notes_and_the_vote_email_have_to_match(body: str, release_notes
         construct.vote_body_with_release_notes(body, release_notes)
 
 
+@pytest.mark.parametrize(("uses", "refused"), [(1, False), (2, True)])
+def test_the_form_limits_the_release_notes_in_a_vote_email_in_all(uses: int, refused: bool) -> None:
+    body = construct.RELEASE_NOTES_VARIABLE * uses
+    release_notes = "x" * construct.RELEASE_NOTES_MAX_LENGTH
+
+    if refused:
+        with pytest.raises(ValueError, match="more than 100,000 characters"):
+            construct.vote_body_with_release_notes(body, release_notes)
+    else:
+        assert construct.vote_body_with_release_notes(body, release_notes) == release_notes
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("uses", "refused"), [(1, False), (2, True)])
+async def test_start_vote_limits_the_release_notes_in_the_email_in_all(monkeypatch, uses: int, refused: bool) -> None:
+    release_notes = "x" * construct.RELEASE_NOTES_MAX_LENGTH
+    build = _second_round_start_vote_subject_and_body(
+        monkeypatch, "", construct.RELEASE_NOTES_VARIABLE * uses, release_notes=release_notes
+    )
+
+    if refused:
+        with pytest.raises(construct.ReleaseNotesTooLongError) as error:
+            await build
+        assert error.value.errorcode == 400
+    else:
+        assert (await build)[1] == release_notes
+
+
 @pytest.mark.asyncio
 async def test_start_vote_needs_no_value_for_a_variable_the_templates_leave_out(monkeypatch) -> None:
     subject, body = await _second_round_start_vote_subject_and_body(
