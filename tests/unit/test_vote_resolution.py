@@ -523,6 +523,7 @@ async def test_podling_round_one_pass_passes_thread_to_second_round_body(
     vote_task = _latest_vote_task_with_end(-24)
     vote_task.task_args["vote_duration"] = 72
     vote_task.task_args["automatic_publish_when_resolved"] = True
+    vote_task.task_args["release_notes"] = "Wave 7"
     render = mock.AsyncMock(return_value=("subject", "body"))
     monkeypatch.setattr(interaction, "release_current_vote_task", mock.AsyncMock(return_value=vote_task))
     monkeypatch.setattr(interaction, "release_early_second_round_task", mock.AsyncMock(return_value=None))
@@ -550,6 +551,7 @@ async def test_podling_round_one_pass_passes_thread_to_second_round_body(
 
     render.assert_awaited_once()
     assert render.call_args.args[2].first_round_thread_id == thread_id
+    assert render.call_args.args[2].release_notes == "Wave 7"
     writer.start.assert_awaited_once()
     assert writer.start.call_args.kwargs["automatic_publish_when_resolved"] is (writer_cls is vote.CommitteeMember)
     assert writer.start.call_args.kwargs["automatic_resolve_when_finished"] is (writer_cls is vote.CommitteeMember)

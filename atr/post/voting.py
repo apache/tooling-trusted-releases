@@ -77,6 +77,7 @@ async def body_preview(
         version_key=version_key,
         revision_number=preview_form.rendered_revision,
         vote_duration=preview_form.vote_duration,
+        release_notes=construct.RELEASE_NOTES_VARIABLE,
     )
     # The page that asks for this preview says which variables have no value
     _, body = await construct.start_vote_subject_and_body(default_subject_template, default_body_template, options, [])
@@ -123,8 +124,15 @@ async def selected(  # noqa: C901
                 "The vote mode has changed since you loaded the form. Please reload and try again.",
             )
 
+        try:
+            body = construct.vote_body_with_release_notes(start_voting_form.body, start_voting_form.release_notes)
+        except ValueError as e:
+            return await session.form_error("release_notes", str(e))
+
         if release.expedited:
-            return await _start_expedited(session, release, committee, start_voting_form, project_key, version_key)
+            return await _start_expedited(
+                session, release, committee, start_voting_form, project_key, version_key, body
+            )
 
         notify_error = await _notify_opt_in_error(session, start_voting_form, vote_mode)
         if notify_error is not None:
@@ -196,7 +204,7 @@ async def selected(  # noqa: C901
                     version_key,
                     start_voting_form.vote_duration,
                     subject,
-                    start_voting_form.body,
+                    body,
                     session.fullname,
                     promote=True,
                     permitted_recipients=permitted_recipients,
@@ -210,6 +218,7 @@ async def selected(  # noqa: C901
                     automatic_publish_when_resolved=start_voting_form.automatic_publish_when_resolved,
                     download_path_suffix=start_voting_form.download_path_suffix,
                     acknowledged_concerns=frozenset(start_voting_form.concerns_noted),
+                    release_notes=start_voting_form.release_notes,
                 )
         except storage.AccessError as e:
             if e.status != 409:
@@ -265,6 +274,7 @@ async def _start_expedited(
     start_voting_form: shared.voting.StartVotingForm,
     project_key: safe.ProjectKey,
     version_key: safe.VersionKey,
+    body: str,
 ) -> web.WerkzeugResponse | str:
     subject_template = await construct.start_vote_subject_default(project_key, version_key)
     if construct.template_hash(subject_template) != start_voting_form.subject_template_hash:
@@ -298,12 +308,13 @@ async def _start_expedited(
                 version_key,
                 0,
                 subject,
-                start_voting_form.body,
+                body,
                 session.fullname,
                 promote=True,
                 expected_vote_mode=sql.VoteMode.TRUSTED,
                 expected_revision=start_voting_form.rendered_revision,
                 acknowledged_concerns=frozenset(start_voting_form.concerns_noted),
+                release_notes=start_voting_form.release_notes,
             )
     except storage.AccessError as e:
         if e.status != 409:

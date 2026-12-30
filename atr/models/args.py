@@ -176,6 +176,10 @@ class Initiate(schema.Strict):
         default=None,
         description="Optional download path suffix carried to publish when automatic publish is selected",
     )
+    release_notes: str = pydantic.Field(
+        default="",
+        description="Release notes given for the vote, kept for a podling's second round vote email",
+    )
 
 
 class IntegrityCheckArgs(schema.Strict):
