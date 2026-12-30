@@ -260,7 +260,10 @@ The flow has the following properties:
 * **Own session only**: the approval has to come from the user's own session. A session in which an
   administrator is browsing as the user is refused, by the page and again by the storage layer
 * **The expected account**: a client that has an ASF UID configured sends it, and the page does not
-  offer approval to any other account. The link can be changed before it reaches ATR, so the client
+  offer approval to any other account. The approval form names the account that the page was shown
+  to, whether or not the client sent one, and the approval is refused if the browser is signed in
+  as another account by the time that the form is sent. The link can be changed before it reaches
+  ATR, so the client
   also compares the account in the response with the one it expected, and stores nothing if they
   differ. A client that is signing in for the first time has no account to expect, and says which
   account it has been signed in as

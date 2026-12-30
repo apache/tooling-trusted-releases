@@ -45,9 +45,14 @@ async def client_post(
     URL: /tokens/client
     Approve a sign in by the command line client, and send the browser to it with a one-time code.
     """
-    # The page does not offer the form when the client asked for another account than the one signed in
-    if refusal := shared.tokens.client_login_uid_refusal(login_form.uid, session.uid):
-        raise errors.ASFQuartException(refusal, errorcode=403)
+    # The form names the account that the approval page was shown to, which is the one that the
+    # client asked for if it asked for one. The browser may have been signed in as another since
+    if login_form.uid != session.uid:
+        raise errors.ASFQuartException(
+            f"This sign in was offered to {login_form.uid}, but this browser is now signed in to ATR as"
+            f" {session.uid}. Run atr login again.",
+            errorcode=403,
+        )
     async with storage.write(session) as write:
         wafc = write.as_foundation_committer()
         # Refused there for a session that is not the user's own, such as one browsing as them

@@ -214,8 +214,13 @@ async def test_approval_is_refused_for_another_account_than_the_client_expects(c
         response = await app.test_client().post("/tokens/client", form=form_data, headers={"Accept": "text/html"})
     assert response.status_code == 403
     body = await response.get_data(as_text=True)
-    assert "asked to sign in as bob" in body
-    assert "signed in to ATR as alice" in body
+    if method == "GET":
+        assert "asked to sign in as bob" in body
+        assert "signed in to ATR as alice" in body
+    else:
+        # The form names the account that the page was shown to, and the browser is now another's
+        assert "offered to bob" in body
+        assert "now signed in to ATR as alice" in body
     render.assert_not_awaited()
     approve.assert_not_awaited()
 
@@ -238,7 +243,8 @@ async def test_approval_page_shows_who_and_where_and_changes_nothing(client_logi
     assert "<strong>alice</strong>" in content
     assert "<code>49152</code>" in content
     assert 'action="/tokens/client"' in content
-    for name, value in (("port", "49152"), ("state", _STATE), ("challenge", _CHALLENGE)):
+    # The client named no account, and the form still carries the one that the page names
+    for name, value in (("port", "49152"), ("state", _STATE), ("challenge", _CHALLENGE), ("uid", "alice")):
         assert f'name="{name}"' in content
         assert f'value="{value}"' in content
     # The address that the browser goes to next is a credential, and the page says so
@@ -246,7 +252,7 @@ async def test_approval_page_shows_who_and_where_and_changes_nothing(client_logi
     assert "do not share it" in content
     approve.assert_not_awaited()
 
-    # The account that the client expects is carried through to the approval
+    # The account that the client expects is accepted when it is the one signed in
     response = await app.test_client().get(f"/tokens/client?{_QUERY}&uid=alice")
     assert response.status_code == 200
     assert 'value="alice"' in str(render.call_args.kwargs["content"])
@@ -254,7 +260,7 @@ async def test_approval_page_shows_who_and_where_and_changes_nothing(client_logi
 
 async def test_approving_sends_the_browser_to_the_loopback_port_with_the_code(client_login_routes) -> None:
     app, approve, render = client_login_routes
-    form_data = {"port": "49152", "state": _STATE, "challenge": _CHALLENGE, "csrf_token": "x"}
+    form_data = {"port": "49152", "state": _STATE, "challenge": _CHALLENGE, "uid": "alice", "csrf_token": "x"}
     response = await app.test_client().post("/tokens/client", form=form_data, headers={"Accept": "text/html"})
     assert response.status_code == 200
     approve.assert_awaited_once_with(_CHALLENGE)
@@ -270,11 +276,18 @@ async def test_approving_sends_the_browser_to_the_loopback_port_with_the_code(cl
 
 @pytest.mark.parametrize(
     "changes",
-    [{"port": "443"}, {"state": "short"}, {"challenge": "not-a-challenge"}, {"port": "49152@example.org"}],
+    [
+        {"port": "443"},
+        {"state": "short"},
+        {"challenge": "not-a-challenge"},
+        {"port": "49152@example.org"},
+        {"uid": ""},
+        {"uid": "Not A UID"},
+    ],
 )
 async def test_approving_refuses_a_malformed_form(client_login_routes, changes) -> None:
     app, approve, _ = client_login_routes
-    form_data = {"port": "49152", "state": _STATE, "challenge": _CHALLENGE, "csrf_token": "x"} | changes
+    form_data = {"port": "49152", "state": _STATE, "challenge": _CHALLENGE, "uid": "alice", "csrf_token": "x"} | changes
     response = await app.test_client().post("/tokens/client", form=form_data, headers={"Accept": "text/html"})
     assert response.status_code == 302
     assert "Refresh" not in response.headers
@@ -305,10 +318,18 @@ def test_challenge_is_the_pkce_s256_of_the_verifier() -> None:
 
 
 async def test_code_is_refused_the_second_time(sqlite_sessionmaker) -> None:
+    # Each step has a session of its own, as each request does, and the first is rolled back when
+    # it is done. What the exchange did not commit is then gone, and the code would work again
     async with sqlite_sessionmaker() as data:
         code = await _approve(data, "alice")
+        await data.rollback()
+
+    async with sqlite_sessionmaker() as data:
         assert await _redeemer(data).client_login_redeem(code, _VERIFIER) == "alice"
-        assert await data.query_all(sqlmodel.select(sql.ClientLogin)) == []
+        await data.rollback()
+
+    async with sqlite_sessionmaker() as data:
+        assert await data.client_login().all() == []
         with pytest.raises(storage.AccessError) as exc_info:
             await _redeemer(data).client_login_redeem(code, _VERIFIER)
         assert exc_info.value.status == 401
@@ -328,12 +349,18 @@ async def test_code_is_stored_as_a_hash(sqlite_sessionmaker) -> None:
 async def test_code_is_used_up_by_a_wrong_verifier(sqlite_sessionmaker) -> None:
     async with sqlite_sessionmaker() as data:
         code = await _approve(data, "alice")
+        await data.rollback()
+
+    async with sqlite_sessionmaker() as data:
         with pytest.raises(storage.AccessError):
             await _redeemer(data).client_login_redeem(code, "w" * 64)
-        # The right verifier is too late: the code had its one attempt
+        await data.rollback()
+
+    # The right verifier is too late: the code had its one attempt, and that was committed
+    async with sqlite_sessionmaker() as data:
+        assert await data.client_login().all() == []
         with pytest.raises(storage.AccessError):
             await _redeemer(data).client_login_redeem(code, _VERIFIER)
-        assert await data.query_all(sqlmodel.select(sql.ClientLogin)) == []
 
 
 async def test_expired_code_is_refused_and_pruned(sqlite_sessionmaker, monkeypatch) -> None:

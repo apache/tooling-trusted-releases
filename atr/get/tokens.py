@@ -102,7 +102,9 @@ async def client(session: web.Committer, _tokens_client: Literal["tokens/client"
         form_classes=".mb-0",
         submit_label="Approve sign in",
         cancel_url=util.as_url(tokens),
-        defaults={"port": port, "state": state, "challenge": challenge, "uid": requested_uid},
+        # The account that this page names, and not the one that the client asked for, which is
+        # the same or not given. The approval is then for the account that the user was shown
+        defaults={"port": port, "state": state, "challenge": challenge, "uid": session.uid},
         empty=True,
     )
     page.append(approve_form)

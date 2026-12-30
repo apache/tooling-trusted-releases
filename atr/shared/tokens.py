@@ -60,8 +60,9 @@ class ClientLoginForm(form.Form):
     port: form.Int = form.label("Port", widget=form.Widget.HIDDEN)
     state: str = form.label("State", widget=form.Widget.HIDDEN)
     challenge: str = form.label("Challenge", widget=form.Widget.HIDDEN)
-    # The account that the client expects, which is empty when it has none configured
-    uid: str = form.label("ASF UID", default="", widget=form.Widget.HIDDEN)
+    # The account that the approval page was shown to, and named. The approval is refused if the
+    # browser is signed in as another by the time that the form is sent
+    uid: str = form.label("ASF UID", widget=form.Widget.HIDDEN)
 
     @pydantic.field_validator("port", mode="after")
     @classmethod
@@ -81,6 +82,8 @@ class ClientLoginForm(form.Form):
     @pydantic.field_validator("uid", mode="after")
     @classmethod
     def validate_uid(cls, value: str) -> str:
+        if not value:
+            raise ValueError("ASF UID is required")
         return client_login_uid(value)
 
 
