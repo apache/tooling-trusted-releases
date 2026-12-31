@@ -23,8 +23,8 @@
 
 A ***Release Manager*** guides a candidate release through the compose, vote, and finish phases
 described in [Making releases](making-releases). Any PMC member can act as a release manager, and a
-PMC member can designate a committer as one from the committee's Roster, as described under
-[Committee](projects#committee). This is a change from legacy policy, under which only PMC members
+PMC member can designate a committer from the committee's Roster as one, as described under
+[Committee](projects#committee). This is a change from legacy ASF policy, under which only PMC members
 could manage releases.
 
 Before your first release you need to set up a small number of credentials. Which ones you need
@@ -53,7 +53,7 @@ public record.
 ATR follows the ASF Infra [release signing guidance](https://infra.apache.org/release-signing.html),
 which is the full reference. ATR checks the settings below when it verifies each signature, and the
 keys page won't accept a key whose algorithm, size or user ID falls short. Where a signature was
-made by a subkey, it is the subkey that has to meet them.
+made by a subkey, it is the subkey that ATR checks.
 
 | Setting | Requirement |
 | --- | --- |
@@ -100,7 +100,7 @@ to suit each step. Whichever you use, the artifacts land in the same release can
 
 Signing proves who produced an artifact. Getting that artifact into ATR, or driving ATR from the
 command line or the API, uses a separate set of credentials. The routes above each need one or more
-of the following.
+of the following:
 
 ### SSH keys
 
@@ -118,7 +118,7 @@ revoke it from the same page if it is ever exposed.
 
 ### JSON Web Tokens
 
-You do not use a PAT directly on each API request. Instead you exchange it for a short-lived ***JSON
+You do not use a PAT directly on each API request. Instead, you exchange it for a short-lived ***JSON
 Web Token*** (***JWT***), which you then send as a bearer token on your API calls. A JWT expires
 after a short period, so you mint a fresh one from your PAT whenever you need it. Revoking the
 backing PAT immediately invalidates any JWT issued from it. The full authentication model, including
