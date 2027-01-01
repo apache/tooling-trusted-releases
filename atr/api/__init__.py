@@ -27,6 +27,7 @@ from collections.abc import Sequence
 from typing import Any, Final, Literal
 
 import aiofiles.os
+import noisysecrets
 import openpgp
 import pydantic
 import quart
@@ -334,6 +335,56 @@ async def cle_release(
         events,
         now=datetime.datetime.now(datetime.UTC),
     ), 200
+
+
+@api.typed(
+    auth_scheme=api_auth.Auth.CLIENT_LOGIN,
+    response=(models.api.ClientLoginResults, 200),
+    rate_limit=(20, datetime.timedelta(hours=1)),
+)
+async def client_login(
+    _client_login: Literal["client/login"],
+    data: models.api.ClientLoginArgs,
+) -> DictResponse:
+    """
+    URL: POST /client/login
+
+    Complete a sign in by the command line client.
+
+    The client begins by sending the user's browser to /tokens/client, where the
+    user signs in to ATR and approves. The browser then carries a one-time code
+    to the client, which exchanges it here, together with the PKCE verifier
+    whose challenge it sent at the start. The response has a new PAT and a JWT
+    issued from it. The code is valid for two minutes and for one attempt.
+
+    A client that was already signed in sends the PAT it was using as
+    "replaces". ATR revokes that PAT if an earlier sign in of this kind made it.
+    """
+    # Expects {"code": "one-time-code", "verifier": "pkce-verifier", "replaces": "old-pat-token" or absent}
+    # Returns {"asfuid": "uid", "pat": "pat-token", "jwt": "jwt-token", "expires": 1713547200}
+    client_ip = quart.request.remote_addr
+    # audit_guidance the caller has no session and no token: the code proves that the user approved this
+    # sign in from an authenticated session, and the verifier that the caller is the client which asked for it
+    async with storage.write(None) as write:
+        wagp = write.as_general_public()
+        asf_uid = await wagp.tokens.client_login_redeem(data.code, data.verifier)
+    log.set_asf_uid(asf_uid)
+
+    plaintext = noisysecrets.create(shared.tokens.PAT_NOISY_SECRET_DOMAIN).decode("ascii")
+    created = datetime.datetime.now(datetime.UTC)
+    expires = created + datetime.timedelta(days=shared.tokens.PAT_EXPIRY_DAYS)
+    label = shared.tokens.client_login_pat_label(created)
+    async with storage.write(asf_uid) as write:
+        wafc = write.as_foundation_committer()
+        token = await wafc.tokens.client_login_issue(plaintext, created, expires, label, client_ip, data.replaces)
+
+    return models.api.ClientLoginResults(
+        endpoint="/client/login",
+        asfuid=asf_uid,
+        pat=plaintext,
+        jwt=token.jwt,
+        expires=token.expires,
+    ).model_dump(mode="json"), 200
 
 
 @api.typed(

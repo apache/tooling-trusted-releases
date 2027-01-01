@@ -26,12 +26,64 @@ import quart_rate_limiter as rate_limiter
 
 import atr.blueprints.post as post
 import atr.config as config
+import atr.errors as errors
 import atr.get as get
 import atr.htm as htm
 import atr.sessions as sessions
 import atr.shared as shared
 import atr.storage as storage
+import atr.template as template
 import atr.web as web
+
+
+@rate_limiter.rate_limit(10, datetime.timedelta(hours=1))
+@post.typed
+async def client_post(
+    session: web.Committer, _tokens_client: Literal["tokens/client"], login_form: shared.tokens.ClientLoginForm
+) -> web.QuartResponse:
+    """
+    URL: /tokens/client
+    Approve a sign in by the command line client, and send the browser to it with a one-time code.
+    """
+    # The form names the account that the approval page was shown to, which is the one that the
+    # client asked for if it asked for one. The browser may have been signed in as another since
+    if login_form.uid != session.uid:
+        raise errors.ASFQuartException(
+            f"This sign in was offered to {login_form.uid}, but this browser is now signed in to ATR as"
+            f" {session.uid}. Run atr login again.",
+            errorcode=403,
+        )
+    async with storage.write(session) as write:
+        wafc = write.as_foundation_committer()
+        # Refused there for a session that is not the user's own, such as one browsing as them
+        code = await wafc.tokens.client_login_approve(login_form.challenge)
+    callback_url = shared.tokens.client_login_callback_url(login_form.port, code, login_form.state)
+
+    page = htm.Block()
+    page.h1["Returning to the command line client"]
+    page.p[
+        "Your browser should now go back to the ",
+        htm.code["atr"],
+        " client on this computer. If nothing happens within a few seconds, ",
+        htm.a(href=callback_url)["continue to the client"],
+        ".",
+    ]
+    page.p[
+        "The address that your browser goes to is a credential until the client has used it. ",
+        "Do not share it, and do not paste it anywhere.",
+    ]
+    content = await template.blank(
+        title="Returning to the command line client",
+        description="Completing a sign in by the atr command line client.",
+        content=page.collect(),
+    )
+    response = quart.Response(content, mimetype="text/html")
+    # Not a redirect: the Content Security Policy has form-action 'self', and browsers apply that
+    # to every redirect that follows a form submission. A Refresh is a new navigation
+    response.headers["Refresh"] = f"0; url={callback_url}"
+    # The page has the one-time code in it
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @rate_limiter.rate_limit(100, datetime.timedelta(hours=1))

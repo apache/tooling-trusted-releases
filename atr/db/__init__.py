@@ -379,6 +379,29 @@ class Session(sqlalchemy.ext.asyncio.AsyncSession):
 
         return Query(self, query)
 
+    def client_login(
+        self,
+        code_hash: Opt[str] = NOT_SET,
+        asf_uid: Opt[str] = NOT_SET,
+        challenge: Opt[str] = NOT_SET,
+        created: Opt[int] = NOT_SET,
+        expires: Opt[int] = NOT_SET,
+    ) -> Query[sql.ClientLogin]:
+        query = sqlmodel.select(sql.ClientLogin)
+
+        if is_defined(code_hash):
+            query = query.where(sql.ClientLogin.code_hash == code_hash)
+        if is_defined(asf_uid):
+            query = query.where(sql.ClientLogin.asf_uid == asf_uid)
+        if is_defined(challenge):
+            query = query.where(sql.ClientLogin.challenge == challenge)
+        if is_defined(created):
+            query = query.where(sql.ClientLogin.created == created)
+        if is_defined(expires):
+            query = query.where(sql.ClientLogin.expires == expires)
+
+        return Query(self, query)
+
     def committee(
         self,
         key: Opt[str] = NOT_SET,

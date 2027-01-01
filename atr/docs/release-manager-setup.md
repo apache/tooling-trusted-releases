@@ -86,7 +86,7 @@ to suit each step. Whichever you use, the artifacts land in the same release can
   uploads. Uses an [SSH key](#ssh-keys).
 * **JSON API and command line.** The [command line client](uploading-files#command-line-client)
   drives ATR through its API. Uses a [personal access token](#personal-access-tokens), exchanged for
-  a [JWT](#json-web-tokens).
+  a [JWT](#json-web-tokens). The client's `atr login` command gets both for you.
 * **GitHub Actions.** Projects with reproducible builds can sign and
   [upload automatically from a workflow](uploading-files#github-actions), with no long-lived
   credential stored in the repository. See [Uploads from GitHub Actions](github-actions-uploads).
@@ -111,10 +111,20 @@ your OpenPGP signing key, and is used only for access, not for signing.
 ### Personal access tokens
 
 A ***Personal Access Token*** (***PAT***) is a credential that identifies you to ATR's API and
-command-line tooling. Create one on the [tokens page](/tokens). A PAT expires 180 days after it is
+command-line tooling. There are two ways to get one:
+
+* **Sign in from the command line client.** Run `atr login`, and approve in the browser tab that
+  it opens. ATR creates a PAT and gives it straight to the client, so you never see or copy it. See
+  [Making a release with the client](client-guide#set-up-the-client). ATR revokes the PAT of your
+  previous `atr login` when you sign in again.
+* **Create one on the [tokens page](/tokens).** Use this for anything other than the client on your
+  own computer, such as the Maven plugin, a script, or a client on a server that has no browser.
+
+A PAT expires 180 days after it is
 created, after which you need to create a new one. ATR emails you 14 days and again 3 days before it expires. ATR stores only a hash of the token and never the
-token itself, so make a note of it when it is first shown to you. Treat a PAT like a password, and
-revoke it from the same page if it is ever exposed.
+token itself, so make a note of one that you create on the tokens page when it is first shown to you.
+ATR also emails you whenever a PAT is created for your account. Treat a PAT like a password, and
+revoke it on the [tokens page](/tokens) if it is ever exposed.
 
 ### JSON Web Tokens
 

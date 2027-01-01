@@ -171,6 +171,10 @@ async def _workflow_auth_maintenance() -> None:
         statement = sqlmodel.delete(sql.WorkflowJti).where(via(sql.WorkflowJti.expires) < now)
         result = await data.execute(statement)
         jtis_deleted = getattr(result, "rowcount", 0) or 0
+        # A client sign in that was approved in the browser and then never exchanged
+        statement = sqlmodel.delete(sql.ClientLogin).where(via(sql.ClientLogin.expires) < now)
+        result = await data.execute(statement)
+        logins_deleted = getattr(result, "rowcount", 0) or 0
         statement = sqlmodel.delete(sql.WorkflowJwt).where(via(sql.WorkflowJwt.expires) < now)
         result = await data.execute(statement)
         jwts_deleted = getattr(result, "rowcount", 0) or 0
@@ -181,3 +185,5 @@ async def _workflow_auth_maintenance() -> None:
             log.info(f"Purged {keys_deleted} expired workflow SSH keys")
         if jtis_deleted > 0:
             log.info(f"Purged {jtis_deleted} expired workflow token identifiers")
+        if logins_deleted > 0:
+            log.info(f"Purged {logins_deleted} expired client sign ins")

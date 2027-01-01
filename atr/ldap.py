@@ -421,9 +421,15 @@ async def _revoke_all_credentials(uid: str, log) -> None:
         for ssh_key in ssh_keys:
             await data.delete(ssh_key)
 
-        if tokens or ssh_keys:
+        # A client sign in that is approved and not yet exchanged would give the user a new PAT
+        login_result = await data.execute(sqlmodel.delete(sql.ClientLogin).where(via(sql.ClientLogin.asf_uid) == uid))
+        client_logins = getattr(login_result, "rowcount", 0) or 0
+
+        if tokens or ssh_keys or client_logins:
             await data.commit()
 
+    if client_logins:
+        log.info(f"LDAP pubsub: discarded {client_logins} pending client sign in(s) for user {uid}")
     if tokens:
         log.info(f"LDAP pubsub: revoked {len(tokens)} PAT(s) for user {uid}")
         log.auth_event("tokens_revoked", uid)

@@ -31,7 +31,8 @@ more of several methods.
    already in your project's `KEYS` file on `svn:dist:release`, you are ready. If not, ATR
    allows you to manage your [OpenPGP public keys](/keys).
 4. Depending on how you choose to upload your release candidate artifacts, you may need to create a
-   [Personal Access Token](/tokens) or upload a [public `SSH` key](/keys).
+   [Personal Access Token](/tokens) or upload a [public `SSH` key](/keys). The command line client
+   gets a Personal Access Token for you when you run `atr login`.
 5. Check your PMC's [release catalog](https://release-catalog.apache.org) to make sure that the list
    of projects is correct. Reach out to the Tooling team to work on any corrections.
 6. When you log in to ATR your [home page](/) shows an index of your projects. Scroll down to a

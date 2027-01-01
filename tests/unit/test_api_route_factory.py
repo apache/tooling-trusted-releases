@@ -39,6 +39,7 @@ def test_auth_enum_matches_the_declared_schemes() -> None:
         "bearer_project",
         "system_bearer",
         "body_oidc",
+        "client_login",
         "pat",
     }
     assert api_auth.HEADER_SCHEMES == {

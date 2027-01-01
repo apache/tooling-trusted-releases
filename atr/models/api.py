@@ -189,6 +189,31 @@ class ChecksOngoingResults(schema.Strict):
     ongoing: int = schema.example(10)
 
 
+class ClientLoginArgs(schema.Strict):
+    code: str = pydantic.Field(
+        pattern=r"^[A-Za-z0-9_-]{43}$",
+        description="The one-time code that ATR sent to the client through the browser.",
+    )
+    # The characters and the length that RFC 7636, section 4.1 gives a verifier
+    verifier: str = pydantic.Field(
+        pattern=r"^[A-Za-z0-9._~-]{43,128}$",
+        description="The PKCE verifier whose S256 challenge the client sent when it began.",
+    )
+    replaces: str | None = pydantic.Field(
+        default=None,
+        max_length=256,
+        description="The PAT that the client was using before. ATR revokes it if an earlier sign in made it.",
+    )
+
+
+class ClientLoginResults(schema.Strict):
+    endpoint: Literal["/client/login"] = schema.alias("endpoint")
+    asfuid: str = schema.example("user")
+    pat: str = schema.description("A new PAT for the user, which is shown only this once.")
+    jwt: str = schema.example("eyJhbGciOiJIUzI1[...]mMjLiuyu5CSpyHI=")
+    expires: int = schema.description("When the JWT expires, in seconds since the Unix epoch.")
+
+
 class CommitteeGetResults(schema.Strict):
     endpoint: Literal["/committee/get"] = schema.alias("endpoint")
     committee: sql.Committee
@@ -1406,6 +1431,7 @@ class VoteTabulateResults(schema.Strict):
 type Results = Annotated[
     ChecksListResults
     | ChecksOngoingResults
+    | ClientLoginResults
     | CommitteeGetResults
     | CommitteeKeysResults
     | CommitteeProjectsResults
@@ -1472,6 +1498,7 @@ def validator[T](t: type[T]) -> Callable[[Any], T]:
 
 validate_checks_list = validator(ChecksListResults)
 validate_checks_ongoing = validator(ChecksOngoingResults)
+validate_client_login = validator(ClientLoginResults)
 validate_committee_get = validator(CommitteeGetResults)
 validate_committee_keys = validator(CommitteeKeysResults)
 validate_committee_projects = validator(CommitteeProjectsResults)
