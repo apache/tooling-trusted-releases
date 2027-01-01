@@ -82,7 +82,7 @@ async def test_a_release_with_no_project_is_set_aside_to_hold(sessionmaker) -> N
                 },
             },
         )
-        releases, _supersessions, _archives, held = await catalog._resolve_changes(
+        releases, _supersessions, _archives, held, _extensions = await catalog._resolve_changes(
             dist_rules.empty(), data, changes.added, set(), []
         )
     assert [str(project_key) for project_key, _version, _artifacts in releases] == ["casbin"]
@@ -296,12 +296,15 @@ async def test_filing_again_finishes_a_release_the_project_already_has(sessionma
                     release_key=f"casbin-{version}",
                     classification=classify.FileType.SOURCE.value,
                     download_path_suffix=f"incubator/casbin/jcasbin-{version}",
+                    svn_revision=101,
                 )
             )
         await data.commit()
         (first,) = await data.dist_held_release(version="2.0.0").all()
         if first.id is None:
             raise AssertionError("the held row has no id")
+        first.commits = {path: {"revision": 101} for path in first.files}
+        await data.commit()
     await wafa.dist_held.left_dist(first.id, gone)
     refused = await uncatalogued.file(uncatalogued.AdminFiler(wafa), "casbin", "jcasbin", "casbin", None)
     async with sessionmaker() as data:
@@ -531,6 +534,15 @@ async def test_a_waiting_release_the_watcher_goes_on_to_catalogue_leaves_the_tab
                     created=_RELEASED,
                 )
             )
+        data.add(
+            sql.Artifact(
+                project_key="casbin-jcasbin",
+                version="2.0.0-rc1",
+                artifact_path="src.zip",
+                release_key="casbin-jcasbin-2.0.0-rc1",
+                download_path_suffix="a",
+            )
+        )
         await data.commit()
         wadcs = mock.MagicMock()
         wadcs.dist_held_catalogued = writer.catalogued

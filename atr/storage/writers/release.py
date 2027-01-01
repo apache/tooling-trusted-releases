@@ -68,7 +68,7 @@ import atr.user as user
 import atr.util as util
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Sequence
+    from collections.abc import AsyncIterator, Callable, Sequence
 
     import werkzeug.datastructures as datastructures
 
@@ -2064,6 +2064,64 @@ class FoundationAdmin(FoundationCommitter):
             await self.__data.rollback()
             return final_error
         return await self.delete(project_key, version)
+
+    async def extend_catalogued(
+        self,
+        project_key: safe.ProjectKey,
+        version: safe.VersionKey,
+        dated: datetime.datetime,
+        artifacts: Sequence[ArtifactInput],
+        was_removed: Callable[[str, str], bool],
+    ) -> str | None:
+        release_key = f"{project_key!s}-{version!s}"
+        await self.__data.begin_immediate()
+        self.__data.expire_all()
+        try:
+            release = await self.__data.release(key=release_key, phase=sql.ReleasePhase.RELEASE).get()
+            if (release is None) or release.is_archived:
+                await self.__data.rollback()
+                return f"Release {release_key} is not current in the catalogue"
+            rows = await self.__data.artifact(release_key=release_key, _unannounced=True).all()
+            recorded = {row.artifact_path: row for row in rows}
+            new = [artifact for artifact in artifacts if artifact.artifact_path not in recorded]
+            moved = [
+                (recorded[artifact.artifact_path], artifact)
+                for artifact in artifacts
+                if self.__has_moved(recorded.get(artifact.artifact_path), artifact, was_removed)
+            ]
+            if not (new or moved):
+                await self.__data.rollback()
+                return None
+            if any(row.managed for row in rows):
+                await self.__data.rollback()
+                return f"Release {release_key} was published through ATR"
+            for row, artifact in moved:
+                row.download_path_suffix = artifact.download_path_suffix
+                row.signature_path = artifact.signature_path or row.signature_path
+                row.checksum_path = artifact.checksum_path or row.checksum_path
+                row.sbom_path = artifact.sbom_path or row.sbom_path
+            self.__add_catalogued_artifacts(release_key, release.project_key, release.version, new, dated)
+            await catalog_site.queue_regeneration(self.__data, self.__asf_uid, release.project_key)
+            await self.__write_as.checks.dist_queue(project_key, version)
+            await self.__data.commit()
+        except Exception:
+            await self.__data.rollback()
+            raise
+        self.__write_as.append_to_audit_log(
+            asf_uid=self.__asf_uid,
+            project_key=str(project_key),
+            version=str(version),
+            added=[artifact.artifact_path for artifact in new],
+            moved=[artifact.artifact_path for _row, artifact in moved],
+        )
+        return None
+
+    def __has_moved(
+        self, row: sql.Artifact | None, artifact: ArtifactInput, was_removed: Callable[[str, str], bool]
+    ) -> bool:
+        if (row is None) or (row.download_path_suffix in (None, artifact.download_path_suffix)):
+            return False
+        return was_removed(row.download_path_suffix, row.artifact_path)
 
     async def finalise_published_release(self, task_args: args.ReleaseFinalise) -> results.ReleaseFinalise:
         release = await self.__data.release(

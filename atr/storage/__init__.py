@@ -363,6 +363,7 @@ class WriteAsDistCatalogService(WriteAsSystemService):
         self.dist_held_left_dist = admin.dist_held.left_dist
         self.release_archive = admin.release.archive
         self.release_catalogue_release = admin.release.catalogue_release
+        self.release_extend_catalogued = admin.release.extend_catalogued
         self.release_notify_archived = admin.release.notify_archived
         self.release_notify_seen = admin.release.notify_seen
         self.release_supersede_draft = admin.release.supersede_draft
