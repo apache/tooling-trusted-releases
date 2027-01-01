@@ -88,6 +88,8 @@ class _ReleaseResolution(NamedTuple):
     catalogue: ResolvedRelease | None
     supersede: _SupersededDraft | None
     hold: _ReleaseFiles | None = None
+    extend: ResolvedRelease | None = None
+    is_new: bool = False
 
 
 @dataclasses.dataclass
@@ -147,7 +149,7 @@ async def catalogue_commit(commit: dict) -> None:
     # Resolve against ATR's projects in a read session first, so decomposition and
     # project lookups stay out of the storage writer
     async with db.session() as data:
-        releases, supersessions, archives, held = await _resolve_changes(
+        releases, supersessions, archives, held, extensions = await _resolve_changes(
             rules, data, added, removed_dirs, changes.removed_files, revision
         )
     # Report mode (the default) just logs the cataloguing it would do; active mode hands
@@ -156,13 +158,14 @@ async def catalogue_commit(commit: dict) -> None:
     async with storage.write_as_system(storage.WriteAsDistCatalogService) as wadcs:
         if config.get().DIST_CATALOG_WRITE:
             seen, retired = await _apply_changes(wadcs, releases, supersessions, archives, date, revision, committer)
+            await _extend_releases(wadcs, extensions, changes, date, revision, committer)
             await _drop_catalogued_held(wadcs, rules, added)
             await _hold(wadcs, held, date, revision, committer)
             await _join_held(wadcs, joinable, revision, committer)
             await _archive_held(wadcs, changes.deleted_dirs, changes.removed_files, date, revision)
             superseded_keys = {f"{s.project_key!s}-{s.version_key!s}" for s in supersessions}
         else:
-            _report(releases, supersessions, archives, date)
+            _report(releases, supersessions, archives, extensions, date)
             for rel_files in held:
                 log.info(f"dist watcher (report mode) would hold {_held_label(rel_files)} for review")
             seen, retired = releases, archives
@@ -437,6 +440,10 @@ async def _drop_catalogued_held(
             existing = await catalogued_release(data, project.key, row.version) if (project is not None) else None
             if (project is None) or (existing is None) or (existing.phase != sql.ReleasePhase.RELEASE):
                 continue
+            artifacts = await data.artifact(release_key=existing.key, _unannounced=True).all()
+            recorded = {(artifact.download_path_suffix, artifact.artifact_path) for artifact in artifacts}
+            if any((file.dirpath, file.name) not in recorded for file in _held_files(row)):
+                continue
             try:
                 await wadcs.dist_held_catalogued(row.id, project.key)
             except Exception:
@@ -482,12 +489,50 @@ async def _expand_copied(
     return without_source
 
 
+async def _extend_releases(
+    wadcs: storage.WriteAsDistCatalogService,
+    extensions: list[ResolvedRelease],
+    changes: _StructuralChanges,
+    date: datetime.datetime,
+    revision: int | None,
+    committer: str | None,
+) -> None:
+    removed_files = set(changes.removed_files)
+    for project_key, version_key, resolved_artifacts in extensions:
+        artifacts = [
+            dataclasses.replace(artifact, svn_revision=revision, svn_committer=committer)
+            for artifact in resolved_artifacts
+        ]
+        try:
+            error = await wadcs.release_extend_catalogued(
+                project_key,
+                version_key,
+                date,
+                artifacts,
+                lambda dirpath, name: _removed(_DistFile(dirpath, name, True), changes.deleted_dirs, removed_files),
+            )
+        except Exception:
+            log.exception(f"dist watcher failed to extend {project_key!s} {version_key!s}")
+            continue
+        if error is not None:
+            log.warning(f"dist watcher did not extend {project_key!s} {version_key!s}: {error}")
+
+
 def _held_bundle(area: str, subproject: str | None, version: str, files: list[str]) -> _ReleaseFiles | None:
     key: _ReleaseKey = (area, subproject, version.lower())
     bundles: dict[_ReleaseKey, _ReleaseFiles] = {}
     for path in files:
         _add_to_bundle(bundles, key, version, f"{_RELEASE_PREFIX}{path}", path.rsplit("/", 1)[-1])
     return bundles.get(key)
+
+
+def _held_files(row: sql.DistHeldRelease) -> list[_DistFile]:
+    bundle = _held_bundle(row.area, row.subproject, row.version, row.files)
+    return [
+        _DistFile(dirpath, name, kind is classify.FileType.SOURCE)
+        for dirpath, name, kind in (bundle.files if (bundle is not None) else [])
+        if analysis.is_artifact(name) and (kind not in (classify.FileType.METADATA, classify.FileType.DISALLOWED))
+    ]
 
 
 def _held_key(row: sql.DistHeldRelease) -> _ReleaseKey:
@@ -504,12 +549,7 @@ async def _held_left_dist(
 ) -> bool:
     # Whether a commit's deletions took a held release off dist, by the rule a catalogued release
     # is archived on: its last source going, or with no source its last artifact
-    bundle = _held_bundle(row.area, row.subproject, row.version, row.files)
-    files = [
-        _DistFile(dirpath, name, kind is classify.FileType.SOURCE)
-        for dirpath, name, kind in (bundle.files if (bundle is not None) else [])
-        if analysis.is_artifact(name) and (kind not in (classify.FileType.METADATA, classify.FileType.DISALLOWED))
-    ]
+    files = _held_files(row)
     deciding = [file for file in files if file.is_source] or files
     if not any(_removed(file, removed_dirs, removed_files) for file in deciding):
         return False
@@ -589,6 +629,15 @@ async def _join_held(
             log.exception(f"dist watcher failed to add files to {_held_label(rel_files)} held for review")
 
 
+def _merge(merged: dict[tuple[str, str], ResolvedRelease], found: ResolvedRelease, is_new: bool) -> None:
+    version = str(found.version_key).lower() if is_new else str(found.version_key)
+    earlier = merged.setdefault((str(found.project_key), version), found)
+    if earlier is found:
+        return
+    names = {artifact.artifact_path for artifact in earlier.artifacts}
+    earlier.artifacts.extend(artifact for artifact in found.artifacts if artifact.artifact_path not in names)
+
+
 async def _notify(
     wadcs: storage.WriteAsDistCatalogService,
     releases: list[ResolvedRelease],
@@ -629,6 +678,7 @@ def _report(
     releases: list[ResolvedRelease],
     supersessions: list[_SupersededDraft],
     archives: list[_ResolvedArchive],
+    extensions: list[ResolvedRelease],
     date: datetime.datetime,
 ) -> None:
     for project_key, version_key, author_asf_uid in supersessions:
@@ -640,6 +690,11 @@ def _report(
         log.info(
             f"dist watcher (report mode) would catalogue release {project_key!s} {version_key!s} "
             f"(released {date.date()}) with {len(artifacts)} artifact(s)"
+        )
+    for project_key, version_key, artifacts in extensions:
+        log.info(
+            f"dist watcher (report mode) would extend release {project_key!s} {version_key!s} "
+            f"with any it lacks of {len(artifacts)} artifact(s)"
         )
     for project_key, version_key in archives:
         log.info(
@@ -654,22 +709,27 @@ async def _resolve_changes(
     removed_dirs: set[str],
     removed_files: list[tuple[str, str]],
     revision: int | None = None,
-) -> tuple[list[ResolvedRelease], list[_SupersededDraft], list[_ResolvedArchive], list[_ReleaseFiles]]:
+) -> tuple[
+    list[ResolvedRelease], list[_SupersededDraft], list[_ResolvedArchive], list[_ReleaseFiles], list[ResolvedRelease]
+]:
     # revision is the commit's own, the one dist is asked at for what the commit left. Without
     # one, every file the commit didn't delete is taken as still there
-    releases: list[ResolvedRelease] = []
+    releases: dict[tuple[str, str], ResolvedRelease] = {}
+    extensions: dict[tuple[str, str], ResolvedRelease] = {}
     supersessions: list[_SupersededDraft] = []
     held: list[_ReleaseFiles] = []
     for rel_files in sorted(added.values(), key=lambda r: (r.committee, r.subproject or "", r.version)):
         resolution = await _resolve_release(rules, data, rel_files)
         if resolution.catalogue is not None:
-            releases.append(resolution.catalogue)
-        if resolution.supersede is not None:
+            _merge(releases, resolution.catalogue, resolution.is_new)
+        if resolution.extend is not None:
+            _merge(extensions, resolution.extend, is_new=False)
+        if (resolution.supersede is not None) and (resolution.supersede not in supersessions):
             supersessions.append(resolution.supersede)
         if resolution.hold is not None:
             held.append(resolution.hold)
     archives = await _resolve_removals(rules, data, added, removed_dirs, removed_files, revision)
-    return releases, supersessions, archives, held
+    return list(releases.values()), supersessions, archives, held, list(extensions.values())
 
 
 async def _resolve_project(
@@ -860,7 +920,8 @@ async def _resolve_release(rules: dist.DistRules, data: db.Session, rel_files: _
         if existing.phase == sql.ReleasePhase.RELEASE:
             if not existing.is_archived:
                 # Already catalogued as a current release, whether by ATR or an earlier watcher pass
-                return _ReleaseResolution(None, None)
+                extend = ResolvedRelease(project_key, version_key, _artifacts(rel_files))
+                return _ReleaseResolution(None, None, extend=extend)
             # Archived when its files left dist, now published again: catalogue over the top so
             # catalogue_release restores it and refreshes its files
             return _ReleaseResolution(ResolvedRelease(project_key, version_key, _artifacts(rel_files)), None)
@@ -873,7 +934,8 @@ async def _resolve_release(rules: dist.DistRules, data: db.Session, rel_files: _
         # then catalogue the published release over the top
         author = await _draft_author(data, existing)
         supersede = _SupersededDraft(project_key, version_key, author)
-    return _ReleaseResolution(ResolvedRelease(project_key, version_key, _artifacts(rel_files)), supersede)
+    catalogue = ResolvedRelease(project_key, version_key, _artifacts(rel_files))
+    return _ReleaseResolution(catalogue, supersede, is_new=existing is None)
 
 
 def _revision(commit: dict) -> int | None:

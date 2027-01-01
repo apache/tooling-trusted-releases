@@ -262,7 +262,7 @@ async def test_a_version_directory_moved_in_one_commit_is_not_archived(sessionma
         moved = catalog._ReleaseFiles("asyncband", None, "1.0.0")
         moved.files.append(("asyncband/1.0.0", "src.tar.gz", classify.FileType.SOURCE))
         moved.has_source = True
-        _releases, _supersessions, archives, _held = await catalog._resolve_changes(
+        _releases, _supersessions, archives, _held, _extensions = await catalog._resolve_changes(
             dist_rules.empty(),
             data,
             added={("asyncband", None, "1.0.0"): moved},
@@ -278,7 +278,7 @@ async def test_a_deleted_version_directory_archives_through_the_resolve_pass(ses
         await _project(data, "httpd", "httpd")
         await _release(data, "httpd", "2.4.6", ("httpd/2.4.6", "src.tar.gz", _SOURCE))
         changes = catalog._structural_changes(dist_rules.empty(), {"release/httpd/2.4.6/": {"flags": "D "}})
-        _releases, _supersessions, archives, _held = await catalog._resolve_changes(
+        _releases, _supersessions, archives, _held, _extensions = await catalog._resolve_changes(
             dist_rules.empty(), data, changes.added, changes.removed_dirs, changes.removed_files
         )
     assert [(str(project_key), str(version)) for project_key, version in archives] == [("httpd", "2.4.6")]

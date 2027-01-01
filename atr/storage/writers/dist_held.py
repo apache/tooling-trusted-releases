@@ -165,7 +165,7 @@ class FoundationAdmin:
         # release that has left dist has nothing there left to check
         if row.archived is None:
             await self.__write_as.checks.dist_queue(project_key, version_key)
-        if (row.archived is not None) and (not archived):
+        if (row.archived is not None) and (not archived) and await self.__may_archive(existing, row):
             failure = await self.__write_as.release.archive(project_key, version_key, row.archived)
             if failure is not None:
                 return failure
@@ -298,6 +298,16 @@ class FoundationAdmin:
             return False
         rows = await self.__data.artifact(release_key=existing.key, _unannounced=True).all()
         return {artifact.artifact_path for artifact in artifacts} <= {row.artifact_path for row in rows}
+
+    async def __may_archive(self, existing: sql.Release | None, row: sql.DistHeldRelease) -> bool:
+        if existing is None:
+            return True
+        artifacts = await self.__data.artifact(release_key=existing.key, _unannounced=True).all()
+        recorded = {
+            (f"{artifact.download_path_suffix}/{artifact.artifact_path}", artifact.svn_revision)
+            for artifact in artifacts
+        }
+        return recorded <= {(path, row.commits.get(path, {}).get("revision")) for path in row.files}
 
     async def __row(self, area: str, subproject: str | None, version: str) -> sql.DistHeldRelease | None:
         # The release's row under any spelling of its version

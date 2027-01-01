@@ -175,7 +175,7 @@ async def test_a_source_deleted_for_a_release_republished_in_the_same_commit_is_
         mock.AsyncMock(return_value=(safe.ProjectKey("foo"), safe.VersionKey("1.2.0"), "foo-1.2.0")),
     )
     monkeypatch.setattr(catalog, "_published_release_keys", mock.AsyncMock(return_value={"foo-1.2.0"}))
-    _releases, _supersessions, archives, _held = await catalog._resolve_changes(
+    _releases, _supersessions, archives, _held, _extensions = await catalog._resolve_changes(
         dist_rules.empty(),
         mock.MagicMock(),
         added={},
@@ -193,7 +193,7 @@ async def test_a_source_deleted_for_a_release_not_republished_is_archived(monkey
         mock.AsyncMock(return_value=(safe.ProjectKey("foo"), safe.VersionKey("1.2.0"), "foo-1.2.0")),
     )
     monkeypatch.setattr(catalog, "_published_release_keys", mock.AsyncMock(return_value=set()))
-    _releases, _supersessions, archives, _held = await catalog._resolve_changes(
+    _releases, _supersessions, archives, _held, _extensions = await catalog._resolve_changes(
         dist_rules.empty(),
         mock.MagicMock(),
         added={},
@@ -211,7 +211,7 @@ async def test_the_same_release_is_only_archived_once_across_several_deleted_sou
         mock.AsyncMock(return_value=(safe.ProjectKey("foo"), safe.VersionKey("1.2.0"), "foo-1.2.0")),
     )
     monkeypatch.setattr(catalog, "_published_release_keys", mock.AsyncMock(return_value=set()))
-    _releases, _supersessions, archives, _held = await catalog._resolve_changes(
+    _releases, _supersessions, archives, _held, _extensions = await catalog._resolve_changes(
         dist_rules.empty(),
         mock.MagicMock(),
         added={},
@@ -315,7 +315,9 @@ async def test_republishing_a_current_release_stays_a_no_op() -> None:
     current = _existing(catalog.sql.ReleasePhase.RELEASE, is_archived=False)
     data = _data_for_release(project, current)
     resolution = await catalog._resolve_release(dist_rules.empty(), data, _source_bundle())
-    assert resolution == catalog._ReleaseResolution(None, None)
+    assert (resolution.catalogue, resolution.supersede, resolution.hold) == (None, None, None)
+    assert resolution.extend is not None
+    assert [artifact.artifact_path for artifact in resolution.extend.artifacts] == ["banyandb-0.11.0-src.tar.gz"]
 
 
 # ATR's own publishes carry the asf:tool=atr revprop, so the watcher skips them rather than
